@@ -39,7 +39,7 @@ export const shell = defineFeature(
     'lang.fr': 'Français',
     'goto.title': 'Aller à',
     'goto.label': 'Mesure, mesure.temps ou mesure.temps.double-croche (temps de 1 à {beats})',
-    'goto.invalid': 'Saisissez une mesure comme 12, une mesure et un temps comme 12.3, ou jusqu’à la double-croche comme 12.3.2 (temps de 1 à {beats}).',
+    'goto.invalid': 'Saisis une mesure comme 12, une mesure et un temps comme 12.3, ou jusqu’à la double-croche comme 12.3.2 (temps de 1 à {beats}).',
     'goto.go': 'Aller',
     'goto.cancel': 'Annuler',
     'shell.skipTimeline': 'Aller à la timeline',
