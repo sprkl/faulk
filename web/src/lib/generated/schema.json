@@ -12559,7 +12559,7 @@
         "undo": "inverse"
       },
       {
-        "description": "The inverse of `arrangement.insert_time` and `arrangement.delete_time`: write the\nplacements as `arrangement.restore` does (`edits`, may be empty here), replace the\npoints of the named automation lanes by exactly those given (`lanes`, a value kept as\nit is, within the parameter's range), put the loop settings back (`transport`,\nabsent: untouched), the section markers at their ticks (`markers`), the starting key\nand the key changes (`keys`, whole, absent: untouched) and the time signatures\n(`meter`, whole, the starting one first at tick 0, empty: untouched), in one history\nentry and all or nothing. The changes are written as given: whether each starts a bar is\nnot checked here, so that a project that holds one inside a bar comes back exactly; to\nedit them, use `arrangement.key_change.*` and `arrangement.time_signature_change.*`.\nRefused when nothing is given, when a lane or a marker is\nunknown or listed twice, when a point, a marker or a change is out of range, when the\nchanges are not in order (one per tick, after tick 0), when there are more than 256 of\na kind, when the loop is on without a region, or for any reason `arrangement.restore` refuses.\nUndo: the restore of what it changed.",
+        "description": "The inverse of `arrangement.insert_time` and `arrangement.delete_time`: write the\nplacements as `arrangement.restore` does (`edits`, may be empty here), replace the\npoints of the named automation lanes by exactly those given (`lanes`, a value kept as\nit is, within the parameter's range), put the loop settings back (`transport`,\nabsent: untouched; the loop switch is written only when the loop has no region, #1041), the section markers at their ticks (`markers`), the starting key\nand the key changes (`keys`, whole, absent: untouched) and the time signatures\n(`meter`, whole, the starting one first at tick 0, empty: untouched), in one history\nentry and all or nothing. The changes are written as given: whether each starts a bar is\nnot checked here, so that a project that holds one inside a bar comes back exactly; to\nedit them, use `arrangement.key_change.*` and `arrangement.time_signature_change.*`.\nRefused when nothing is given, when a lane or a marker is\nunknown or listed twice, when a point, a marker or a change is out of range, when the\nchanges are not in order (one per tick, after tick 0), when there are more than 256 of\na kind, when the loop is on without a region, or for any reason `arrangement.restore` refuses.\nUndo: the restore of what it changed.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -12927,7 +12927,7 @@
               "description": "The loop settings as `arrangement.restore_time` writes them.",
               "properties": {
                 "loop_enabled": {
-                  "description": "Whether the transport loops; only with a region.",
+                  "description": "Whether the transport loops; only with a region. Written only when the loop has no\nregion at that moment (an edit emptied it and turned it off); over a region the\nswitch stays as the user left it (#1041).",
                   "type": "boolean"
                 },
                 "loop_region": {
@@ -19102,7 +19102,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "The inverse of `arrangement.insert_time` and `arrangement.delete_time`: write the\nplacements as `arrangement.restore` does (`edits`, may be empty here), replace the\npoints of the named automation lanes by exactly those given (`lanes`, a value kept as\nit is, within the parameter's range), put the loop settings back (`transport`,\nabsent: untouched), the section markers at their ticks (`markers`), the starting key\nand the key changes (`keys`, whole, absent: untouched) and the time signatures\n(`meter`, whole, the starting one first at tick 0, empty: untouched), in one history\nentry and all or nothing. The changes are written as given: whether each starts a bar is\nnot checked here, so that a project that holds one inside a bar comes back exactly; to\nedit them, use `arrangement.key_change.*` and `arrangement.time_signature_change.*`.\nRefused when nothing is given, when a lane or a marker is\nunknown or listed twice, when a point, a marker or a change is out of range, when the\nchanges are not in order (one per tick, after tick 0), when there are more than 256 of\na kind, when the loop is on without a region, or for any reason `arrangement.restore` refuses.\nUndo: the restore of what it changed.",
+              "description": "The inverse of `arrangement.insert_time` and `arrangement.delete_time`: write the\nplacements as `arrangement.restore` does (`edits`, may be empty here), replace the\npoints of the named automation lanes by exactly those given (`lanes`, a value kept as\nit is, within the parameter's range), put the loop settings back (`transport`,\nabsent: untouched; the loop switch is written only when the loop has no region, #1041), the section markers at their ticks (`markers`), the starting key\nand the key changes (`keys`, whole, absent: untouched) and the time signatures\n(`meter`, whole, the starting one first at tick 0, empty: untouched), in one history\nentry and all or nothing. The changes are written as given: whether each starts a bar is\nnot checked here, so that a project that holds one inside a bar comes back exactly; to\nedit them, use `arrangement.key_change.*` and `arrangement.time_signature_change.*`.\nRefused when nothing is given, when a lane or a marker is\nunknown or listed twice, when a point, a marker or a change is out of range, when the\nchanges are not in order (one per tick, after tick 0), when there are more than 256 of\na kind, when the loop is on without a region, or for any reason `arrangement.restore` refuses.\nUndo: the restore of what it changed.",
               "properties": {
                 "edits": {
                   "items": {
@@ -22469,7 +22469,7 @@
           "description": "The loop settings as `arrangement.restore_time` writes them.",
           "properties": {
             "loop_enabled": {
-              "description": "Whether the transport loops; only with a region.",
+              "description": "Whether the transport loops; only with a region. Written only when the loop has no\nregion at that moment (an edit emptied it and turned it off); over a region the\nswitch stays as the user left it (#1041).",
               "type": "boolean"
             },
             "loop_region": {

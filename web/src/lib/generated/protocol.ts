@@ -4441,7 +4441,9 @@ numerator: number
  */
 export interface LoopState {
 /**
- * Whether the transport loops; only with a region.
+ * Whether the transport loops; only with a region. Written only when the loop has no
+ * region at that moment (an edit emptied it and turned it off); over a region the
+ * switch stays as the user left it (#1041).
  */
 loop_enabled: boolean
 /**
