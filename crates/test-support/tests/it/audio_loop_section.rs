@@ -139,7 +139,7 @@ fn a_section_of_the_clip_length_is_exported_as_the_grid_plays_it() {
 fn exported_as_the_grid_plays_it(section: i64) {
     let secs = section as f32 / 1920.0;
     // The grid: the planner loads the clip's start, then the scene is launched (the transport
-    // starts with it) and plays for 7 s.
+    // starts with it) and plays a second past the section.
     let (mut played, scene) = grid();
     played.render_secs(0.5);
     played.run(cmd(json!({"type": "launch.scene", "scene": scene})));
@@ -151,7 +151,7 @@ fn exported_as_the_grid_plays_it(section: i64) {
     let from = before as f32 / SAMPLE_RATE;
     in_grid.assert_audible(from + 0.1..from + secs - 0.1, 0.05);
 
-    // The arrangement: the scene sent from bar 1 as a section of three bars, then exported.
+    // The arrangement: the scene sent from bar 1 as a section of that length, then exported.
     let (mut sent, scene) = grid();
     let out = sent.exec(cmd(json!({
         "type": "arrangement.place_scene", "scene": scene, "start": 0,

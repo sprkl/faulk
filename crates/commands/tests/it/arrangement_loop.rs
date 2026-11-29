@@ -416,9 +416,16 @@ fn a_section_that_ends_with_the_looped_clip_is_the_clip_to_the_frame() {
 
 #[test]
 fn a_section_and_a_resize_to_the_clip_end_leave_a_loop_that_can_be_removed_and_undone() {
-    for frames in [44_090, 44_091, 44_095, 44_100, 44_105, 44_109, 44_111] {
+    let lengths = [44_090, 44_091, 44_095, 44_100, 44_105, 44_109, 44_111];
+    for (frames, resized) in lengths.into_iter().flat_map(|n| [(n, false), (n, true)]) {
         let (mut s, f) = alone(frames, 120.0);
-        place_scene(&mut s, &f, 40 * BAR, true, None);
+        if resized {
+            let id = put(&mut s, &f, 40 * BAR, 100_000, 0);
+            let end = 40 * BAR + ticks(&s, frames);
+            run(&resize(&id, end), &mut s, &mut fresh_context()).unwrap();
+        } else {
+            place_scene(&mut s, &f, 40 * BAR, true, None);
+        }
         let placed = s.clone();
         let outcome = run(&clear_loop(&f), &mut s, &mut fresh_context()).unwrap();
         s.project.validate().unwrap();
@@ -648,21 +655,38 @@ fn the_lengths_of_an_undo_are_checked() {
 fn a_section_that_is_the_whole_clip_follows_its_range_like_any_whole_placement() {
     let (mut s, f) = alone(44_100, 120.0);
     place_scene(&mut s, &f, 40 * BAR, true, None);
-    let before = s.clone();
-    let outcome = run(
-        &a_clip(commands::clip::Command::AudioSetRange {
+    // The loop well inside, so that the clip can be shortened too.
+    run(
+        &a_clip(commands::clip::Command::AudioSetLoop {
             clip: f.audio_clip.clone(),
-            start: Frame::new(0),
-            frames: Frame::new(88_200),
+            looping: Some(FrameLoop {
+                start: Frame::new(1_000),
+                end: Frame::new(2_000),
+            }),
             placements: None,
         }),
         &mut s,
         &mut fresh_context(),
     )
     .unwrap();
-    assert_eq!(audio_placements(&s, &f), [(40 * BAR, 88_200, 0)]);
-    inverse_of(outcome.undo)
-        .apply(&mut s, &mut fresh_context())
+    let before = s.clone();
+    for frames in [88_200, 22_050] {
+        let mut s = before.clone();
+        let outcome = run(
+            &a_clip(commands::clip::Command::AudioSetRange {
+                clip: f.audio_clip.clone(),
+                start: Frame::new(0),
+                frames: Frame::new(frames),
+                placements: None,
+            }),
+            &mut s,
+            &mut fresh_context(),
+        )
         .unwrap();
-    assert_eq!(s.project, before.project);
+        assert_eq!(audio_placements(&s, &f), [(40 * BAR, frames, 0)]);
+        inverse_of(outcome.undo)
+            .apply(&mut s, &mut fresh_context())
+            .unwrap();
+        assert_eq!(s.project, before.project);
+    }
 }
