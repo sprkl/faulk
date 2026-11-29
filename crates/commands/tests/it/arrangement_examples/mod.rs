@@ -367,6 +367,7 @@ pub fn examples() -> Vec<(Command, State)> {
             start: Tick(7000),
             linked,
             if_occupied: Default::default(),
+            length: None,
         }));
     }
     // Time inserted and deleted across the tracks, and the restore of a time edit that

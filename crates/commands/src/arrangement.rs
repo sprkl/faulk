@@ -487,12 +487,23 @@ domain! {
     };
 
     /// `arrangement.place_from_slot` for a whole scene of the launch grid, in one command
-    /// and one history entry: every clip of the scene (MIDI and audio) is placed on its own
-    /// track at the same tick `start`, as a copy (default) or linked to the grid clip. Empty
-    /// slots place nothing. Refused when the scene has no clip.
-    /// The placements win on overlap. With `if_occupied: "refuse"` (default `replace`) the
-    /// command is refused, and nothing changes, when any placement would land on another
-    /// (`skip` is refused). Undo: `arrangement.restore`.
+    /// and one history entry: it places a section. Every clip of the scene (MIDI and audio)
+    /// is placed on its own track from the same tick `start`, as a copy (default) or linked
+    /// to the grid clip, and every clip is extended to one common length (#987): `length`
+    /// ticks when given, else the length of the longest clip of the scene (each clip counted
+    /// whole; an audio clip by its frames at the project's tempo). A MIDI clip becomes one
+    /// placement of that length, as a placement lengthened with `arrangement.resize`: its
+    /// content plays again round its loop and stops at the end, so a clip whose length does
+    /// not divide the common length is cut there. An audio clip, which a resize never
+    /// extends past its last frame, is placed again end to end (new placements of the same
+    /// clip, as `arrangement.repeat` does), the last one cut at the end. The unlinked variant
+    /// uses one independent copy per clip for all its placements. Empty slots place nothing.
+    /// Refused when the scene has no clip, when `length` is below 1 or when the section
+    /// would leave the timeline or pass a limit of placements. The output's `length` is the
+    /// common length used. The placements win on overlap. With `if_occupied: "refuse"`
+    /// (default `replace`) the command is refused, and nothing changes, when any placement
+    /// would land on another (`skip` is refused). Undo: `arrangement.restore`, once for the
+    /// whole section.
     "arrangement.place_scene" (kind = "edit", undo = "inverse", destructive = false)
     PlaceScene {
         scene: SceneId,
@@ -501,13 +512,18 @@ domain! {
         linked: bool,
         #[serde(default, skip_serializing_if = "IfOccupied::is_replace")]
         if_occupied: IfOccupied,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<Tick>,
     } => {
-        /// The new placements, in the order of the tracks.
+        /// The new placements, in the order of the tracks, then of time: one per clip, more
+        /// for an audio clip repeated.
         placements: Vec<PlacementId>,
         /// The independent copies created (none when `linked`).
         clips: Vec<ClipId>,
         /// How many other placements were carved.
         overwritten: u32,
+        /// The common length of the section, in ticks.
+        length: Tick,
     };
 
     /// Insert `length` ticks of empty time at the timeline tick `at`, in every track and in
@@ -1626,7 +1642,14 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             if_occupied,
         } => {
             no_skip(*if_occupied, "a placement has no other place to go")?;
-            let sent = send_from_grid(state, ctx, std::slice::from_ref(clip), *start, *linked)?;
+            let sent = send_from_grid(
+                state,
+                ctx,
+                std::slice::from_ref(clip),
+                *start,
+                *linked,
+                Fill::Own,
+            )?;
             let (placement, copy) = sent
                 .placed
                 .into_iter()
@@ -1645,17 +1668,19 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             start,
             linked,
             if_occupied,
+            length,
         } => {
             no_skip(*if_occupied, "a placement has no other place to go")?;
             let clips = scene_clips(&state.project, scene)?;
-            let sent = send_from_grid(state, ctx, &clips, *start, *linked)?;
-            let overwritten = sent.overwritten;
+            let sent = send_from_grid(state, ctx, &clips, *start, *linked, Fill::Common(*length))?;
+            let (overwritten, length) = (sent.overwritten, Tick(sent.length));
             refuse_if_carved(*if_occupied, overwritten)?;
             let (placements, copies): (Vec<_>, Vec<_>) = sent.placed.into_iter().unzip();
             commit(state, sent.works, || Output::PlaceScene {
                 placements,
                 clips: copies.into_iter().flatten().collect(),
                 overwritten,
+                length,
             })
         }
         Command::Move {
@@ -1914,6 +1939,18 @@ struct Sent {
     /// Per clip, in order: the placement and the independent copy (none when linked).
     placed: Vec<(PlacementId, Option<ClipId>)>,
     overwritten: u32,
+    /// The common length of a section, in ticks (0 for `Fill::Own`).
+    length: i64,
+}
+
+/// How long a clip sent from the grid plays.
+#[derive(Clone, Copy)]
+enum Fill {
+    /// The clip once, whole.
+    Own,
+    /// A section (#987): every clip fills the common length, the given one or the longest
+    /// clip's.
+    Common(Option<Tick>),
 }
 
 /// The clips of a scene (MIDI and audio ones), one per track, in the order of the tracks.
@@ -1976,6 +2013,85 @@ fn whole(clip_id: &ClipId, clip: &Clip, start: Tick) -> Placement {
     }
 }
 
+/// The common length of a section sent from the grid (#987), in ticks: the one asked for,
+/// else the length of the longest clip of the scene, each placed whole at `start`. The
+/// clips themselves are checked by the caller; one that cannot be measured counts for 0 here.
+fn common_length(
+    project: &Project,
+    ids: &[ClipId],
+    start: Tick,
+    given: Option<Tick>,
+) -> Result<i64, CommandError> {
+    let length = match given {
+        Some(length) => length.get(),
+        None => {
+            let mut longest = 0;
+            for id in ids {
+                let Ok(track_id) = locate(project, id) else {
+                    continue;
+                };
+                let Some(clip) = project.tracks.get(&track_id).and_then(|t| t.clips.get(id)) else {
+                    continue;
+                };
+                let work = TrackWork::new(project, &track_id)?;
+                if let Ok((s, e)) = work.span(&whole(id, clip, start)) {
+                    longest = longest.max(e - s);
+                }
+            }
+            longest
+        }
+    };
+    check_extent(start.get(), length, "length")?;
+    Ok(length)
+}
+
+/// The placements of one clip over a section that ends at the tick `until`. A MIDI clip is
+/// one placement of the section's length (its content plays again and stops at the end, as
+/// after `arrangement.resize`). An audio clip is the whole clip, then the same clip again
+/// end to end, the last one cut at `until`.
+fn section_pieces(
+    work: &TrackWork,
+    first: Placement,
+    until: i64,
+) -> Result<Vec<Placement>, CommandError> {
+    let start = first.start.get();
+    if let Span::Ticks { offset, .. } = first.span {
+        return Ok(vec![Placement {
+            span: Span::Ticks {
+                length: Tick(until - start),
+                offset,
+            },
+            ..first
+        }]);
+    }
+    let mut pieces = Vec::new();
+    let mut at = start;
+    while at < until {
+        let piece = Placement {
+            start: Tick(at),
+            ..first.clone()
+        };
+        let (_, end) = work.span(&piece)?;
+        let piece = if end > until {
+            work.part(&piece, at, until).ok_or_else(|| {
+                invalid(
+                    "length",
+                    "the section is too short to hold a frame of a clip",
+                )
+            })?
+        } else {
+            piece
+        };
+        let (_, end) = work.checked_span(&piece, "length")?;
+        pieces.push(piece);
+        if end <= at {
+            break;
+        }
+        at = end;
+    }
+    Ok(pieces)
+}
+
 /// Puts each clip of the grid in the arrangement of its own track at `start`, whole, as
 /// an independent copy or linked. The clips are checked and placed all or none.
 fn send_from_grid(
@@ -1984,8 +2100,13 @@ fn send_from_grid(
     ids: &[ClipId],
     start: Tick,
     linked: bool,
+    fill: Fill,
 ) -> Result<Sent, CommandError> {
     let project = &state.project;
+    let common = match fill {
+        Fill::Own => 0,
+        Fill::Common(given) => common_length(project, ids, start, given)?,
+    };
     let mut works = Works::new();
     let mut placed = Vec::new();
     let mut overwritten = 0;
@@ -2024,6 +2145,16 @@ fn send_from_grid(
             .get_mut(&track_id)
             .ok_or_else(|| not_found("track", &track_id))?;
         let (s, e) = work.checked_span(&whole(id, clip, start), "start")?;
+        // A section: an audio clip is placed again end to end, so count its placements first.
+        if matches!(fill, Fill::Common(_)) && matches!(clip.content, ClipContent::Audio { .. }) {
+            let count = (common + (e - s) - 1) / (e - s);
+            check_total(
+                "placements per track",
+                track.placements.len(),
+                usize::try_from(count).unwrap_or(usize::MAX),
+                MAX_PLACEMENTS_PER_TRACK,
+            )?;
+        }
         let mut copy = None;
         let target = if linked {
             id.clone()
@@ -2050,16 +2181,28 @@ fn send_from_grid(
             copy = Some(copy_id.clone());
             copy_id
         };
-        overwritten += work.carve(&mut ctx.ids, s, e)?;
-        let placement = PlacementId::generate(&mut ctx.ids);
-        work.placements
-            .insert(placement.clone(), whole(&target, clip, start));
-        placed.push((placement, copy));
+        let first = whole(&target, clip, start);
+        let pieces = match fill {
+            Fill::Own => vec![first],
+            Fill::Common(_) => section_pieces(work, first, start.get() + common)?,
+        };
+        // The range the pieces cover, not the whole clip's: a section shorter than the clip carves no further.
+        let mut last_end = s;
+        for piece in &pieces {
+            last_end = last_end.max(work.checked_span(piece, "length")?.1);
+        }
+        overwritten += work.carve(&mut ctx.ids, s, last_end)?;
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let placement = PlacementId::generate(&mut ctx.ids);
+            work.placements.insert(placement.clone(), piece);
+            placed.push((placement, if i == 0 { copy.take() } else { None }));
+        }
     }
     Ok(Sent {
         works,
         placed,
         overwritten,
+        length: common,
     })
 }
 
