@@ -236,6 +236,7 @@ fn every_audio_edit_and_its_undo_leave_the_engine_as_a_snapshot_would() {
         }),
         // The pool clip comes back to the arrangement (#666).
         Command::Arrangement(commands::arrangement::Command::Place {
+            copy: false,
             clip: f.audio_clip.clone(),
             start: Tick(3840),
             length: None,
@@ -252,6 +253,7 @@ fn every_audio_edit_and_its_undo_leave_the_engine_as_a_snapshot_would() {
                 start: Frame::new(100),
                 end: Frame::new(2_000),
             }),
+            placements: None,
         }),
         c(clip::Command::AudioSetRange {
             clip: f.audio_clip.clone(),
@@ -277,6 +279,41 @@ fn every_audio_edit_and_its_undo_leave_the_engine_as_a_snapshot_would() {
     for _ in &steps {
         r.run(&undo());
     }
+}
+
+#[test]
+fn a_placement_cut_with_its_loop_reaches_the_engine_both_ways() {
+    // #1021: a looped clip of 44 100 frames, its placement 11 frames past, on the same tick.
+    let f = fx();
+    let (mut state, placement) = with_audio_placement(&f);
+    let track = state.project.tracks.get_mut(&f.audio_track).unwrap();
+    let ::project::ClipContent::Audio {
+        looping, frames, ..
+    } = &mut track.clips.get_mut(&f.audio_clip).unwrap().content
+    else {
+        panic!("the fixture's audio clip")
+    };
+    *looping = Some(FrameLoop {
+        start: Frame::new(0),
+        end: Frame::new(1_000),
+    });
+    let past = frames.get() + 11;
+    track.placements.get_mut(&placement).unwrap().span = ::project::Span::Frames {
+        length: Frame::new(past),
+        offset: Frame::new(0),
+    };
+    let mut r = Rig::new(state);
+    let lengths =
+        |r: &Rig| -> Vec<u64> { r.model.placements.values().flatten().map(|p| p.3).collect() };
+    assert_eq!(lengths(&r), [past]);
+    r.run(&c(clip::Command::AudioSetLoop {
+        clip: f.audio_clip.clone(),
+        looping: None,
+        placements: None,
+    }));
+    assert_eq!(lengths(&r), [past - 11]);
+    r.run(&undo());
+    assert_eq!(lengths(&r), [past]);
 }
 
 #[test]

@@ -142,14 +142,33 @@ pub fn examples() -> Vec<(Command, State)> {
     let mut all = vec![
         // Free ground: the plain case.
         on(arrangement::Command::Place {
+            copy: false,
             clip: f.looped.clone(),
             start: Tick(11520),
             length: None,
             offset: None,
             if_occupied: Default::default(),
         }),
+        // An independent copy of a MIDI clip, and of an audio clip (#933).
+        on(arrangement::Command::Place {
+            copy: true,
+            clip: f.looped.clone(),
+            start: Tick(11520),
+            length: None,
+            offset: None,
+            if_occupied: arrangement::IfOccupied::Refuse,
+        }),
+        on(arrangement::Command::Place {
+            copy: true,
+            clip: f.audio_clip.clone(),
+            start: Tick(3840),
+            length: None,
+            offset: None,
+            if_occupied: Default::default(),
+        }),
         // An audio clip of the audio track, whole.
         on(arrangement::Command::Place {
+            copy: false,
             clip: f.audio_clip.clone(),
             start: Tick(3840),
             length: None,
@@ -158,6 +177,7 @@ pub fn examples() -> Vec<(Command, State)> {
         }),
         // Over A (cut on its right) and B (trimmed at the front).
         on(arrangement::Command::Place {
+            copy: false,
             clip: f.straight.clone(),
             start: Tick(3000),
             length: Some(Tick(1000)),
@@ -279,6 +299,7 @@ pub fn examples() -> Vec<(Command, State)> {
     // The same promise on the other commands (#805): free ground, so a plain edit.
     for command in [
         arrangement::Command::Place {
+            copy: false,
             clip: f.looped.clone(),
             start: Tick(11520),
             length: None,
@@ -346,6 +367,7 @@ pub fn examples() -> Vec<(Command, State)> {
             start: Tick(7000),
             linked,
             if_occupied: Default::default(),
+            length: None,
         }));
     }
     // Time inserted and deleted across the tracks, and the restore of a time edit that
@@ -391,6 +413,38 @@ pub fn examples() -> Vec<(Command, State)> {
                 length: Tick(3840),
             }),
         );
+        all.push((restore, state));
+    }
+    // A song with key and time-signature changes (#962): they move, one goes with its range,
+    // and the restore of an edit that moved both.
+    {
+        let mut state = f.state.clone();
+        state.project.key_changes = [(3840, 2), (3840 * 3, 7)]
+            .map(|(tick, root)| ::project::KeyChange {
+                tick: Tick(tick),
+                scale: Some(::project::Scale {
+                    root,
+                    mode: ::project::ScaleMode::Dorian,
+                }),
+            })
+            .to_vec();
+        state.project.meter.push(::project::MeterPoint {
+            tick: Tick(3840 * 2),
+            signature: ::project::TimeSignature::new(6, 8).unwrap(),
+        });
+        let insert = a(arrangement::Command::InsertTime {
+            at: Tick(3840),
+            length: Tick(3840),
+        });
+        all.push((insert.clone(), state.clone()));
+        all.push((
+            a(arrangement::Command::DeleteTime {
+                from: Tick(0),
+                to: Tick(3840 * 2),
+            }),
+            state.clone(),
+        ));
+        let (state, restore) = after(state, &insert);
         all.push((restore, state));
     }
     // The inverse of an edit that creates a clip, and of one that carves: the restores.

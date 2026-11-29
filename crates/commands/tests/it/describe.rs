@@ -278,3 +278,374 @@ fn a_take_is_one_entry_that_counts_its_notes_in_its_tracks() {
     assert_eq!(subject.within, ["Synth", "Bass"]);
     assert_eq!(others, 0);
 }
+
+/// Runs a command that must apply.
+fn go(s: &mut State, ctx: &mut Context, command: Command) -> Output {
+    run(&command, s, ctx).unwrap().output
+}
+
+#[test]
+fn a_track_with_no_name_is_said_by_its_position_and_its_instrument() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    for _ in 0..2 {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Track(track::Command::Create {
+                kind: ::project::TrackKind::Midi,
+                instrument: None,
+                name: None,
+                color: None,
+            }),
+        );
+    }
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "track.create");
+    assert!(subject.objects.is_empty(), "no name to say");
+    assert_eq!(subject.unnamed, [3], "the third track of the project");
+    assert_eq!(subject.within, ["Oscillator"], "the instrument it plays");
+    // A clip made on it names its track by position, never by an empty name.
+    let track = s.project.tracks_in_order()[2].0.clone();
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Clip(clip::Command::Create {
+            track,
+            at: ClipTarget::Arrangement { start: Tick(0) },
+            length: None,
+            name: None,
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "clip.create");
+    assert!(subject.within.is_empty());
+    assert_eq!(subject.within_unnamed, [3]);
+    assert_eq!(subject.objects.len(), 1, "the clip has a name");
+}
+
+#[test]
+fn a_scene_is_said_by_its_name_or_its_position() {
+    use commands::scene;
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    for name in [None, Some("Chorus".to_owned())] {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Scene(scene::Command::Create { name }),
+        );
+    }
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "scene.create");
+    assert_eq!(subject.objects, ["Chorus"]);
+    let first = s.project.scenes_in_order()[0].0.clone();
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Scene(scene::Command::Delete { scene: first }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "scene.delete");
+    assert!(subject.objects.is_empty());
+    assert_eq!(subject.unnamed, [1]);
+}
+
+#[test]
+fn an_automation_entry_names_its_parameter_and_a_parameter_change_its_value() {
+    use commands::{automation, device};
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let Output::Automation(automation::Output::LaneCreate { lane }) = go(
+        &mut s,
+        &mut ctx,
+        Command::Automation(automation::Command::LaneCreate {
+            track: Some(f.track.clone()),
+            master: false,
+            target: ::project::AutomationTarget::Device {
+                device: f.device.clone(),
+                param: "attack".into(),
+            },
+        }),
+    ) else {
+        panic!()
+    };
+    let param = |subject: &Subject| {
+        let p = subject.param.clone().unwrap();
+        (p.kind, p.device, p.key)
+    };
+    let expected = (
+        Some("faulk.osc_synth".to_owned()),
+        Some("Oscillator".to_owned()),
+        "attack".to_owned(),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "automation.lane.create");
+    assert_eq!(param(&subject), expected);
+    assert_eq!(subject.within, ["Synth"]);
+    let point = |tick| automation::Point {
+        tick: Tick(tick),
+        value: 0.5,
+        shape: ::project::Shape::Linear,
+    };
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Automation(automation::Command::PointsAdd {
+            lane: lane.clone(),
+            points: vec![point(0), point(960)],
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!((name, subject.count), ("automation.points.add", 2));
+    assert_eq!(param(&subject), expected);
+    // A ramp is one `points.restore`: it names the lane too.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Automation(automation::Command::PointsRestore {
+            lane,
+            points: vec![point(0), point(1920)],
+            remove: vec![],
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!((name, subject.count), ("automation.points.restore", 2));
+    assert_eq!(param(&subject), expected);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Device(device::Command::SetParam {
+            device: f.device.clone(),
+            param: "attack".into(),
+            value: 0.25,
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "device.set_param");
+    assert_eq!(param(&subject), expected);
+    assert_eq!(subject.value, Some(0.25));
+}
+
+#[test]
+fn an_unnamed_track_is_said_by_its_position_when_deleted_or_renamed() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    for _ in 0..2 {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Track(track::Command::Create {
+                kind: ::project::TrackKind::Audio,
+                instrument: None,
+                name: None,
+                color: None,
+            }),
+        );
+    }
+    let second = s.project.tracks_in_order()[1].0.clone();
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Track(track::Command::Rename {
+            track: second,
+            name: "Pad".into(),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "track.rename");
+    assert_eq!(subject.unnamed, [2]);
+    assert_eq!(subject.to.as_deref(), Some("Pad"));
+    let third = s.project.tracks_in_order()[2].0.clone();
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Track(track::Command::Delete { track: third }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "track.delete");
+    assert_eq!(subject.unnamed, [3]);
+}
+
+#[test]
+fn a_group_keeps_the_parameter_only_when_every_command_agrees() {
+    use commands::device;
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::BeginGroup {}),
+    );
+    for value in [0.1, 0.2] {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Device(device::Command::SetParam {
+                device: f.device.clone(),
+                param: "attack".into(),
+                value,
+            }),
+        );
+    }
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::EndGroup {}),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "device.set_param");
+    assert_eq!(subject.count, 2);
+    assert_eq!(subject.param.as_ref().unwrap().key, "attack");
+    assert_eq!(subject.value, None, "two values, none said");
+}
+
+/// Inserted and deleted time are said by where and how much, in the bars the musician counts (#978).
+#[test]
+fn a_time_edit_says_its_position_and_its_length_in_bars() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    let bar = 3840;
+    placed_clip(&mut s, &mut ctx, &track, 60 * bar);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * bar),
+            length: Tick(4 * bar),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.insert_time");
+    assert_eq!(subject.at.as_deref(), Some("41"));
+    assert_eq!(subject.value, Some(4.0));
+    // Off a bar line: the beat, then the sixteenth.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * bar + 960 + 240),
+            length: Tick(bar / 2),
+        }),
+    );
+    let (_, subject, _) = top(&s);
+    assert_eq!(subject.at.as_deref(), Some("41.2.2"));
+    assert_eq!(subject.value, Some(0.5));
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::DeleteTime {
+            from: Tick(40 * bar),
+            to: Tick(44 * bar),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.delete_time");
+    assert_eq!(subject.at.as_deref(), Some("41"));
+    assert_eq!(subject.to.as_deref(), Some("45"));
+}
+
+#[test]
+fn inserted_time_counts_in_the_signature_in_force_before_its_position() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 100 * 3840);
+    // 3/4 from bar 5: a bar there is 2880 ticks.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::SetTimeSignatureChange {
+            tick: Tick(4 * 3840),
+            numerator: 3,
+            denominator: 4,
+        }),
+    );
+    let at = 4 * 3840 + 4 * 2880;
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(at),
+            length: Tick(4 * 2880),
+        }),
+    );
+    let (_, subject, _) = top(&s);
+    assert_eq!(subject.at.as_deref(), Some("9"));
+    assert_eq!(subject.value, Some(4.0));
+}
+
+#[test]
+fn a_time_edit_off_the_sixteenth_grid_says_nothing_of_its_place() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 60 * 3840);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * 3840 + 10),
+            length: Tick(3840),
+        }),
+    );
+    let entry = s.history.undo.last().unwrap();
+    assert_eq!(entry.name, "arrangement.insert_time");
+    assert_eq!(
+        entry.subject, None,
+        "a bar line it is not: the page keeps the generic words"
+    );
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::DeleteTime {
+            from: Tick(40 * 3840 + 10),
+            to: Tick(44 * 3840 + 100),
+        }),
+    );
+    assert_eq!(s.history.undo.last().unwrap().subject, None);
+}
+
+#[test]
+fn several_time_edits_of_one_group_do_not_state_the_amount_of_one() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 100 * 3840);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::BeginGroup {}),
+    );
+    for _ in 0..2 {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Arrangement(arrangement::Command::DeleteTime {
+                from: Tick(40 * 3840),
+                to: Tick(41 * 3840),
+            }),
+        );
+    }
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::EndGroup {}),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.delete_time");
+    assert_eq!(
+        subject.at, None,
+        "two bars went: the entry must not say one"
+    );
+}

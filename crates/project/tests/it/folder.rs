@@ -795,7 +795,8 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
         solo: [t.clone(), gone.clone()].into(),
         midi_input: Some("Keys".into()),
         armed: [t.clone()].into(),
-        monitor: [gone].into(),
+        monitor: [gone.clone()].into(),
+        folded: [t.clone(), gone].into(),
         record: project::RecordSettings {
             offset_ms: -12,
             replace: true,
@@ -813,7 +814,8 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.solo, [t.clone()].into());
     assert_eq!(loaded.selected_track, None);
     assert!(loaded.monitor.is_empty());
-    assert_eq!(loaded.armed, [t].into());
+    assert_eq!(loaded.armed, [t.clone()].into());
+    assert_eq!(loaded.folded, [t].into());
     assert_eq!(loaded.midi_input.as_deref(), Some("Keys"));
 
     for garbage in [&b"{"[..], b"[]", b"\xff\xfe", b"{\"solo\": 3}"] {

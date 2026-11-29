@@ -119,6 +119,8 @@ pub struct TrackSummary {
     pub solo: bool,
     /// Whether the track is armed for recording (session state).
     pub armed: bool,
+    /// Whether the track is folded to one line in the arrangement (session state).
+    pub folded: bool,
     /// How many devices its chain holds.
     pub device_count: u32,
     /// How many clips it holds.
@@ -139,6 +141,8 @@ pub struct DeviceSummary {
     pub source: DeviceSource,
     /// The device's English name; `null` for a module and for the clip player.
     pub name: Option<String>,
+    /// The track its detection listens to (`device.set_sidechain`); `null` for its own.
+    pub sidechain: Option<TrackId>,
 }
 
 /// A clip in a list.
@@ -345,6 +349,8 @@ pub(crate) struct ProjectData {
     pub scale_root: u8,
     pub scale_mode: project::ScaleKind,
     pub scale_pitch_classes: Vec<u8>,
+    pub key_change_count: u32,
+    pub signature_change_count: u32,
     pub master: Mixer,
     pub track_count: u32,
     pub scene_count: u32,
@@ -374,6 +380,8 @@ pub(crate) fn project_data(state: &State) -> ProjectData {
         scale_pitch_classes: p
             .scale
             .map_or_else(|| (0..12).collect(), project::Scale::pitch_classes),
+        key_change_count: count(p.key_changes.len()),
+        signature_change_count: count(p.signature_changes().len()),
         master: p.master,
         track_count: count(p.tracks.len()),
         scene_count: count(p.scenes.len()),
@@ -401,6 +409,7 @@ fn track_summary(state: &State, id: &TrackId, track: &Track) -> TrackSummary {
         mixer: track.mixer,
         solo: state.session.solo.contains(id),
         armed: state.session.armed.contains(id),
+        folded: state.session.folded.contains(id),
         device_count: count(track.devices.len()),
         clip_count: count(track.clips.len()),
     }
@@ -470,6 +479,7 @@ fn device_summary(id: &DeviceId, device: &Device) -> DeviceSummary {
         enabled: device.enabled,
         source: device.source.clone(),
         name: device_name(device),
+        sidechain: device.sidechain.clone(),
     }
 }
 

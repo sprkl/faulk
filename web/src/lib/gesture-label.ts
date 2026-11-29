@@ -4,7 +4,7 @@
  * Pure: the caller gives the translator, so the same words serve the arrangement and the piano roll.
  */
 
-import { PPQ, barTicks, beatTicks, type Signature } from '../views/transport/time'
+import { PPQ, barPositionOf, barTicks, beatTicks, signatureAt, type Meterish, type Signature } from '../views/transport/time'
 import type { MessageKey } from './i18n/app'
 
 export type GestureT = (key: MessageKey, vars?: Record<string, string | number>) => string
@@ -22,10 +22,10 @@ export interface SnapNames {
 const plain = (n: number): number => Number(n.toFixed(2))
 
 /** "Bar 3, beat 2.5" for the tick `tick` (bars and beats count from 1). */
-export function positionText(t: GestureT, sig: Signature, tick: number): string {
-  const bar = barTicks(sig)
+export function positionText(t: GestureT, m: Meterish, tick: number): string {
   const at = Math.max(0, tick)
-  return t('gesture.position', { bar: Math.floor(at / bar) + 1, beat: plain((at % bar) / beatTicks(sig) + 1) })
+  const p = barPositionOf(m, at)
+  return t('gesture.position', { bar: p.bar + 1, beat: plain(p.beat + 1 + p.ticks / beatTicks(signatureAt(m, at))) })
 }
 
 /** "Length 2 bars, 1.5 beats" for a span of `ticks` (a part at zero is left out, except when both are). */

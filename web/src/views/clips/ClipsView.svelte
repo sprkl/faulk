@@ -6,10 +6,24 @@
    * buttons; every action is a command (`lib/clip-pool.ts` picks which: Place sends the clip itself (linked), Alt a copy (#624); the grid and the drag keep the
    * founder's decision 11: a copy of a clip already used, the clip itself with Alt).
    */
+  import { tick } from 'svelte'
+  import AudioLoop from './AudioLoop.svelte'
   import LinkMark from '../../lib/components/LinkMark.svelte'
+  import LoopMark from '../../lib/components/LoopMark.svelte'
   import Waveform from '../../lib/components/Waveform.svelte'
-  import { barStart } from '../../lib/arrangement-commands'
-  import { CLIP_DRAG_TYPE, clipTrackType, freeScene, gridCommand, newClipAt, placeCommand, poolNames, poolOf, type PoolClip } from '../../lib/clip-pool'
+  import { audioClipOf } from '../../lib/audio/clip-loop'
+  import {
+    CLIP_DRAG_TYPE,
+    clipTrackType,
+    freeScene,
+    gridCommand,
+    newClipAt,
+    placeBlocker,
+    placeCommand,
+    poolNames,
+    poolOf,
+    type PoolClip,
+  } from '../../lib/clip-pool'
   import { cancelAudioImport, chooseAudio, deleteClip } from '../../lib/clip-commands'
   import { boostFolderNotice, chooseHelperFolder } from '../../lib/audio/boost-folder'
   import type { DownloadProgress, ImportFailure } from '../../lib/audio/import/audio-import.svelte'
@@ -18,7 +32,7 @@
   import type { Command } from '../../lib/generated/protocol'
   import type { MessageKey } from '../../lib/i18n'
   import { useStores } from '../../lib/stores'
-  import { barTicks } from '../transport/time'
+  import { barCeilOf, barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { trackColor, trackLabel } from '../../lib/project/tracks'
 
   const { project, dispatcher, ui, engine, audioImport, peaks, storage } = useStores()
@@ -85,8 +99,7 @@
 
   /** The bar the play position is in, as the grid sends its clips. */
   function playheadBar(): number {
-    const signature = project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
-    return barStart(engine.started ? (engine.feedback?.playheadTick ?? 0) : 0, barTicks(signature))
+    return barFloorOf(project.view?.project.meter ?? [], engine.started ? (engine.feedback?.playheadTick ?? 0) : 0)
   }
 
   /**
@@ -94,7 +107,19 @@
    * clip already used. The placements it made become the arrangement's selection and take the keyboard focus.
    */
   function place(entry: PoolClip, copy: boolean) {
-    const command = placeCommand(entry, playheadBar(), !copy, 'refuse')
+    const start = playheadBar()
+    // A clip never covers another (#805): the page names the one in the way and its bars, and sends nothing.
+    const meter = project.view?.project.meter ?? []
+    // An audio clip's length in ticks depends on the tempo map: with a tempo change the command alone judges (its refusal is shown).
+    const tempos = project.view?.project.tempo ?? []
+    const blocker = project.view && (entry.midi || tempos.length <= 1) ? placeBlocker(pool, entry, start, tempos[0]?.bpm ?? 120) : null
+    if (blocker) {
+      const from = barNumberOf(meter, blocker.start)
+      said = t('clips.placeBlocked', { name: blocker.name || t('clips.clipDefault'), from, to: Math.max(from, barsUntil(meter, blocker.end)) })
+      return
+    }
+    said = ''
+    const command = placeCommand(entry, start, !copy, 'refuse')
     if (command) runPlacing(command)
   }
 
@@ -121,15 +146,16 @@
    */
   function newAtHead() {
     if (!project.view || !trackId) return
-    const bar = barTicks(project.view.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
     const start = playheadBar()
+    // One bar of the signature in force where the clip goes (#990).
+    const bar = barCeilOf(project.view.project.meter, start + 1) - start
     const made = newClipAt(project.view.project, trackId, start, bar)
     if ('refused' in made) {
-      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: Math.floor(start / bar) + 1 })
+      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: barNumberOf(project.view.project.meter, start) })
       return
     }
     runPlacing(made.command)
-    said = t('clips.newDone', { track: trackTitle, bar: Math.floor(start / bar) + 1 })
+    said = t('clips.newDone', { track: trackTitle, bar: barNumberOf(project.view.project.meter, start) })
   }
   // A refusal or a success said for a track does not stay on screen once another one is selected.
   $effect(() => {
@@ -161,6 +187,23 @@
     }
   }
 
+  let panel = $state<HTMLElement | null>(null)
+  /**
+   * A clip of the grid or the timeline shown here (#1008): its row comes into view and takes the focus, after the bottom
+   * panel took it. The row itself, not its handle: Delete on the handle deletes the clip with all its placements.
+   */
+  $effect(() => {
+    if (ui.audioClipRequest === null) return
+    const clip = ui.takeAudioClipRequest()
+    void tick().then(() =>
+      setTimeout(() => {
+        const row = panel?.querySelector<HTMLElement>(`[data-testid="pool-clip"][data-clip="${clip}"]`)
+        row?.focus({ preventScroll: true })
+        row?.scrollIntoView({ block: 'nearest' })
+      }),
+    )
+  })
+
   function onDragStart(event: DragEvent, entry: PoolClip) {
     if (!event.dataTransfer || !trackId) return
     // Copy by default, link with Alt: both drop effects are allowed.
@@ -182,7 +225,7 @@
   }
 </script>
 
-<div class="clips" data-testid="clips-panel">
+<div class="clips" data-testid="clips-panel" bind:this={panel}>
   {#if track && trackId && track.kind === 'audio'}
     <div class="import" data-testid="audio-import">
       <button
@@ -244,20 +287,35 @@
   {:else}
     <ul class="list" aria-label={t('clips.label', { track: trackTitle })}>
       {#each pool as entry (entry.id)}
-        <li class="row" class:unused={entry.uses === 0} data-testid="pool-clip" data-clip={entry.id} data-uses={entry.uses}>
+        {@const audioClip = entry.midi ? null : audioClipOf(project.view?.project, entry.id)}
+        {@const looped = !!audioClip?.looping}
+        <li
+          class="row"
+          class:unused={entry.uses === 0}
+          class:audio={audioClip !== null}
+          tabindex="-1"
+          data-testid="pool-clip"
+          data-clip={entry.id}
+          data-uses={entry.uses}
+          data-looped={looped ? 'true' : undefined}
+          onfocusin={() => (ui.pickedAudioClip = entry.id)}
+        >
           <span
             class="handle"
             role="button"
             tabindex="0"
             draggable="true"
             title={t('clips.dragHint')}
-            aria-label={t('clips.row', { name: names[entry.id], where: where(entry) }) + (entry.uses > 1 ? `, ${t('clips.linked')}` : '')}
+            aria-label={t('clips.row', { name: names[entry.id], where: where(entry) }) +
+              (looped ? `, ${t('audio.looped')}` : '') +
+              (entry.uses > 1 ? `, ${t('clips.linked')}` : '')}
             data-testid="pool-handle"
             ondragstart={(event) => onDragStart(event, entry)}
             onkeydown={(event) => onKey(event, entry)}
           >
             <span class="swatch" style:background={entry.clip.color ?? color} aria-hidden="true"></span>
             <span class="name">{names[entry.id]}</span>
+            {#if looped}<LoopMark />{/if}
             {#if 'audio' in entry.clip.content}
               {@const audio = entry.clip.content.audio}
               <!-- The part of its file the clip plays (AU-2), drawn from the file's peaks. -->
@@ -288,6 +346,7 @@
                 <span class="unit" aria-hidden="true">{t('audio.gainUnit')}</span>
               </label>
             {/if}
+            {#if audioClip}<AudioLoop clip={audioClip} name={names[entry.id] ?? ''} />{/if}
             <button class="ghost" type="button" title={t('clips.placeHint')} data-testid="pool-place" onclick={(event) => place(entry, event.altKey)}
               >{t('clips.place')}</button
             >
@@ -340,12 +399,20 @@
     padding: var(--fk-space-1) var(--fk-space-3);
     border-bottom: 1px solid var(--fk-line);
   }
+  /* An audio clip has more actions: its name keeps its room, and the actions wrap. A pool holds one kind of clip. */
+  .row.audio {
+    grid-template-columns: minmax(10rem, 1fr) auto auto minmax(0, auto);
+  }
   .handle {
     display: flex;
     align-items: center;
     gap: var(--fk-space-2);
     min-width: 0;
     cursor: grab;
+  }
+  .row:focus {
+    outline: 2px solid var(--fk-accent);
+    outline-offset: -2px;
   }
   .handle:focus-visible {
     outline: 2px solid var(--fk-accent);
@@ -356,6 +423,9 @@
     width: 10px;
     height: 10px;
     border-radius: 2px;
+  }
+  .row.audio .name {
+    min-width: 3rem;
   }
   .name {
     overflow: hidden;
@@ -388,6 +458,8 @@
   .actions {
     grid-column: 4;
     display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
     align-items: center;
     gap: var(--fk-space-1);
   }

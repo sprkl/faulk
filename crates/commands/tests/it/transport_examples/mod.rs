@@ -70,6 +70,7 @@ pub fn examples() -> Vec<(Command, State)> {
             tr(T::SetTimeSignature {
                 numerator: 7,
                 denominator: 8,
+                restore: false,
             }),
             base.clone(),
         ),

@@ -6,7 +6,7 @@
  */
 
 import type { Point } from '../../../lib/generated/protocol'
-import { snapTick, tickToX, xToTick, type View } from '../../../lib/components/timegrid/grid'
+import { snapBy, tickToX, xToTick, type Snap, type View } from '../../../lib/components/timegrid/grid'
 import { MAX_TICK } from '../arrangement'
 import { lowerBound, pointAtTick, type Axis, type LanePoint } from './model'
 
@@ -65,8 +65,8 @@ export function pointsInBox(points: readonly LanePoint[], axis: Axis, ax: number
 }
 
 /** The point a click at (x, y) adds: the tick snapped like the clips' (a whole tick without a step), the value from the height. */
-export function newPoint(axis: Axis, view: View, geo: Geo, x: number, y: number, step: number | null): LanePoint {
-  const tick = Math.min(MAX_TICK, snapTick(xToTick(x, view), step))
+export function newPoint(axis: Axis, view: View, geo: Geo, x: number, y: number, step: Snap): LanePoint {
+  const tick = Math.min(MAX_TICK, snapBy(xToTick(x, view), step))
   return { tick, value: axis.at(posOfY(y, geo)), shape: 'linear' }
 }
 
@@ -91,11 +91,11 @@ export function dragDelta(
   grabTick: number,
   pointerPos: number,
   grabPos: number,
-  step: number | null,
+  step: Snap,
   verticalPx: number,
 ): Delta {
   if (selection.length === 0) return { ticks: 0, position: 0 }
-  const wanted = snapTick(grabbed.tick + (pointerTick - grabTick), step) - grabbed.tick
+  const wanted = snapBy(grabbed.tick + (pointerTick - grabTick), step) - grabbed.tick
   const lowest = selection[0]!.tick
   const highest = selection[selection.length - 1]!.tick
   const ticks = Math.round(Math.min(MAX_TICK - highest, Math.max(-lowest, wanted))) + 0

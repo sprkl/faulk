@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 58;
+pub const PROTOCOL_VERSION: u32 = 67;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -43,6 +43,54 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// The bound covers the question only: an allowed action that takes long can still end in
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
+
+// Version 67 (#198, provisional: the lead reassigns in merge order): the live command
+// `view.fold_track` (a track folded to one line in the arrangement, `null` for every track), the event
+// `track_folded`, the session's optional `folded` (not written when empty) and the track summary's
+// `folded`. A helper of version 66 would not offer the command and would describe the tracks otherwise.
+// No message changes.
+// Version 66 (#962, provisional: the lead reassigns in merge order): `arrangement.insert_time` and
+// `arrangement.delete_time` move the key changes and the time-signature changes, and
+// `arrangement.restore_time` takes them (`keys`, `meter`). The helper generates its MCP tools from the
+// commands, so a helper of version 65 would describe them otherwise. No message changes.
+// Version 65 (#1005, provisional: the lead reassigns in merge order): the commands gain the query
+// `project.measure_audio` (the level of a bar range rendered offline, and with `without` a second render
+// with those tracks muted and the RMS gap). No message changes. A helper of an earlier version does not
+// know the command, so an agent cannot call it there.
+// Version 64 (#990, provisional: the lead reassigns in merge order): the time-signature changes. The
+// engine takes `ControlMsg::SetSignatureChanges` (tag 6, the whole list of (tick, signature) after the
+// starting one) and its metronome, launch grid and count-in follow the signature in force; the commands
+// gain `arrangement.time_signature_change.set`, `.move`, `.remove` and `.list`, `project.get` answers
+// `signature_change_count`, the event `signature_changes_changed`, and the project's `meter` may hold
+// points after its first (the folder format is unchanged: a project without a change is written as
+// before). A helper of an earlier version does not know tag 6: its engine would skip the message
+// (`UnknownTag`) and count the starting signature everywhere.
+// Version 63 (#158, 62 is Cascade's, #166): the registry
+// gains the audio effect `faulk.sluice` (device kind 18, a noise gate that takes an external detection
+// source like the Compressor). A helper of an earlier version refuses its `DeviceInsert` and its schema
+// bundle would not describe it. No message changes; the device reports its open or closed state and its
+// reduction in its readout (`Device::readout`, parameter id 100, which is not a parameter).
+// Version 62 (#166, provisional: the lead reassigns in merge order): the registry gains the MIDI effect
+// `faulk.cascade` (device kind 17: an arpeggiator that walks the held notes on the tempo's grid). A
+// helper of an earlier version would not build the device: a page and a helper of different versions
+// refuse each other.
+
+// Version 61 (#953, provisional: the lead reassigns in merge order):
+// the project's key changes. The engine takes `ControlMsg::SetKeyChanges` (tag 5, the whole list of
+// (tick, pitch classes)) and Stack, Lattice and Scatter read the key in force at the played position;
+// the commands gain `arrangement.key_change.set`, `.move`, `.remove` and `.list`, `project.get`
+// answers `key_change_count`, the event `key_changes_changed`, and the project its `key_changes`
+// (folder format 9). A helper of an earlier version does not know tag 5: its engine would skip the
+// message (`UnknownTag`) and keep the starting key everywhere.
+// Version 60 (#952, provisional): the engine stream gains `DeviceSidechain` (tag
+// 25), the track a device's detection listens to; the commands gain `device.set_sidechain`,
+// `track.delete` reports the devices it set back to their own track and `track.restore` takes
+// them back (`listeners`); a device descriptor says whether it takes a source (`sidechain`).
+// A helper of an earlier version refuses the tag, so the two must be of the same version.
+// Version 59 (#168): the registry gains the MIDI effect `faulk.swing` (device kind 16: the notes on the
+// off-beats of a grid delayed to a swing, with an optional humanize of time and velocity). A helper of
+// an earlier version would not build the device: a page and a helper of different versions refuse each
+// other.
 
 // Version 58 (#881): an automation point's shape gains `ease_in`, `ease_out` and `smooth` (the
 // commands' `Shape`, the engine's `Curve` 2, 3 and 4 in a lane upload). A helper of an earlier

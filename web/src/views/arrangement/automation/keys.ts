@@ -6,7 +6,6 @@
  */
 
 import type { Point, Shape } from '../../../lib/generated/protocol'
-import { MAX_TICK } from '../arrangement'
 import { SHAPES, lowerBound, type Axis, type LanePoint } from './model'
 
 type Keys = Pick<KeyboardEvent, 'key' | 'code' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'repeat' | 'isComposing'>
@@ -119,14 +118,6 @@ export function stepValue(axis: Axis, value: number, direction: 1 | -1, big: boo
     if (next !== value || move >= 1) return next
     move *= 2
   }
-}
-
-/** The tick one snap step earlier or later (the next multiple of `step`), kept to the timeline; null when the point cannot go further. */
-export function nudgedTick(tick: number, direction: 1 | -1, step: number): number | null {
-  const unit = Math.max(1, Math.round(step))
-  const next = direction > 0 ? (Math.floor(tick / unit) + 1) * unit : (Math.ceil(tick / unit) - 1) * unit
-  if (next < 0 || next > MAX_TICK) return null
-  return next
 }
 
 /** One end of a ramp: a tick and a value already on the axis (kept to the range and the step). */

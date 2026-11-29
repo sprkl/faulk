@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationTarget, Shape, Track } from '../../../lib/generated/protocol'
-import { MAX_TICK } from '../arrangement'
-import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, nudgedTick, pointKey, rampPlan, shapeAt, stepValue } from './keys'
+import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './keys'
 import { PLAYING_KEYS } from '../../../lib/keyboard'
 import { axisOf, type Axis, type Labels, type LanePoint } from './model'
 
@@ -126,17 +125,6 @@ describe('a value moved by a step', () => {
     const coarse: Axis = { ...pan, pos: (v) => v / 4, at: (p) => Math.round(p * 4), clamp: (v) => Math.round(v) }
     expect(stepValue(coarse, 1, 1, false)).toBe(2)
     expect(stepValue(coarse, 4, 1, false)).toBe(4)
-  })
-})
-
-describe('a point moved by a snap step', () => {
-  it('goes to the next multiple of the step, and not past the timeline', () => {
-    expect(nudgedTick(0, 1, 960)).toBe(960)
-    expect(nudgedTick(500, 1, 960)).toBe(960)
-    expect(nudgedTick(500, -1, 960)).toBe(0)
-    expect(nudgedTick(960, -1, 960)).toBe(0)
-    expect(nudgedTick(0, -1, 960)).toBeNull()
-    expect(nudgedTick(MAX_TICK, 1, 960)).toBeNull()
   })
 })
 

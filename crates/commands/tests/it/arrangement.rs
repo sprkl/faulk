@@ -64,6 +64,7 @@ fn place(fx: &ArFx, clip: &ClipId, start: i64, length: i64) -> arrangement::Comm
         length: Some(Tick(length)),
         offset: None,
         if_occupied: Default::default(),
+        copy: false,
     }
 }
 
@@ -306,6 +307,7 @@ fn a_front_trim_of_a_clip_without_a_loop_resumes_round_the_clip() {
             length: Some(Tick(8000)),
             offset: Some(Tick(0)),
             if_occupied: Default::default(),
+            copy: false,
         },
     );
     let arrangement::Output::Place { placement, .. } = out else {
@@ -700,6 +702,42 @@ fn a_repeat_is_one_history_entry_and_undo_brings_back_what_it_covered() {
 }
 
 #[test]
+fn lengthening_a_placement_to_a_bar_is_one_resize_one_history_entry_and_one_undo() {
+    // "Lengthen to..." (#915) is `arrangement.resize` on the end edge, with `if_occupied: refuse`.
+    let f = fx();
+    let bar = 3840;
+    let lengthen = |placement: &PlacementId, bars: i64| arrangement::Command::Resize {
+        placement: placement.clone(),
+        edge: Edge::End,
+        to: Tick(bars * bar),
+        if_occupied: ::commands::arrangement::IfOccupied::Refuse,
+        clip_length: None,
+    };
+    // C is the last placement: its end goes to the end of bar 25 in one command, its offset unchanged.
+    let mut s = f.state.clone();
+    let before = s.project.clone();
+    let mut ctx = context();
+    let outcome = run(&a(lengthen(&f.c, 25)), &mut s, &mut ctx).unwrap();
+    assert_eq!(
+        spans(&s, &f.track),
+        [
+            (0, 3840, 0),
+            (3840, 1920, 960),
+            (7680, 25 * bar - 7680, 480)
+        ]
+    );
+    // One undo gives the placement its length back.
+    let Undo::Inverse(inverse) = outcome.undo else {
+        panic!("no inverse")
+    };
+    inverse.apply(&mut s, &mut ctx).unwrap();
+    assert_eq!(s.project, before, "one undo shortens it again");
+    // A has B right after it: lengthening it to bar 25 would carve B, so it is refused and nothing changes.
+    let error = refused(&f, lengthen(&f.a, 25));
+    assert!(error.to_string().contains("in the way"), "{error}");
+}
+
+#[test]
 fn an_independent_copy_is_a_new_clip_and_a_linked_copy_is_a_new_placement() {
     let f = fx();
     let mut s = f.state.clone();
@@ -862,6 +900,7 @@ fn a_clip_left_without_placement_stays_in_the_track_pool() {
             length: None,
             offset: None,
             if_occupied: Default::default(),
+            copy: false,
         },
     );
     assert!(
@@ -914,6 +953,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
                 length: None,
                 offset: None,
                 if_occupied: Default::default(),
+                copy: false,
             }
         ),
         CommandError::Invalid { .. }
@@ -954,6 +994,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             length: None,
             offset: Some(Tick(3840)),
             if_occupied: Default::default(),
+            copy: false,
         },
         C::Place {
             clip: free.clone(),
@@ -961,6 +1002,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             length: None,
             offset: None,
             if_occupied: Default::default(),
+            copy: false,
         },
         C::Place {
             clip: free.clone(),
@@ -968,6 +1010,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             length: Some(Tick(0)),
             offset: None,
             if_occupied: Default::default(),
+            copy: false,
         },
         C::Place {
             clip: free.clone(),
@@ -975,6 +1018,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             length: None,
             offset: None,
             if_occupied: Default::default(),
+            copy: false,
         },
     ] {
         check_g(command);
@@ -1128,11 +1172,15 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         remove_clips,
     };
     let fresh = PlacementId::generate(&mut ::project::IdGenerator::for_tests());
-    invalid(C::Restore { edits: vec![] });
+    invalid(C::Restore {
+        edits: vec![],
+        exact: false,
+    });
     assert!(matches!(
         refused(
             &f,
             C::Restore {
+                exact: false,
                 edits: vec![edit(
                     vec![record(
                         &fresh,
@@ -1149,6 +1197,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         CommandError::NotFound { .. }
     ));
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![record(&fresh, &f.straight, 20_000, 10, 3840)],
             vec![],
@@ -1156,15 +1205,19 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         )],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![], vec![f.straight.clone()])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![unknown.clone()], vec![])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![], vec![]), edit(vec![], vec![], vec![])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![
                 record(&f.b, &f.straight, 0, 10, 0),
@@ -1230,6 +1283,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
     }
     // Restore: an identifier in use (a placement of another track would do the same).
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![record(&unknown_in_use(&f), &f.straight, 20_000, 10, 0)],
             vec![],
@@ -1247,6 +1301,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         notes: vec![clip_examples::n(0, 60, 480, 100)],
     };
     let clip_record = |id: &ClipId, snapshot: commands::clip::ClipSnapshot| C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1321,6 +1376,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         ClipId::generate(&mut ::project::IdGenerator::new(1_650_000_000_000, 77)),
     );
     let two = |slot: Option<::project::SceneId>| C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1346,6 +1402,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         snapshot: snap(),
     };
     invalid(C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![],
@@ -1360,6 +1417,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         snapshot: audio_snapshot(&f),
     };
     invalid(C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1400,6 +1458,7 @@ fn audio_snapshot(f: &ArFx) -> commands::clip::AudioClipSnapshot {
 /// An `arrangement.restore` of one audio-track edit.
 fn audio_restore(put: Vec<arrangement::PlacementRecord>, f: &ArFx) -> arrangement::Command {
     arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put,
@@ -1430,6 +1489,7 @@ fn place_audio(f: &ArFx, start: i64) -> arrangement::Command {
         length: None,
         offset: None,
         if_occupied: Default::default(),
+        copy: false,
     }
 }
 
@@ -1444,6 +1504,7 @@ fn placing_an_audio_clip_puts_it_whole_and_undo_removes_it() {
     let Output::Arrangement(arrangement::Output::Place {
         placement,
         overwritten,
+        ..
     }) = outcome.output
     else {
         panic!("not a place output")
@@ -1542,6 +1603,7 @@ fn placing_an_audio_clip_is_refused_outside_the_timeline_and_with_tick_arguments
                 length,
                 offset,
                 if_occupied: Default::default(),
+                copy: false,
             },
         );
         let CommandError::Invalid {
@@ -1690,7 +1752,7 @@ fn an_audio_restore_is_checked_like_the_audio_clip_restore() {
         }),
     );
     // The inverse itself is fine; read it back to build the refusals from it.
-    let Command::Arrangement(arrangement::Command::Restore { edits }) = &restore else {
+    let Command::Arrangement(arrangement::Command::Restore { edits, .. }) = &restore else {
         panic!("{restore:?}")
     };
     let record = edits[0].put[0].clone();
@@ -1767,6 +1829,7 @@ fn an_audio_restore_is_checked_like_the_audio_clip_restore() {
     // A `frames` record in a MIDI track.
     let error = check_refusal(
         &a(arrangement::Command::Restore {
+            exact: false,
             edits: vec![arrangement::TrackEdit {
                 track: f.track.clone(),
                 put: vec![arrangement::PlacementRecord {
@@ -1901,6 +1964,7 @@ fn random_edits_keep_the_project_valid_overlap_free_and_exactly_undoable() {
                     length: Some(Tick(1 + rng.next(6000) as i64)),
                     offset: None,
                     if_occupied: Default::default(),
+                    copy: false,
                 }
             }
             1 if !ids.is_empty() => arrangement::Command::Move {
@@ -2043,6 +2107,7 @@ fn an_audio_restore_replaces_a_placement_by_its_identifier_and_removes_one() {
         Tick(3840)
     );
     let remove = arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![],
@@ -2118,6 +2183,7 @@ fn an_audio_restore_never_overlaps_audio_placements() {
         existing.start + Tick(1),
     );
     let swap = arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![over.clone()],
@@ -2387,4 +2453,117 @@ fn the_start_edge_of_an_empty_clip_leaves_the_clip_alone() {
         },
     );
     assert_eq!(clip_length(&state, &f.track, &f.straight), 3840);
+}
+
+fn place_copy(clip: &ClipId, start: i64) -> arrangement::Command {
+    arrangement::Command::Place {
+        clip: clip.clone(),
+        start: Tick(start),
+        length: None,
+        offset: None,
+        if_occupied: arrangement::IfOccupied::Refuse,
+        copy: true,
+    }
+}
+
+#[test]
+fn a_copy_placed_is_one_pass_of_the_clip_named_with_the_first_free_number_in_one_history_entry() {
+    // #933: the copy plays the clip once, whatever the lengths of the source's placements.
+    let f = fx();
+    let mut s = f.state.clone();
+    let before = s.project.clone();
+    let length = clip_length(&s, &f.track, &f.straight);
+    let name = s.project.tracks[&f.track].clips[&f.straight].name.clone();
+    let entries = s.history.undo.len();
+    let mut ctx = fresh_context();
+    let outcome = run(&a(place_copy(&f.straight, 200_000)), &mut s, &mut ctx).unwrap();
+    s.project.validate().unwrap();
+    let Output::Arrangement(arrangement::Output::Place {
+        placement,
+        clip: Some(copy),
+        overwritten: 0,
+    }) = outcome.output
+    else {
+        panic!("a copy is made")
+    };
+    let track = &s.project.tracks[&f.track];
+    assert_ne!(copy, f.straight);
+    assert_eq!(track.placements[&placement].clip, copy);
+    assert!(matches!(
+        track.placements[&placement].span,
+        Span::Ticks { length: l, offset } if l.get() == length && offset.get() == 0
+    ));
+    assert_eq!(track.clips[&copy].name, format!("{name} 2"));
+    assert_eq!(track.clips[&copy].slot, None);
+    assert_eq!(s.history.undo.len(), entries + 1, "one history entry");
+    // A copy of the copy takes the next free number after the base name.
+    let (again, _) = ok(&mut s, place_copy(&copy, 300_000));
+    let arrangement::Output::Place {
+        clip: Some(second), ..
+    } = again
+    else {
+        panic!("a copy is made")
+    };
+    assert_eq!(
+        s.project.tracks[&f.track].clips[&second].name,
+        format!("{name} 3")
+    );
+    // One undo removes the placement and the clip made.
+    let mut t = f.state.clone();
+    let out = run(&a(place_copy(&f.straight, 200_000)), &mut t, &mut ctx).unwrap();
+    let Undo::Inverse(inv) = out.undo else {
+        panic!("no inverse")
+    };
+    inv.apply(&mut t, &mut ctx).unwrap();
+    assert_eq!(t.project, before, "the placement and its copy are gone");
+}
+
+#[test]
+fn a_copy_that_lands_on_a_placement_is_refused_and_leaves_no_clip_behind() {
+    let f = fx();
+    let mut s = f.state.clone();
+    let before = s.project.clone();
+    // The first placement of the fixture starts at 0.
+    let result = run(&a(place_copy(&f.straight, 0)), &mut s, &mut fresh_context());
+    assert!(result.is_err());
+    assert_eq!(s.project, before);
+    let _ = refused(&f, place_copy(&f.straight, 0));
+}
+
+#[test]
+fn an_audio_copy_keeps_the_file_gets_a_number_and_a_refusal_leaves_no_clip_behind() {
+    let f = fx();
+    let mut s = f.state.clone();
+    let before = s.project.clone();
+    let name = s.project.tracks[&f.audio_track].clips[&f.audio_clip]
+        .name
+        .clone();
+    let mut ctx = fresh_context();
+    let outcome = run(&a(place_copy(&f.audio_clip, 3840)), &mut s, &mut ctx).unwrap();
+    s.project.validate().unwrap();
+    let Output::Arrangement(arrangement::Output::Place {
+        placement,
+        clip: Some(copy),
+        ..
+    }) = outcome.output
+    else {
+        panic!("a copy is made")
+    };
+    let track = &s.project.tracks[&f.audio_track];
+    assert_eq!(track.placements[&placement].clip, copy);
+    assert_eq!(track.clips[&copy].name, format!("{name} 2"));
+    assert_eq!(
+        track.clips[&copy].content, track.clips[&f.audio_clip].content,
+        "the same file, range, gain and loop"
+    );
+    // The copy sits where the next one would land: refused, and no clip is left behind.
+    let after = s.project.clone();
+    let result = run(&a(place_copy(&f.audio_clip, 3840)), &mut s, &mut ctx);
+    assert!(result.is_err());
+    assert_eq!(s.project, after);
+    let Undo::Inverse(inverse) = outcome.undo else {
+        panic!("no inverse")
+    };
+    inverse.apply(&mut s, &mut ctx).unwrap();
+    assert_eq!(s.project, before, "undone");
 }

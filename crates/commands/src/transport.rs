@@ -13,8 +13,9 @@
 //! - **Tempo, time signature and the loop region are `edit`s** in the project: undoable
 //!   and saved. **The loop switch and the metronome are `setting`s** (#473): saved, listed
 //!   in the history's activity log, never undone. A tempo outside [`Tempo::MIN`], [`Tempo::MAX`] BPM is refused, never
-//!   clamped. One tempo and one time signature per project in the MVP: the commands set
-//!   the first point of the maps.
+//!   clamped. One tempo per project in the MVP; the time signature set here is the starting
+//!   one (the first point of the map), the changes after it are
+//!   `arrangement.time_signature_change.*`'s (#990).
 //! - The launch quantization is one value for the whole project (`none`, `sixteenth`, `beat`,
 //!   `bar`, `bars_2`, `bars_4`, `bars_8`; one bar by default): `transport.set_launch_quantize`
 //!   sets it, a value outside the list is refused by the schema.
@@ -83,8 +84,11 @@ domain! {
         previous: f64,
     };
 
-    /// Set the project's time signature: numerator 1 to 32, denominator a power of two
-    /// from 1 to 32 (4 and 4 is common time). Anything else is refused. Undo: set the
+    /// Set the project's starting time signature (from bar 1 to the first
+    /// `arrangement.time_signature_change`, the whole song when there is none): numerator 1
+    /// to 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else
+    /// is refused, and so is a signature that would leave a time-signature change inside a
+    /// bar (the changes stay at their ticks; the message names the bar). Undo: set the
     /// previous signature back.
     "transport.set_time_signature" (kind = "edit", undo = "inverse", destructive = false)
     SetTimeSignature {
@@ -92,6 +96,11 @@ domain! {
         numerator: u8,
         #[schemars(range(min = 1, max = 32))]
         denominator: u8,
+        // Internal (#999): the inverse of an edit of a meter that held a change off a bar line
+        // puts the signature back without the check of the bar lines. Not in the schema, and
+        // no call can send it (an unknown field): only the history holds it.
+        #[serde(skip)]
+        restore: bool,
     } => {
         /// The numerator before the command.
         previous_numerator: u8,
@@ -165,8 +174,9 @@ domain! {
         previous_count_in_bars: u8,
     };
 
-    /// Read the transport settings saved with the project: the tempo in BPM, the time
-    /// signature, the launch quantization, the loop region (`null` when none) and whether
+    /// Read the transport settings saved with the project: the tempo in BPM, the starting
+    /// time signature (`arrangement.time_signature_change.list` reads the changes after it),
+    /// the launch quantization, the loop region (`null` when none) and whether
     /// the loop is on, and the metronome (on or off, level in dB with `null` for silence,
     /// count-in bars). Playback state (playing or not, the playhead) is not part of the
     /// project: it belongs to the engine and is not answered here. A query: changes nothing
@@ -175,9 +185,9 @@ domain! {
     Get {} => {
         /// The tempo in BPM.
         tempo_bpm: f64,
-        /// The time signature's numerator.
+        /// The starting time signature's numerator.
         numerator: u8,
-        /// The time signature's denominator.
+        /// The starting time signature's denominator.
         denominator: u8,
         /// The launch quantization.
         launch_quantize: Quantize,
@@ -280,7 +290,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
         Command::SetTimeSignature {
             numerator,
             denominator,
-        } => set_time_signature(state, *numerator, *denominator),
+            restore,
+        } => set_time_signature(state, *numerator, *denominator, *restore),
         Command::SetLaunchQuantize { quantize } => set_launch_quantize(state, *quantize),
         Command::SetLoop {
             loop_region,
@@ -390,16 +401,19 @@ fn set_tempo(
                     .values()
                     .find_map(|t| {
                         let p = t.placements.get(&item.placement)?;
-                        let project::ClipContent::Audio { frames, .. } =
-                            &t.clips.get(&p.clip)?.content
+                        let project::ClipContent::Audio {
+                            frames, looping, ..
+                        } = &t.clips.get(&p.clip)?.content
                         else {
                             return None;
                         };
                         match p.span {
-                            // The exact lengths stay inside the clip, as an undo's do.
+                            // The exact lengths stay inside the clip, as an undo's do (a clip
+                            // with a loop plays on round it: its placement may be longer, #996).
                             project::Span::Frames { length, offset }
-                                if offset.get().saturating_add(item.length.get())
-                                    <= frames.get() =>
+                                if looping.is_some()
+                                    || offset.get().saturating_add(item.length.get())
+                                        <= frames.get() =>
                             {
                                 Some(length)
                             }
@@ -481,6 +495,7 @@ fn set_time_signature(
     state: &mut State,
     numerator: u8,
     denominator: u8,
+    restore: bool,
 ) -> Result<Out, CommandError> {
     let new = TimeSignature::new(numerator, denominator).ok_or_else(|| {
         invalid(
@@ -490,12 +505,12 @@ fn set_time_signature(
             ),
         )
     })?;
-    let point = state
+    let previous = state
         .project
         .meter
-        .first_mut()
-        .ok_or_else(|| invalid("time_signature", "the project has no meter point".into()))?;
-    let previous = point.signature;
+        .first()
+        .ok_or_else(|| invalid("time_signature", "the project has no meter point".into()))?
+        .signature;
     let output = Output::SetTimeSignature {
         previous_numerator: previous.numerator(),
         previous_denominator: previous.denominator(),
@@ -503,12 +518,21 @@ fn set_time_signature(
     if previous == new {
         return Ok(unchanged(output));
     }
-    point.signature = new;
+    // The changes stay at their ticks (#990): each must still start a bar.
+    if !restore {
+        let changes = state.project.signature_changes().to_vec();
+        crate::signature_change::check_meter(&state.project, "numerator", new, &changes)?;
+    }
+    let off_bar = crate::signature_change::holds_off_bar(&state.project);
+    if let Some(point) = state.project.meter.first_mut() {
+        point.signature = new;
+    }
     Ok(edited(
         output,
         Command::SetTimeSignature {
             numerator: previous.numerator(),
             denominator: previous.denominator(),
+            restore: off_bar,
         },
         ProjectEvent::TimeSignatureChanged {
             numerator,

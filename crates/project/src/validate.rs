@@ -12,7 +12,7 @@ use crate::limits::*;
 use crate::model::*;
 use crate::preset::MAX_PROJECT_PRESETS;
 use engine::time::{Frame, Tick};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 
 /// One broken invariant.
@@ -68,8 +68,11 @@ pub enum ViolationKind {
     BadPosition,
     /// The tempo map is not a single point at tick 0 (constant tempo in the MVP).
     TempoMap,
-    /// The meter map is not a single point at tick 0 (one time signature in the MVP).
+    /// The meter map does not start with a point at tick 0 (the starting signature).
     MeterMap,
+    /// The time-signature changes after the first point are not strictly increasing in tick,
+    /// or one stands past [`crate::limits::MAX_TICK`] (#990).
+    SignatureChangeTick,
     /// NaN or an infinity where a finite number is required (a gain may be `-inf`).
     NotFinite,
     /// A track, master or metronome gain, or a gain automation point, finite but outside
@@ -108,6 +111,21 @@ pub enum ViolationKind {
     BadPreset,
     /// A scale root above [`crate::scale::MAX_ROOT`] (#695).
     ScaleRoot(u8),
+    /// The key changes are not strictly increasing in tick, or one stands at tick 0 or past
+    /// [`crate::limits::MAX_TICK`] (#953).
+    KeyChangeTick,
+    /// A device's detection source (#952) that names a track the project does not have.
+    SidechainUnknownTrack,
+    /// A device's detection source that names the device's own track (absent is that).
+    SidechainSelf,
+    /// A detection source on a device of the master's chain, which listens to the mix.
+    SidechainOnMaster,
+    /// Detection sources that loop: a track listens, through its devices, to a track that
+    /// listens to it.
+    SidechainCycle,
+    /// A detection source on a device whose kind takes none (only a built-in kind whose
+    /// descriptor declares `sidechain` does).
+    SidechainNotTaken,
     /// More elements than a safety limit allows.
     TooMany { limit: usize },
 }
@@ -246,10 +264,28 @@ impl Project {
             ViolationKind::TempoMap,
         );
         c.check(
-            self.meter.len() == 1 && self.meter[0].tick == Tick::ZERO,
+            self.meter.first().is_some_and(|p| p.tick == Tick::ZERO),
             "meter",
             ViolationKind::MeterMap,
         );
+        // The time-signature changes (#990): sorted after tick 0, within the timeline and the
+        // engine's table. Whether each stands on a bar line is the commands' rule, not the
+        // file's: a change off a bar line still starts a bar ([`engine::time::Meter`]), so a
+        // project that holds one (two edits merged from two branches) opens.
+        c.count(
+            self.meter.len().saturating_sub(1),
+            MAX_SIGNATURE_CHANGES,
+            "meter",
+        );
+        let mut previous = Tick::ZERO;
+        for (i, point) in self.meter.iter().enumerate().skip(1) {
+            c.check(
+                point.tick > previous && point.tick.get() <= MAX_TICK,
+                &format!("meter/{i}"),
+                ViolationKind::SignatureChangeTick,
+            );
+            previous = point.tick;
+        }
         self.validate_transport(&mut c);
         if let Some(scale) = self.scale {
             c.check(
@@ -257,6 +293,24 @@ impl Project {
                 "scale",
                 ViolationKind::ScaleRoot(scale.root),
             );
+        }
+        c.count(self.key_changes.len(), MAX_KEY_CHANGES, "key_changes");
+        let mut previous = Tick::ZERO;
+        for (i, change) in self.key_changes.iter().enumerate() {
+            let path = format!("key_changes/{i}");
+            c.check(
+                change.tick > previous && change.tick.get() <= MAX_TICK,
+                &path,
+                ViolationKind::KeyChangeTick,
+            );
+            previous = change.tick;
+            if let Some(scale) = change.scale {
+                c.check(
+                    scale.root <= crate::scale::MAX_ROOT,
+                    &path,
+                    ViolationKind::ScaleRoot(scale.root),
+                );
+            }
         }
         c.mixer(&self.master, "master");
         self.validate_master_chain(&mut c);
@@ -303,8 +357,49 @@ impl Project {
         c.count(counts.clips, c.limits.clips, "tracks");
         c.count(counts.placements, c.limits.placements, "tracks");
         c.count(counts.lanes, c.limits.lanes, "tracks");
+        self.validate_sidechains(&mut c);
 
         if c.out.is_empty() { Ok(()) } else { Err(c.out) }
+    }
+
+    /// The detection sources of the devices (#952): another existing track, on a track's
+    /// device whose built-in kind takes one, at most [`MAX_SIDECHAIN_SOURCES`] tracks listened
+    /// to, and no loop.
+    fn validate_sidechains(&self, c: &mut Checker<'_>) {
+        let takes = |device: &Device| match &device.source {
+            DeviceSource::Builtin { id, .. } => {
+                engine::device::builtin_descriptors().any(|d| d.kind == id && d.sidechain)
+            }
+            DeviceSource::Module { .. } => false,
+        };
+        for (id, device) in &self.master_devices {
+            c.check(
+                device.sidechain.is_none(),
+                &format!("master/devices/{id}"),
+                ViolationKind::SidechainOnMaster,
+            );
+        }
+        let mut sources = BTreeSet::new();
+        for (track_id, track) in &self.tracks {
+            for (id, device) in &track.devices {
+                let Some(source) = &device.sidechain else {
+                    continue;
+                };
+                let path = format!("tracks/{track_id}/devices/{id}");
+                c.check(takes(device), &path, ViolationKind::SidechainNotTaken);
+                c.check(source != track_id, &path, ViolationKind::SidechainSelf);
+                c.check(
+                    self.tracks.contains_key(source),
+                    &path,
+                    ViolationKind::SidechainUnknownTrack,
+                );
+                sources.insert(source);
+            }
+        }
+        c.count(sources.len(), MAX_SIDECHAIN_SOURCES, "tracks");
+        if let Some(track) = crate::sidechain::cycle(self) {
+            c.push(&format!("tracks/{track}"), ViolationKind::SidechainCycle);
+        }
     }
 
     fn validate_transport(&self, c: &mut Checker<'_>) {

@@ -1830,6 +1830,78 @@ fn an_export_job_is_refused_on_an_empty_arrangement_and_ready_on_a_clip() {
 }
 
 #[test]
+fn a_measure_gives_its_two_jobs_mutes_only_the_second_and_answers_once_staged() {
+    let h = Handle::new(KIND_SINGLE_SYNTH);
+    h.apply(json!({"type": "clip.create", "track": SYNTH_TRACK, "at": {"at": "arrangement", "start": 0}, "length": 7680}));
+    let before = h.view();
+    let (first, first_bytes) = h.call(r#"{"measure":true,"from_bar":1,"to_bar":2}"#, pw_export_job);
+    assert_eq!(first["status"], "ready", "{first}");
+    assert_eq!(
+        first["plan"]["body_frames"],
+        4 * 48_000,
+        "two bars at 48 kHz"
+    );
+    let asked =
+        format!(r#"{{"measure":true,"from_bar":1,"to_bar":2,"without":["{SYNTH_TRACK}"]}}"#);
+    let (same, same_bytes) = h.call(&asked, pw_export_job);
+    assert_eq!(same, first, "without is muted in the second job only");
+    assert_eq!(same_bytes, first_bytes);
+    let muted_request = format!(
+        r#"{{"measure":true,"from_bar":1,"to_bar":2,"without":["{SYNTH_TRACK}"],"muted":true}}"#
+    );
+    let (muted, muted_bytes) = h.call(&muted_request, pw_export_job);
+    assert_eq!(muted["status"], "ready", "{muted}");
+    assert_eq!(muted["tracks"], first["tracks"], "the same slots");
+    assert_ne!(muted_bytes, first_bytes, "the snapshot holds the mute");
+    // Neither the project, its session nor its history moved.
+    assert_eq!(h.view(), before);
+    assert!(!h.state().project.tracks.values().any(|t| t.mixer.mute));
+
+    // Refused like the command, and the shapes that are not a measure.
+    for bad in [
+        r#"{"measure":true,"from_bar":2,"to_bar":1}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1,"to_bar":1,"sample_rate":44100}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1,"to_bar":1,"analysis":true}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1,"to_bar":1,"muted":true}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1,"to_bar":1,"without":["t-nope"]}"#.to_owned(),
+        r#"{"measure":true,"from_bar":1,"to_bar":1,"extra":1}"#.to_owned(),
+        format!(r#"{{"without":["{SYNTH_TRACK}"]}}"#),
+        r#"{"muted":true}"#.to_owned(),
+    ] {
+        let (report, bytes) = h.call(&bad, pw_export_job);
+        assert_eq!(report["status"], "refused", "{bad}: {report}");
+        assert!(bytes.is_empty());
+    }
+
+    // The page stages what it measured, and the command answers once.
+    let stage = json!({
+        "start_tick": first["plan"]["start_tick"],
+        "end_tick": first["plan"]["end_tick"],
+        "slots": first["tracks"],
+        "without": [SYNTH_TRACK],
+        "mix": {"master": {"peak_l": 0.5, "peak_r": 0.5, "rms_l": 0.25, "rms_r": 0.25}, "silenced_frames": 0, "reduction": 0.0},
+        "without_mix": {"master": {"peak_l": 0.0, "peak_r": 0.0, "rms_l": 0.0, "rms_r": 0.0}, "silenced_frames": 0, "reduction": 0.0},
+    })
+    .to_string();
+    write_inbox(&stage);
+    // SAFETY: a live core.
+    assert_eq!(unsafe { pw_stage_measure(h.0, stage.len() as u32) }, 0);
+    let command = json!({"type": "project.measure_audio", "from_bar": 1, "to_bar": 2, "without": [SYNTH_TRACK]});
+    let output = h.apply(command.clone());
+    assert!((output["mix"]["rms_db"].as_f64().unwrap() - 20.0 * 0.25f64.log10()).abs() < 1e-9);
+    assert_eq!(output["without_mix"]["rms_db"], Value::Null);
+    assert_eq!(output["rms_gap_db"], Value::Null);
+    let (again, _) = h.run(command);
+    assert_eq!(again["status"], "refused", "taken once: {again}");
+    assert_eq!(h.view(), before);
+    // A stage that is not one stages nothing.
+    write_inbox("{}");
+    // SAFETY: a live core.
+    assert_eq!(unsafe { pw_stage_measure(h.0, 2) }, ERR_BAD_INPUT);
+}
+
+#[test]
 fn a_master_lane_is_saved_in_its_own_file_and_opens_again() {
     let h = Handle::new(KIND_SINGLE_SYNTH);
     let lane = h.apply(json!({

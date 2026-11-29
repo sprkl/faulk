@@ -8,7 +8,7 @@ use crate::contract::{
     StoredBrowserProject, StoredFolder, StoredProjects, Undo,
 };
 use crate::export::{self, ExportBitDepth, ExportRegion, ExportSettings};
-use crate::levels::{self, Level, TrackLevel};
+use crate::levels::{self, Level, MeasuredMix, TrackLevel};
 use crate::macros::domain;
 use crate::query::DeviceSummary;
 use project::file::{OpenOptions, SessionLoad, load_session, open};
@@ -322,6 +322,55 @@ domain! {
         limiter_reduction_db: f64,
     };
 
+    /// Measure how loud bars `from_bar` to `to_bar` are (both counted from 1, the last one
+    /// included), and how much some tracks weigh in them, without playing the song nor
+    /// writing a file: the same offline render as `project.export_audio` (the engine that
+    /// plays the song, run faster than real time; metronome and loop off, solo and mute as
+    /// they are), and only numbers come back. `mix` is the output over the range, after the
+    /// master and before the output protection (so its peak can read above 0 dBFS; the
+    /// exported file would be held there, and `limiter_reduction_db` says by how much): peak
+    /// (the larger channel) and RMS (the power mean of both) in dBFS over the whole range,
+    /// the tail after it not measured, `null` for silence. With `without` (track ids), the
+    /// range is rendered a second time with those tracks muted, on a copy: the project, the
+    /// session (solo, mute buttons) and the history do not change. `without_mix` is that
+    /// render's level and `rms_gap_db` how much the RMS drops when those tracks are muted
+    /// (`mix` minus `without_mix`, in dB; `null` when either is silence): the weight of a
+    /// lead in its section. A muted track still feeds a detection (sidechain) that listens to
+    /// it, as when playing. Audio clips are measured as they play; a file that cannot be read
+    /// leaves its clip silent. Refused when the range is out of order, starts at or after
+    /// the end of the arrangement or the arrangement is empty, when a track of `without` does
+    /// not exist, and when the content rendered lasts more than 10 minutes, both renders
+    /// together (so 5 minutes of range with `without`; a `limit` error). The page runs the
+    /// renders in the background, one at a time, in both modes; it answers `unavailable` when
+    /// another analysis or an export runs or the page's engine is not ready. A query: changes
+    /// nothing in the project and never enters the history.
+    "project.measure_audio" (kind = "query", undo = "none", destructive = false)
+    MeasureAudio {
+        #[schemars(range(min = 1))]
+        from_bar: u32,
+        #[schemars(range(min = 1))]
+        to_bar: u32,
+        #[serde(default)]
+        without: Vec<TrackId>,
+    } => {
+        /// Where the measured range starts, in ticks (960 per quarter note).
+        start_tick: Tick,
+        /// Where it ends, in ticks.
+        end_tick: Tick,
+        /// Seconds of content measured (each render).
+        duration_secs: f64,
+        /// The level of the range as it plays.
+        mix: MeasuredMix,
+        /// The tracks muted for `without_mix`, in display order, each once (empty when none).
+        without: Vec<TrackId>,
+        /// The level of the range with the tracks of `without` muted; `null` when `without`
+        /// is empty.
+        without_mix: Option<MeasuredMix>,
+        /// `mix.rms_db` minus `without_mix.rms_db`, in dB; `null` when `without` is empty or
+        /// either is silence.
+        rms_gap_db: Option<f64>,
+    };
+
     /// Render the project to an audio file (WAV) and save it, offline: the same engine
     /// that plays the song, run faster than real time, so the file is the song as it
     /// sounds, not a recording of the speakers. `region` is `song` (default: from bar 1
@@ -333,17 +382,22 @@ domain! {
     /// then the same tail). `bit_depth` is `pcm16`, `pcm24` (default) or `float32`;
     /// `sample_rate` is 44100, 48000 (default) or 96000. The metronome is never in the
     /// file; the solo and mute state are. Audio clips are in the file as they play: the
-    /// render reads their files from the project's folder, in the page in both modes (so in
-    /// Boost too, where they are not heard yet), and waits for each read; a file that cannot
-    /// be read leaves its clips silent and the page names it when the render ends. It is
-    /// refused when there is
-    /// nothing to render (empty arrangement, no loop region for `loop`, a `bars` range that
-    /// starts after the end of the arrangement or is out of order) or the range lasts more
-    /// than 30 minutes
-    /// (a `limit` error). The output says what will be rendered; the page runs the render, shows its progress and asks
-    /// where to save the file (a folder picker needs a click), so an agent that is not
-    /// driven by a user gets the render in the page to confirm. Changes nothing in the
-    /// project, so it never enters the history and has nothing to undo.
+    /// render reads their files from the project's folder and waits for each read, wherever
+    /// the render runs (see below); a file that cannot be read leaves its clips silent and the
+    /// page names it when the render ends. It is refused when there is nothing to render (empty
+    /// arrangement, no loop region for `loop`, a `bars` range that starts after the end of the
+    /// arrangement or is out of order) or the range lasts more than 30 minutes (a `limit`
+    /// error). The output says what will be rendered. An agent's call is answered
+    /// `unavailable` and renders nothing: the export needs a click in the page, which opens the
+    /// export dialog; the user exports from there. In Web mode the page renders in a Worker of
+    /// its own, and the click also asks where to save the file (a file picker needs a click; a
+    /// browser without one downloads the file at the end). In Boost mode, when the helper offers
+    /// the export, holds the project's folder and the job is small enough to send, the helper
+    /// renders it natively with the same engine code and writes `exports/<name>.wav` in that
+    /// folder with no file picker (a file already there is kept, the new one is named
+    /// `<name> (2).wav`, `(3)`, and so on); otherwise (an older helper, no folder held, a job too
+    /// large to send) the page renders as in Web mode. Changes nothing in the project, so it
+    /// never enters the history and has nothing to undo.
     "project.export_audio" (kind = "live", undo = "none", destructive = false)
     ExportAudio {
         #[serde(default)]
@@ -402,6 +456,12 @@ domain! {
         /// The pitch classes of the scale (0 = C to 11 = B), rising; all twelve when there is
         /// no scale.
         scale_pitch_classes: Vec<u8>,
+        /// How many key changes the project holds after its starting key (#953):
+        /// `arrangement.key_change.list` reads them.
+        key_change_count: u32,
+        /// How many time-signature changes the project holds after its starting signature
+        /// (#990): `arrangement.time_signature_change.list` reads them.
+        signature_change_count: u32,
         /// The master's gain (dB, `null` is silence), pan and mute.
         master: Mixer,
         /// How many tracks.
@@ -444,6 +504,8 @@ pub fn apply(
                 scale_root: p.scale_root,
                 scale_mode: p.scale_mode,
                 scale_pitch_classes: p.scale_pitch_classes,
+                key_change_count: p.key_change_count,
+                signature_change_count: p.signature_change_count,
                 master: p.master,
                 track_count: p.track_count,
                 scene_count: p.scene_count,
@@ -543,6 +605,56 @@ pub fn apply(
                 master: levels::level_of(&stage.master),
                 silenced_frames: stage.silenced_frames,
                 limiter_reduction_db: levels::reduction_db(stage.reduction),
+            }))
+        }
+        // Like `project.analyze_render`: the host rendered (twice with `without`) and staged
+        // the readings; the command checks them against the project and answers.
+        Command::MeasureAudio {
+            from_bar,
+            to_bar,
+            without,
+        } => {
+            let (plan, muted) = export::measure_plan(&state.project, *from_bar, *to_bar, without)?;
+            let Some(stage) = ctx.measure.take() else {
+                return Err(CommandError::Invalid {
+                    field: "render".into(),
+                    message:
+                        "this host measured nothing: the page renders the range before it answers"
+                            .into(),
+                });
+            };
+            let stale = |message: &str| CommandError::Invalid {
+                field: "render".into(),
+                message: message.into(),
+            };
+            if (stage.start_tick, stage.end_tick) != (plan.start_tick, plan.end_tick) {
+                return Err(stale(
+                    "the project changed while it was measured: ask again",
+                ));
+            }
+            if export::track_slots(&state.project, &state.session) != stage.slots {
+                return Err(stale(
+                    "the tracks changed while the project was measured: ask again",
+                ));
+            }
+            if export::muted_tracks(&state.project, &stage.without) != muted
+                || stage.without_mix.is_some() == muted.is_empty()
+            {
+                return Err(stale(
+                    "the host measured other tracks muted than these: ask again",
+                ));
+            }
+            let mix = MeasuredMix::of(&stage.mix);
+            let without_mix = stage.without_mix.as_ref().map(MeasuredMix::of);
+            let rms_gap_db = without_mix.and_then(|w| levels::gap_db(mix.rms_db, w.rms_db));
+            Ok(crate::query::answer(Output::MeasureAudio {
+                start_tick: plan.start_tick,
+                end_tick: plan.end_tick,
+                duration_secs: plan.duration_secs,
+                mix,
+                without: muted,
+                without_mix,
+                rms_gap_db,
             }))
         }
         Command::ExportAudio {

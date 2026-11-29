@@ -376,21 +376,47 @@ fn distance(a: &[f32], b: &[f32]) -> f32 {
 /// above it, see the band table under `.qa/156/`).
 const DISTINCT_DB: f32 = 3.0;
 
+/// Presets whose effect is on the grid of a running clock: this test plays live notes with the
+/// transport stopped, where there is no grid and Swing leaves a note where it is (#168), so they
+/// sound as the device at its defaults. `swing.rs` hears the same settings on a clip.
+const NEEDS_PLAYING_CLOCK: &[&str] = &["faulk.swing/triplet-feel", "faulk.swing/eighth-shuffle"];
+
 /// How far above [`DISTINCT_DB`] a [`KNOWN_ALIKE`] pair must stand before the test calls it stale.
 const STALE_MARGIN_DB: f32 = 1.0;
 
 /// Presets known to sound like what they are compared with, measured when this test came
 /// (#156) and left to their own devices' owners. A listed pair that now stands clearly apart
-/// ([`STALE_MARGIN_DB`] above the threshold) fails the test, so that the list only shrinks; a
-/// pair near the threshold (small-room) does not flip another change's test.
+/// ([`STALE_MARGIN_DB`] above the threshold) fails the test, so that the list only shrinks. Since
+/// #801 retuned the compressor, the reverb and the echo, only the vibrato is left.
 const KNOWN_ALIKE: &[(&str, &str)] = &[
-    // A gentle bus compressor: 0.85 dB from the source.
-    ("faulk.compressor/gentle-glue", "the source"),
-    // A short room: 2.98 dB from the source (just under the threshold).
-    ("faulk.reverb/small-room", "the source"),
     // A vibrato moves the pitch, not the level of a band: 2.20 dB from the source.
     ("faulk.bloom/vibrato", "the source"),
 ];
+
+/// A compressor is measured against its source on its crest factor (peak over RMS), not on the
+/// spectrum: a glue compressor must stay discreet in spectrum, and judged by the spectral
+/// distance it would pass by merely turning the mix down. It must take at least this much off
+/// the crest factor of the source (it is still compared with the device's other presets).
+const MIN_CREST_REDUCTION_DB: f32 = 2.0;
+
+/// Glue compressors, which make up for their gain reduction: their output RMS stays within
+/// `LEVEL_MATCH_DB` of the source's, so that what is heard is the compression, not a quieter mix.
+const LEVEL_MATCHED: &[&str] = &["faulk.compressor/gentle-glue"];
+const LEVEL_MATCH_DB: f32 = 1.0;
+
+fn measured() -> std::ops::Range<f32> {
+    LOAD_AT + 0.1..LOAD_AT + AFTER as f32 * STEP
+}
+
+/// Peak over RMS, in dB, over the bar after the load.
+fn crest_db(render: &Render) -> f32 {
+    let w = measured();
+    20.0 * (render.peak_in(w.clone()) / render.rms_in(w).max(1e-9)).log10()
+}
+
+fn level_db(render: &Render) -> f32 {
+    20.0 * render.rms_in(measured()).max(1e-9).log10()
+}
 
 fn qa_dir(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -438,7 +464,7 @@ fn every_factory_preset_loads_while_playing_and_sounds_unlike_its_source_and_its
             )
         });
         let (difference, at) = with_preset.max_difference(plain);
-        if difference <= 1e-2 {
+        if difference <= 1e-2 && !NEEDS_PLAYING_CLOCK.contains(&f.id) {
             failures.push(format!(
                 "{} plays like the device at its defaults (largest difference {difference:.4} at frame {at})",
                 f.id
@@ -468,8 +494,11 @@ fn every_factory_preset_loads_while_playing_and_sounds_unlike_its_source_and_its
         let grid = spectrogram(&with_preset);
         let mut line = format!("{}: peak {:.3}", f.id, with_preset.peak());
         let siblings = heard.entry(kind.to_owned()).or_default();
+        // A level-matched compressor is judged on its crest factor, not on its spectrum (see `crest_db`).
+        let against_source = !LEVEL_MATCHED.contains(&f.id);
         let others = refs
             .iter()
+            .filter(|_| against_source)
             .map(|(name, g)| (name.as_str(), g))
             .chain(siblings.iter().map(|(id, g, _)| (id.as_str(), g)));
         for (name, other) in others {
@@ -496,6 +525,27 @@ fn every_factory_preset_loads_while_playing_and_sounds_unlike_its_source_and_its
                 } else {
                     format!("{} sounds like {name} ({d:.2} dB)", f.id)
                 });
+            }
+        }
+        if LEVEL_MATCHED.contains(&f.id) {
+            let source = render_native(effect_session(Setup::Source).scenario());
+            let reduced = crest_db(&source) - crest_db(&with_preset);
+            let level = level_db(&with_preset) - level_db(&source);
+            let _ = write!(
+                line,
+                ", crest {reduced:.2} dB under the source, level {level:+.2} dB"
+            );
+            if reduced < MIN_CREST_REDUCTION_DB {
+                failures.push(format!(
+                    "{} barely compresses ({reduced:.2} dB of crest factor, under {MIN_CREST_REDUCTION_DB} dB)",
+                    f.id
+                ));
+            }
+            if level.abs() > LEVEL_MATCH_DB {
+                failures.push(format!(
+                    "{} is {level:+.2} dB from the source's level (over {LEVEL_MATCH_DB} dB)",
+                    f.id
+                ));
             }
         }
         println!("{line}");

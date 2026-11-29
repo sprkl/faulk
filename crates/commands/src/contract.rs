@@ -124,6 +124,9 @@ pub struct Context {
     /// The measures of the offline render the host staged for `project.analyze_render`:
     /// taken by the command.
     pub analysis: Option<crate::levels::AnalysisStage>,
+    /// The measures of the offline renders the host staged for `project.measure_audio`
+    /// (#1005): taken by the command.
+    pub measure: Option<crate::levels::MeasureStage>,
     /// The audio files the host imported in this session (AU-1), by their SHA-256: the
     /// metadata it decoded from the file's bytes, which `clip.import_audio` writes into the
     /// clip. Kept for the session (a second clip of the same file, a redo), never taken.
@@ -234,6 +237,7 @@ impl Context {
             stored: None,
             levels: None,
             analysis: None,
+            measure: None,
             media: BTreeMap::new(),
             missing_media: BTreeSet::new(),
         }
@@ -326,7 +330,9 @@ impl Meta {
 pub enum Undo<C> {
     /// Applying this command restores the state as it was before the command, with
     /// its own events for the interface. Exact because a state is always valid: the
-    /// previous value passes the command's checks again.
+    /// previous value passes the command's checks again. Where a state may hold what the
+    /// commands refuse to put (a time-signature change inside a bar, from a merged file), the
+    /// inverse is one that does not check it (#999).
     Inverse(Box<C>),
     /// Nothing to undo.
     None,
@@ -358,6 +364,12 @@ pub enum ProjectEvent {
     DeviceChainChanged { track: Option<TrackId> },
     /// A device was bypassed or put back in the chain.
     DeviceBypassChanged { device: DeviceId, bypass: bool },
+    /// The track a device's detection listens to changed (#952): `source` is `null` for the
+    /// device's own track.
+    DeviceSidechainChanged {
+        device: DeviceId,
+        source: Option<TrackId>,
+    },
     /// A track's or the master's mixer changed: its whole state, so the interface needs
     /// no merge. `track` is `null` for the master; `gain_db` is `null` for silence.
     MixerChanged {
@@ -382,12 +394,14 @@ pub enum ProjectEvent {
     ArmChanged { track: TrackId, armed: bool },
     /// A track's monitoring was switched on or off (session state).
     MonitorChanged { track: TrackId, monitor: bool },
+    /// A track was folded to one line in the arrangement, or unfolded (session state).
+    TrackFolded { track: TrackId, folded: bool },
     /// A control change (CC) came in on the live input: `controller` 0 to 127, `value`
     /// 0 to 127, channels merged. For the automation (AM-5); it changes no state.
     ControlChange { controller: u8, value: u8 },
     /// The tempo changed (the project's one tempo, in BPM).
     TempoChanged { bpm: f64 },
-    /// The time signature changed (the project's one signature).
+    /// The starting time signature changed (the one before any time-signature change).
     TimeSignatureChanged { numerator: u8, denominator: u8 },
     /// The project's key and scale changed (#695): `mode` is `chromatic` (and `root` 0) when
     /// the project has none.
@@ -447,6 +461,12 @@ pub enum ProjectEvent {
     /// The section markers changed (#473): added, renamed, moved, deleted, brought back, or
     /// shifted by a time edit. The page reads them from its own copy of the project.
     MarkersChanged {},
+    /// The key changes changed (#953): put, moved or removed, by a time edit too (#962). The page reads them from its own
+    /// copy of the project.
+    KeyChangesChanged {},
+    /// The time-signature changes changed (#990): put, moved or removed, by a time edit too
+    /// (#962). The page reads them from its own copy of the project (`meter` after its first point).
+    SignatureChangesChanged {},
     /// An automation lane was created or brought back, with its points (AM-1). The page
     /// reads the lane from its own copy of the project, to which the same command applies.
     /// `track` is `null` for a lane of the master (#378).
@@ -522,6 +542,7 @@ impl ProjectEvent {
                 | ProjectEvent::ArmChanged { .. }
                 | ProjectEvent::MonitorChanged { .. }
                 | ProjectEvent::TrackSelected { .. }
+                | ProjectEvent::TrackFolded { .. }
                 | ProjectEvent::MidiInputSelected { .. }
                 | ProjectEvent::ControlChange { .. }
                 | ProjectEvent::PresetChanged {

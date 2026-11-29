@@ -1,3 +1,4 @@
+import type { Note } from '../generated/protocol'
 import { defaultLang, LANG_STORAGE_KEY, type Lang, type MessageKey, translate } from '../i18n/index'
 import type { MainViewId, PanelViewId } from '../../views/registry'
 import { COLLAPSED_KEY, HEIGHTS_KEY, parseHeights } from '../../views/shell/panel-size'
@@ -23,6 +24,9 @@ function write(key: string, value: string) {
     // Not kept; the layout still follows the session.
   }
 }
+
+/** How long a gesture asked by the palette waits for its view (ms). */
+export const GESTURE_TTL_MS = 3000
 
 /** localStorage key of the density (the page's preference, #490). */
 export const DENSITY_KEY = 'faulk.density'
@@ -64,8 +68,8 @@ export class UiStore {
     this.editedPlacement = placement
   }
   /**
-   * What undo or redo just did, in words (#494), for the live regions of the timeline and the piano roll; `n` counts
-   * the messages so that the same words twice are said twice. Set by `announceHistory`.
+   * What undo or redo just did, in words (#494), or an action on every track from a menu (#198), for the live regions of the
+   * timeline and the piano roll; `n` counts the messages so that the same words twice are said twice. Set by `announceHistory`.
    */
   historySaid = $state<{ text: string; n: number }>({ text: '', n: 0 })
   announceHistory(text: string) {
@@ -77,10 +81,16 @@ export class UiStore {
    */
   typing = $state<'notes' | 'shortcuts'>('notes')
   /**
-   * Step entry (#882): the piano roll is writing the letters as notes at its free cursor, so the keyboard player
-   * (`KeyboardPlayer`) plays none live. Set by the roll, cleared when it goes.
+   * Step entry (#882) is armed: a mode of the session like musical typing, on from clip to clip and from track to track (#916); only
+   * Alt+E, its button, Escape or musical typing switched off end it. Whether the letters then write or play is `stepWriting`.
    */
   stepEntry = $state(false)
+  /**
+   * The piano roll has a clip open and writes the letters as notes at its free cursor (#916): the keyboard player (`KeyboardPlayer`)
+   * plays none live then. Set by the roll, cleared when its clip or the roll goes: step entry armed with no clip to write into
+   * (`stepEntry` and not `stepWriting`) lets the letters play.
+   */
+  stepWriting = $state(false)
 
   /** Height the user gave the bottom panel, per view (px): a preference of the page, kept in `localStorage`, not in the project. Missing: the layout's default. */
   panelHeights = $state<Partial<Record<PanelViewId, number>>>(parseHeights(read(HEIGHTS_KEY)))
@@ -105,6 +115,39 @@ export class UiStore {
   helpOpen = $state(false)
   /** The key and scale panel of the transport bar (#695) is open: from its button, or from the bar's "more" menu when the bar folded the button. */
   scaleOpen = $state(false)
+  /** The command palette (#108) is open: every command, found by typing. Page state, not project state. */
+  paletteOpen = $state(false)
+  /**
+   * A gesture the command palette asked a view to do (#926), like the shortcut that does it: one slot, the last request. The view
+   * that owns the gesture takes it (`takeGesture`), which empties the slot; a request nobody took within `GESTURE_TTL_MS` (the view
+   * never mounted: no project, no audio) is dropped, so that it cannot fire later by surprise. Page state, not project state.
+   */
+  gesture = $state.raw<{ id: string; at: number } | null>(null)
+  requestGesture(id: string) {
+    this.gesture = { id, at: Date.now() }
+  }
+  /** Takes the pending request when it is one of `ids` and still fresh; any other request is left for its owner (a stale one is dropped). */
+  takeGesture(ids: readonly string[], now: number = Date.now()): string | null {
+    const g = this.gesture
+    if (!g) return null
+    if (now - g.at > GESTURE_TTL_MS) {
+      this.gesture = null
+      return null
+    }
+    if (!ids.includes(g.id)) return null
+    this.gesture = null
+    return g.id
+  }
+  /** The clips selected in the arrangement (#926), published by the timeline for the command palette: a placement and the clip it plays. */
+  pickedPlacements = $state.raw<readonly { id: string; clip: string }[]>([])
+  /**
+   * The placements a scene just sent from the grid made (#987): a one-shot request that the timeline selects them
+   * (and brings the first into view) when it shows them. `ArrangementView` takes it with its own effect; a request
+   * for placements that no longer exist (an undo before the timeline opened) selects nothing and waits: identifiers are never reused.
+   */
+  pendingPick = $state.raw<readonly string[] | null>(null)
+  /** The clip open in the piano roll and its selected notes (#926), published by the roll for the command palette. */
+  rollSelection = $state.raw<{ clip: string | null; notes: readonly Note[] }>({ clip: null, notes: [] })
   /** The "Go to" field (#554) is open: a bar, or a bar and a beat, to put the playhead on. Page state, not project state. */
   gotoOpen = $state(false)
   /** Where the last "Go to" put the playhead (#852): the arrangement's free cursor follows it. `n` tells two jumps to one tick apart. */
@@ -362,6 +405,28 @@ export class UiStore {
    * consumes it with `takePlacedRequest()`; a second request before the first is consumed replaces it.
    */
   placedRequest = $state<string[] | null>(null)
+
+  /**
+   * The clip last picked in the grid, the timeline or the Clips panel (#1008), for the command palette's audio clip commands:
+   * an audio clip is open in no editor. It may be a MIDI clip, or one the project no longer has: the reader checks.
+   */
+  pickedAudioClip = $state.raw<string | null>(null)
+  /** A one-shot request that the Clips panel bring the row of a clip into view and give it the focus (#1008). */
+  audioClipRequest = $state.raw<string | null>(null)
+
+  /** Shows an audio clip where its gain and its loop are set: its row of the Clips panel (its track is the selected one). */
+  showAudioClip(clip: string) {
+    this.pickedAudioClip = clip
+    this.audioClipRequest = clip
+    this.showPanel('clips')
+  }
+
+  /** Reads and clears the pending clip request: its id, or `null` when none was pending. */
+  takeAudioClipRequest(): string | null {
+    const clip = this.audioClipRequest
+    this.audioClipRequest = null
+    return clip
+  }
 
   /** Asks the arrangement to select and focus these placements, once. */
   showPlaced(ids: string[]) {

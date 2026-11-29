@@ -1,12 +1,12 @@
 <script lang="ts">
   /**
-   * "Ramp to…" on an automation lane (#769): a position (a bar, or a bar and a beat, as "Go to" reads it) and a value in the
-   * parameter's unit (the grammar of the point field), and the ramp's curve (#881, linear by default). The view turns them into
+   * "Ramp to…" on an automation lane (#769): a position (as "Go to" reads it: a bar, a bar and a beat, or down to the sixteenth) and a value in the
+   * parameter's unit (the grammar of the point field), which is required (#918), and the ramp's curve (#881, linear by default). The view turns them into
    * one `automation.points.restore`: a ramp of that curve from the lane's value at the playhead. A native modal dialog like "Go to": the page behind is inert, the focus stays
    * inside, Escape closes it and the view gives the focus back. A text that means nothing is said, not guessed.
    */
   import { tick } from 'svelte'
-  import { parseBarBeat, type Signature } from '../../transport/time'
+  import { parseBarBeat, signatureAt, type Meterish } from '../../transport/time'
   import { SHAPES, type Axis, type AxisEntry } from './model'
   import type { Shape } from '../../../lib/generated/protocol'
   import { SHAPE_NAMES } from './shapes'
@@ -20,7 +20,7 @@
     signature,
     headTick,
     initialPosition,
-    initialValue,
+    initialShape,
     onsubmit,
     onclose,
   }: {
@@ -30,11 +30,13 @@
     /** What the ramp starts from, said above the fields: the value at the playhead and where. */
     from: string
     axis: Axis | null
-    signature: Signature
+    /** The meter (#990): the position is read in its bars. */
+    signature: Meterish
     /** The playhead's tick: a ramp ends elsewhere. */
     headTick: number
     initialPosition: string
-    initialValue: string
+    /** The curve the last ramp used (linear before any). */
+    initialShape: Shape
     onsubmit: (tick: number, entry: AxisEntry, shape: Shape) => void
     onclose: () => void
   } = $props()
@@ -55,8 +57,8 @@
     if (!dialog) return
     if (open && !dialog.open) {
       position = initialPosition
-      value = initialValue
-      shape = 'linear'
+      value = ''
+      shape = initialShape
       positionError = null
       valueError = null
       dialog.showModal()
@@ -72,9 +74,19 @@
     event.preventDefault()
     if (!axis) return onclose()
     const tick = parseBarBeat(position, signature)
-    positionError = tick === null ? t('automation.rampBadPosition', { beats: signature.numerator }) : tick === headTick ? t('automation.rampSame') : null
-    const entry = axis.parse(value)
-    valueError = entry === null ? t('automation.rampBadValue', { example: axis.format(axis.clamp((axis.min + axis.max) / 2)) }) : null
+    positionError =
+      tick === null
+        ? t('automation.rampBadPosition', { beats: signatureAt(signature, headTick).numerator })
+        : tick === headTick
+          ? t('automation.rampSame')
+          : null
+    const entry = value.trim() === '' ? null : axis.parse(value)
+    valueError =
+      value.trim() === ''
+        ? t('automation.rampEmptyValue')
+        : entry === null
+          ? t('automation.rampBadValue', { example: axis.format(axis.clamp((axis.min + axis.max) / 2)) })
+          : null
     if (positionError) return positionField?.focus()
     if (valueError || !entry || tick === null) return valueField?.focus()
     onsubmit(tick, entry, shape)
@@ -101,7 +113,7 @@
   <form onsubmit={submit}>
     <h2 id="ramp-title">{t('automation.rampTitle', { title })}</h2>
     <p id="ramp-from" class="from">{from}</p>
-    <label for="ramp-position">{t('automation.rampPosition', { beats: signature.numerator })}</label>
+    <label for="ramp-position">{t('automation.rampPosition', { beats: signatureAt(signature, headTick).numerator })}</label>
     <input
       id="ramp-position"
       bind:this={positionField}
@@ -109,7 +121,7 @@
       type="text"
       inputmode="decimal"
       autocomplete="off"
-      placeholder="12.3"
+      placeholder="12.3.2"
       aria-invalid={positionError ? 'true' : undefined}
       aria-describedby={positionError ? 'ramp-position-error' : undefined}
       data-testid="ramp-position"

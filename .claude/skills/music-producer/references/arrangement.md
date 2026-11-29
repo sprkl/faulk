@@ -10,7 +10,7 @@ How material becomes a track: choosing a form, laying it on bars, blurring the s
 
 Choose one model per track, or state the hybrid (a song with a club-style breakdown). A track without vocals rarely needs a verse and a chorus; a song rarely needs a 32-bar intro.
 
-Density has more than one shape. The layered one above (an intro, one part entering at a time, a break, a peak, an exit by subtraction) is a habit, not a design: [forms.md](forms.md) lists it as F0 next to eleven others (reverse arc, silence-hinged drop, single long crescendo, theme and variations, two tracks in one, loop with one interruption, call and response, A B A' with another meter, false ending, rondo, through-composed morph), each with a bar map, and gives the rule that picks one so that two runs in a row never share a shape.
+Density has more than one shape. The layered one above (an intro, one part entering at a time, a break, a peak, an exit by subtraction) is a habit, not a design: [forms.md](forms.md) lists it as F0 next to twelve others (reverse arc, silence-hinged drop, single long crescendo, theme and variations, two tracks in one, loop with one interruption, call and response, A B A' with another meter, false ending, rondo, through-composed morph, two peaks and a long valley), each with a bar map, and gives the rule that picks one so that two runs in a row never share a shape.
 
 ## The dramatic arc on bars
 

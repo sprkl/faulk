@@ -1,15 +1,15 @@
 <script lang="ts">
   /**
-   * "Go to" (#554), opened by Ctrl+G in every view: a bar ("12") or a bar and a beat ("12.3") puts the playhead there with
+   * "Go to" (#554), opened by Ctrl+G in every view: a bar ("12") or a bar and a beat ("12.3") or down to the sixteenth ("12.3.2") puts the playhead there with
    * `transport.seek`, like a click on the ruler. A native modal dialog like the shortcut list: the page behind is inert, the
    * focus stays inside, Escape closes it and the focus goes back to what opened it. A position that means nothing is said, not
    * guessed.
    */
   import { seek } from '../../lib/transport-commands'
   import { useStores } from '../../lib/stores'
-  import { parseBarBeat } from '../transport/time'
+  import { parseBarBeat, signatureAt } from '../transport/time'
 
-  const { project, dispatcher, ui } = useStores()
+  const { project, dispatcher, ui, engine } = useStores()
   const t = ui.t
 
   let dialog = $state<HTMLDialogElement | null>(null)
@@ -17,7 +17,9 @@
   let text = $state('')
   let invalid = $state(false)
 
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /** The meter (#990): a bar's beats are those of the signature in force there; the label names the playhead's. */
+  const meter = $derived(project.view?.project.meter ?? [])
+  const signature = $derived(signatureAt(meter, engine.feedback?.playheadTick ?? 0))
 
   // The store says whether it is open; the element follows (and tells the store when the browser closed it: Escape).
   $effect(() => {
@@ -32,7 +34,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    const tick = parseBarBeat(text, signature)
+    const tick = parseBarBeat(text, meter)
     if (tick === null) {
       invalid = true
       field?.focus()
@@ -69,7 +71,7 @@
       type="text"
       inputmode="decimal"
       autocomplete="off"
-      placeholder="12.3"
+      placeholder="12.3.2"
       aria-invalid={invalid ? 'true' : undefined}
       aria-describedby={invalid ? 'goto-error' : undefined}
       data-testid="goto-field"

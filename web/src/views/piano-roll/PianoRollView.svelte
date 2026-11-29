@@ -7,6 +7,7 @@
    * edited, the tool and the zoom are the page's view state, not project data.
    */
   import { onDestroy, tick, untrack } from 'svelte'
+  import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
   import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
   import type { Command, Note } from '../../lib/generated/protocol'
   import {
@@ -42,7 +43,7 @@
     type View,
   } from '../../lib/components/timegrid/grid'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
-  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
+  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
   import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
@@ -51,12 +52,23 @@
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
   import { useStores } from '../../lib/stores'
-  import { MAX_GOTO_BAR, barTicks, beatTicks, PPQ } from '../transport/time'
+  import { MAX_GOTO_BAR, barNumberOf, barTicks, beatTicks, signatureAt } from '../transport/time'
   import { cursorJumpKey, itemAt, jumpCursor, moveCursor, rovingKey, step as stepItem, zoomKey, type RovingKey } from '../../lib/roving'
   import { sortedScenes } from '../grid/cells'
-  import { clipEntries, clipLabel, clipOrigin, editedClip, editedPlacement, ghostNotes, midiClips, type ClipEntry, type MidiClip } from './clips'
+  import {
+    clipEntries,
+    clipLabel,
+    clipOrigin,
+    editedClip,
+    editedPlacement,
+    ghostNotes,
+    midiClips,
+    placementToShow,
+    type ClipEntry,
+    type MidiClip,
+  } from './clips'
   import { drawKeys, drawLane, drawRoll } from './draw'
-  import { pitchClasses } from '../../lib/scale'
+  import { pitchClasses, scaleAt, usesFlats } from '../../lib/scale'
   import {
     DEFAULT_ROW_HEIGHT,
     DEFAULT_VELOCITY,
@@ -156,17 +168,27 @@
     const named = track ? instrumentNamedKeys(track.track) : []
     return named.length === 0 ? null : new Map(named.map((k) => [k.key, k.name]))
   })
-  /** The project's scale (#695, #511): its rows stand out; none on a drum kit, whose rows are its sounds. */
+  /**
+   * The project's scale (#695, #511): its rows stand out; none on a drum kit, whose rows are its sounds. The key in force where
+   * the placement the roll is on starts (#953: the first placement for a clip opened from the clip list; a clip with none, the
+   * starting key).
+   */
   const rollScale = $derived.by(() => {
-    const value = project.view?.project.scale ?? null
+    const value = scaleAt(project.view?.project, placement?.start ?? 0)
     const classes = keyNames ? null : pitchClasses(value)
-    return value && classes ? { classes, root: value.root } : null
+    return value && classes ? { classes, root: value.root, flats: usesFlats(value, t) } : null
   })
+  /** A key's name in this roll: the drum kit's sound, else the note, with flats in a key that has them (#943). */
+  const nameOf = (pitch: number): string => keyNames?.get(pitch) ?? pitchName(pitch, rollScale?.flats)
   // The notes of the clip are drawn in the track's colour; the other tracks' notes at the same time range show hollow (#470).
   const trackColor = $derived(track ? colorOfTrack(track.track.color, track.index) : '')
   let showOthers = $state(true)
   const others = $derived(showOthers && track ? ghostNotes(project.tracks, track.id, edited, track.track, placement?.id ?? null) : [])
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /**
+   * The signature the roll counts in (#990): the one in force where the placement it was opened from starts, the same rule
+   * as the key (#953); the starting one for a clip with no placement.
+   */
+  const signature = $derived(signatureAt(project.view?.project.meter ?? [], placement?.start ?? 0))
   const bar = $derived(barTicks(signature))
   const clipLength = $derived(edited?.length ?? bar)
   const totalBars = $derived(Math.max(1, Math.ceil(clipLength / bar)))
@@ -185,7 +207,7 @@
       entry,
       {
         grid: (id) => t('pianoRoll.originGrid', { scene: sceneLabel(id) }),
-        arrangement: (at) => t('pianoRoll.originArrangement', { n: Math.floor(at / bar) + 1 }),
+        arrangement: (at) => t('pianoRoll.originArrangement', { n: barNumberOf(project.view?.project.meter ?? [], at) }),
         pool: () => t('pianoRoll.originPool'),
       },
       start,
@@ -269,6 +291,11 @@
   const layout = $derived<Layout>({ rowHeight: ROW, scrollY: clampScrollY(scrollY, stageH, { rowHeight: ROW, top: RULER_HEIGHT }), top: RULER_HEIGHT })
   const chosenNotes = $derived(picked.size === 0 ? [] : notes.filter((n) => picked.has(noteKey(n))))
   const chosenKeys = $derived<ReadonlySet<string>>(new Set(chosenNotes.map(noteKey)))
+  // What the command palette fills its forms with (#926): the open clip and the notes selected in it.
+  $effect(() => {
+    ui.rollSelection = { clip: edited?.id ?? null, notes: chosenNotes }
+    return () => (ui.rollSelection = { clip: null, notes: [] })
+  })
 
   const ghosts = $derived.by<Note[]>(() => {
     const g = gesture
@@ -487,11 +514,10 @@
 
   onDestroy(() => {
     ui.remember('piano-roll', { clip: openedFor, view, scrollY })
-    // The letters play again once the roll is gone (#882): said where the page listens, as this roll no longer does (#899).
-    if (ui.stepEntry) {
-      ui.stepEntry = false
-      ui.announceHistory(t('pianoRoll.saidStepStopped'))
-    }
+    // The roll is gone: step entry stays armed (#916) but writes nothing, so the letters play until a roll with a clip is back.
+    // Said where the page listens, as this roll no longer does.
+    ui.stepWriting = false
+    if (ui.stepEntry) ui.announceHistory(t('pianoRoll.saidStepIdle'))
     sound(null)
   })
 
@@ -614,7 +640,7 @@
       // did not fit before the clip's end draws a shorter note: said with it (#623, #280).
       const written = g.note
       if (notes.some((n) => noteKey(n) === noteKey(written))) {
-        const added = t('pianoRoll.saidAdded', { pitch: keyNames?.get(written.pitch) ?? pitchName(written.pitch) })
+        const added = t('pianoRoll.saidAdded', { pitch: nameOf(written.pitch) })
         const cut = !g.dragged && written.length < nextLength
         announce(cut ? t('pianoRoll.saidAddedCut', { added, length: gestureLength(t, signature, written.length) }) : added)
         revealNote({ start: written.start, note: written })
@@ -671,11 +697,25 @@
    * the roll or on the page itself (nothing focused): another screen keeps its own keys, and a text field its own.
    */
   function onWindowKeyDown(event: KeyboardEvent) {
+    // Escape ends step entry (#916) even where the roll took it first (selection cleared, cursor freed): it does what it did, and the mode
+    // ends too, unless a gesture was being cancelled or a dialog or menu is open.
+    if (
+      event.code === 'Escape' &&
+      ui.stepEntry &&
+      edited &&
+      !gesture &&
+      !event.repeat &&
+      !isTextTarget(event.target) &&
+      !document.querySelector('[aria-modal="true"], [role="menu"]')
+    ) {
+      setStepEntry(false)
+      return
+    }
     if (event.defaultPrevented || !edited || isTextTarget(event.target)) return
     const target = event.target
     const inRoll = target === document.body || (target instanceof Node && !!rollEl?.contains(target))
     // Step entry (#882): a letter writes wherever it would play; the mode's other keys only in the roll.
-    if (inRoll && isStepEntryToggle(event)) {
+    if ((inRoll || ui.stepEntry) && isStepEntryToggle(event)) {
       event.preventDefault()
       setStepEntry(!ui.stepEntry)
       return
@@ -685,8 +725,11 @@
       return
     }
     if (!inRoll) return
-    // The roll's own listener takes Alt+G from inside the roll; from the page itself (nothing focused) it is taken here.
-    if (target === document.body && generateShortcut(event)) {
+    // The roll's own listener takes Alt+G and Alt+P from inside the roll; from the page itself (nothing focused) they are taken here.
+    if (target === document.body && placementShortcut(event)) {
+      event.preventDefault()
+      goToPlacement()
+    } else if (target === document.body && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
     } else if (editShortcut(event)) event.preventDefault()
@@ -726,8 +769,6 @@
   let focusKey = $state<string | null>(null)
   let itemsEl: HTMLDivElement | undefined = $state()
   let said = $state({ text: '', n: 0 })
-  /** The stop of step entry for lack of a clip (#899): said outside the roll's own region, which goes with the clip. */
-  let stopSaid = $state({ text: '', n: 0, track: null as string | null })
   function announce(text: string) {
     // The same words twice are still a new message: an invisible space every other time changes the text.
     said = { text: said.n % 2 === 0 ? `${text}\u200b` : text, n: said.n + 1 }
@@ -757,16 +798,13 @@
     (focusKey && noteItems.some((i) => i.id === focusKey) ? focusKey : null) ?? (chosenNotes[0] ? noteKey(chosenNotes[0]) : null) ?? noteItems[0]?.id ?? null,
   )
   function lengthText(ticks: number): string {
-    const beats = ticks / PPQ
+    const beats = ticks / beatTicks(signature)
     return beats === 1 ? t('pianoRoll.noteBeat') : t('pianoRoll.noteBeats', { n: Number(beats.toFixed(2)) })
   }
   function noteText(n: Note): string {
-    const beatsPerBar = bar / PPQ
-    const beat = n.start / PPQ
     const base = t('pianoRoll.noteItem', {
-      pitch: keyNames?.get(n.pitch) ?? pitchName(n.pitch),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      pitch: nameOf(n.pitch),
+      ...barBeat(n.start, signature),
       length: lengthText(n.length),
       velocity: n.velocity,
     })
@@ -830,39 +868,36 @@
   /** What the letters do now, shown beside the note counter (#899): write notes (step entry), play them, or nothing (musical typing off). */
   const lettersMode = $derived<'write' | 'play' | 'mute' | 'off'>(ui.typing !== 'notes' ? 'off' : ui.stepEntry ? 'write' : engine.started ? 'play' : 'mute')
   const cursorText = $derived.by(() => {
-    return t('pianoRoll.cursorItem', { pitch: keyNames?.get(cursorPos.pitch) ?? pitchName(cursorPos.pitch), ...barBeat(cursorPos.tick, PPQ, bar / PPQ) })
+    return t('pianoRoll.cursorItem', { pitch: nameOf(cursorPos.pitch), ...barBeat(cursorPos.tick, signature) })
   })
   // Another clip: the cursor starts again where the view looks, and the notes have the tab stop again.
-  // The mode is global like musical typing (#899): it goes on from clip to clip, on any track. It ends only with the clip it
-  // writes into (no clip, an audio track): the letters play again, and that is said.
+  // The mode is global like musical typing (#899) and stays armed whatever the track (#916): with no clip to write into (no clip,
+  // an audio track) the letters play, and that is said; a clip that opens makes them write again, and that is said too.
+  // `ui.stepWriting` tells the keyboard player whether this roll writes.
   $effect(() => {
-    if (!edited)
-      untrack(() => {
-        if (!ui.stepEntry) return
-        // No clip to write into: nothing to finish (`resetEntry` drops the letters held), no cursor to move.
-        ui.stepEntry = false
+    const writes = !!edited
+    untrack(() => {
+      // A roll that mounts with a clip while armed is a resume as well: the flag was left false when the last roll went.
+      const was = ui.stepWriting
+      ui.stepWriting = writes
+      if (!ui.stepEntry) return
+      if (!writes) {
+        // Nothing to finish (`resetEntry` drops the letters held), no cursor to move.
         resetEntry()
         release()
-        // Said in the empty state's status line, as the roll's own live region goes with its clip.
-        const words = t('pianoRoll.saidStepStopped')
-        stopSaid = { text: stopSaid.n % 2 === 0 ? `${words}${String.fromCharCode(0x200b)}` : words, n: stopSaid.n + 1, track: project.selected?.id ?? null }
-      })
-  })
-  // The stop said in the empty state belongs to the track it was said on: another track makes it old news.
-  const selectedId = $derived(project.selected?.id ?? null)
-  $effect(() => {
-    const id = selectedId
-    untrack(() => {
-      if (stopSaid.text && stopSaid.track !== id) stopSaid = { text: '', n: stopSaid.n, track: null }
+        ui.announceHistory(t('pianoRoll.saidStepIdle'))
+      } else if (!was) ui.announceHistory(t('pianoRoll.saidStepResumed'))
     })
+  })
+  // Step entry ended from outside the roll (Escape, musical typing off): its bookkeeping goes with it.
+  $effect(() => {
+    if (!ui.stepEntry) untrack(resetEntry)
   })
   // The id alone: `edited` is a new object at every edit of its notes, and an edit must not take the cursor away (#882).
   const editedId = $derived(edited?.id ?? null)
   $effect(() => {
     void editedId
     untrack(() => {
-      // A clip is there again: the stop said in the empty state is old news.
-      if (editedId !== null && stopSaid.text) stopSaid = { text: '', n: stopSaid.n, track: null }
       cursorAt = null
       onCursor = false
       resetEntry()
@@ -922,7 +957,7 @@
   }
 
   /** Where a tick is, as the words say it: bar and beat. */
-  const place = (tick: number) => barBeat(tick, PPQ, bar / PPQ)
+  const place = (tick: number) => barBeat(tick, signature)
   const cursorWords = (tick: number) => {
     const { bar: cbar, beat: cbeat } = place(tick)
     return { cbar, cbeat }
@@ -942,6 +977,32 @@
     }
     announce(t(on ? 'pianoRoll.saidStepOn' : 'pianoRoll.saidStepOff'))
   }
+
+  /**
+   * Alt+P (#944): the arrangement, with the open clip's placement selected, in sight and holding the keyboard focus, so that the
+   * next key (Alt+Shift+Left to cut the end, Alt+Left to move it) acts on it. A clip with no placement says so and nothing moves.
+   * No project change: the page's own view state.
+   */
+  function goToPlacement() {
+    // No clip open: the roll's empty state already says so (it has no live region to speak in).
+    if (!edited) return
+    const id = placementToShow(edited, chosenPlacement, shownTick === null ? null : Math.round(shownTick))
+    if (id === null) return announce(t('pianoRoll.saidNoPlacement'))
+    ui.show('arrangement')
+    ui.showPlaced([id])
+  }
+
+  // What the command palette asked for (#926, #944): what the button and Alt+E, or Alt+P, do.
+  $effect(() => {
+    const id = ui.takeGesture(PIANO_ROLL_GESTURES)
+    if (!id) return
+    untrack(() => {
+      if (id === 'clipPlacement') return goToPlacement()
+      // The key does nothing without a clip to write into; the palette says so.
+      if (!edited && !ui.stepEntry) return announce(t('pianoRoll.saidStepNoClip'))
+      setStepEntry(!ui.stepEntry)
+    })
+  })
 
   /** Puts the cursor at `tick` (null: the clip is full, it stays on `fallback`). Callers speak. */
   function entryCursor(tick: number | null, fallback: number, pitch: number) {
@@ -971,7 +1032,7 @@
     revealNote({ start: note.start, note })
     announce(
       t('pianoRoll.saidStepNote', {
-        pitch: keyNames?.get(note.pitch) ?? pitchName(note.pitch),
+        pitch: nameOf(note.pitch),
         ...place(note.start),
         ...cursorWords(note.start + note.length),
       }),
@@ -1141,7 +1202,7 @@
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
     picked = new Set([noteKey(note)])
     onCursor = false
-    const added = t('pianoRoll.saidAdded', { pitch: keyNames?.get(note.pitch) ?? pitchName(note.pitch) })
+    const added = t('pianoRoll.saidAdded', { pitch: nameOf(note.pitch) })
     // The chosen length did not fit before the clip's end (#623, #280): the note is shorter, and that is said.
     announce(note.length < nextLength ? t('pianoRoll.saidAddedCut', { added, length: gestureLength(t, signature, note.length) }) : added)
     sound(note.pitch, note.velocity)
@@ -1249,7 +1310,7 @@
       picked = afterChanges(new Set(chosen.map(noteKey)), ok)
       const mine = ok.find((c) => noteKey(c.from) === current.id)
       if (mine) {
-        announce(t('pianoRoll.saidMoved', { pitch: keyNames?.get(mine.to.pitch) ?? pitchName(mine.to.pitch) }))
+        announce(t('pianoRoll.saidMoved', { pitch: nameOf(mine.to.pitch) }))
         sound(mine.to.pitch, mine.to.velocity)
         release()
         void focusNote(noteKey(mine.to))
@@ -1702,6 +1763,12 @@
       void openEuclid()
       return
     }
+    if (placementShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      goToPlacement()
+      return
+    }
     if (!repeatShortcut(event)) return
     event.preventDefault()
     event.stopPropagation()
@@ -1746,13 +1813,10 @@
   const euclidPlan = $derived(euclid && euclidSettings && !euclidFault ? euclideanPlan(notes, euclidMade, euclidSettings, euclid.start, clipLength) : null)
   const euclidSummary = $derived.by(() => {
     if (!euclid || !euclidSettings || !euclidPlan) return ''
-    const beatsPerBar = bar / PPQ
-    const beat = euclid.start / PPQ
     const vars = {
       n: euclidMade.length,
-      pitch: keyNames?.get(euclidSettings.pitch!) ?? pitchName(euclidSettings.pitch!),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      pitch: nameOf(euclidSettings.pitch!),
+      ...barBeat(euclid.start, signature),
       m: euclidPlan.remove.length,
     }
     return t(euclidPlan.remove.length > 0 ? 'pianoRoll.euclideanSummaryReplace' : 'pianoRoll.euclideanSummary', vars)
@@ -1834,7 +1898,7 @@
     if (!done) return
     ui.remember('piano-roll-euclid', { ...draft, pitch: undefined, velocity: undefined })
     picked = new Set(made.map(noteKey))
-    const pitch = keyNames?.get(settings.pitch!) ?? pitchName(settings.pitch!)
+    const pitch = nameOf(settings.pitch!)
     announce(t(remove.length > 0 ? 'pianoRoll.saidEuclideanReplace' : 'pianoRoll.saidEuclidean', { n: add.length, pitch, m: remove.length }))
     if (!inCells && made[0]) revealNote({ start: made[0].start, note: made[0] })
     void closeEuclid(inCells ? (made[0] ?? null) : null)
@@ -1891,9 +1955,7 @@
     if (!done.ok) return announce(t(done.rolledBack ? 'pianoRoll.saidNonePasted' : 'pianoRoll.saidPastePartial'))
     picked = new Set(pasted.map(noteKey))
     const first = [...pasted].sort((a, b) => a.start - b.start || b.pitch - a.pitch)[0]!
-    const beatsPerBar = bar / PPQ
-    const beat = first.start / PPQ
-    const where = { bar: Math.floor(beat / beatsPerBar) + 1, beat: Number(((beat % beatsPerBar) + 1).toFixed(2)) }
+    const where = barBeat(first.start, signature)
     // The notes pasted, already there or not: they are the selection.
     announce(pasted.length === 1 ? t('pianoRoll.saidPastedOne', where) : t('pianoRoll.saidPasted', { n: pasted.length, ...where }))
     if (anchor.cell) void focusNote(noteKey(first))
@@ -1907,12 +1969,12 @@
 {#if !track}
   <div class="empty" data-testid="roll-empty">
     <p>{t(project.selected ? 'pianoRoll.audioTrack' : 'pianoRoll.noTrack')}</p>
-    {#if stopSaid.text && stopSaid.track === (project.selected?.id ?? null)}<p role="status" data-testid="roll-stop-said">{stopSaid.text}</p>{/if}
+    {#if ui.stepEntry}<p class="armed" data-testid="roll-armed">{t(engine.started ? 'pianoRoll.armedIdle' : 'pianoRoll.armedIdleMute')}</p>{/if}
   </div>
 {:else if !edited}
   <div class="empty" data-testid="roll-empty">
     <p>{t('pianoRoll.noClip')}</p>
-    {#if stopSaid.text && stopSaid.track === (project.selected?.id ?? null)}<p role="status" data-testid="roll-stop-said">{stopSaid.text}</p>{/if}
+    {#if ui.stepEntry}<p class="armed" data-testid="roll-armed">{t(engine.started ? 'pianoRoll.armedIdle' : 'pianoRoll.armedIdleMute')}</p>{/if}
     <button class="primary" data-testid="roll-create-clip" onclick={() => run(createClipAtStart(track.id))}>{t('pianoRoll.createClip')}</button>
   </div>
 {:else}
@@ -1928,6 +1990,7 @@
     data-clip-length={clipLength}
     data-key-names={keyNames ? JSON.stringify(Object.fromEntries(keyNames)) : ''}
     data-scale={rollScale ? [...rollScale.classes].sort((a, b) => a - b).join(',') : ''}
+    data-flats={rollScale?.flats ? 'true' : 'false'}
     data-loop={edited.looping ? `${edited.looping.start}-${edited.looping.end}` : ''}
     data-notes={notes.length <= 32 ? JSON.stringify(notes) : undefined}
     data-first-note={notes[0] ? JSON.stringify(notes[0]) : undefined}

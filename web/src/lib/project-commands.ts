@@ -1,6 +1,6 @@
 import type { Command } from './generated/protocol'
 
-/** The commands of the project menu (SV-2, SV-3): the page's storage runs them (`lib/storage`); the export (#297) renders in the page. */
+/** The commands of the project menu (SV-2, SV-3): the page's storage runs them (`lib/storage`); the export (#297) renders in the page in Web mode, in the helper in Boost when it holds the folder (#319). */
 export const newProject = (name?: string): Command => (name === undefined ? { type: 'project.new' } : { type: 'project.new', name })
 /** Renames the project (undoable): the project menu's field and the name in the top bar (#627). */
 export const renameProject = (name: string): Command => ({ type: 'project.rename', name })
@@ -30,6 +30,17 @@ export const isMixerLevels = (command: Command): boolean => command.type === 'mi
 /** The range of a `project.analyze_render` (#665: the page renders it offline, then the command answers); `null` for any other command. */
 export const analyzeRange = (command: Command): { from_bar?: number; to_bar?: number } | null =>
   command.type === 'project.analyze_render' ? { from_bar: command.from_bar ?? undefined, to_bar: command.to_bar ?? undefined } : null
+/**
+ * The fields of a `project.measure_audio` (#1005: the page renders the range offline, twice with `without`, then the
+ * command answers), all of them as the agent sent them, so that a field the command does not have is seen before any
+ * render; `null` for any other command.
+ */
+export const measureFields = (command: Command): Record<string, unknown> | null => {
+  if (command.type !== 'project.measure_audio') return null
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { type, ...fields } = command
+  return fields
+}
 /** Whether a command starts a new project: the storage asks first when changes would be lost, then runs it in the core. */
 export const isNewProject = (command: Command): boolean => command.type === 'project.new'
 /** The name a `project.new` gives the new project (an agent's), `undefined` when the page is to name it (#473). */

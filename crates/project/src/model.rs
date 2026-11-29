@@ -32,7 +32,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Format 7 (#881): an automation point may have the shape `ease_in`, `ease_out` or `smooth`
 /// (a lane file's word, a lane blob's byte 2, 3 or 4); a build of format 6 would refuse it as
 /// corrupt.
-pub const FORMAT_VERSION: u32 = 7;
+/// Format 9 (#953): the project may hold key changes (`key_changes`); a build of format 8 would
+/// refuse the field as corrupt. Format 8 (#952): a device may name the track its detection
+/// listens to (`sidechain`).
+pub const FORMAT_VERSION: u32 = 9;
 
 /// The built-in instrument of audio tracks: the clip player.
 pub const CLIP_PLAYER: &str = "faulk.clip_player";
@@ -60,7 +63,9 @@ pub struct Project {
     /// The tempo map, sorted by tick. Exactly one point at tick 0 in the MVP (constant
     /// tempo); the map shape keeps the format ready for tempo changes.
     pub tempo: Vec<TempoPoint>,
-    /// The time-signature map, sorted by tick. Exactly one point at tick 0 in the MVP.
+    /// The time-signature map, sorted by tick: the starting signature at tick 0, then the
+    /// time-signature changes (#990), each from the bar that starts at its tick. A project
+    /// without a change holds the one point, as before.
     pub meter: Vec<MeterPoint>,
     /// Saved transport settings.
     pub transport: TransportSettings,
@@ -68,6 +73,11 @@ pub struct Project {
     /// is chromatic and every tool behaves as without a scale.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scale: Option<crate::scale::Scale>,
+    /// The key changes (#953): from the bar that starts at each one's tick, the project is in
+    /// that key instead of the one before. Sorted by tick, at most one per tick, never at tick
+    /// 0 (the starting key is `scale`). Absent (not written) when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub key_changes: Vec<KeyChange>,
     /// The rows of the launch grid.
     #[serde(deserialize_with = "unique_map")]
     pub scenes: BTreeMap<SceneId, Scene>,
@@ -119,6 +129,17 @@ pub struct Marker {
     pub name: String,
 }
 
+/// A key change (#953): from `tick` on (a bar start), the project is in `scale`, `None` being
+/// no scale (chromatic) like a project without one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeyChange {
+    /// Where it stands on the timeline, in ticks: after 0, at most [`crate::limits::MAX_TICK`].
+    pub tick: Tick,
+    /// The key and scale from there; `null` for none.
+    pub scale: Option<crate::scale::Scale>,
+}
+
 /// A tempo from a tick on.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -127,13 +148,8 @@ pub struct TempoPoint {
     pub bpm: Tempo,
 }
 
-/// A time signature from a tick on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MeterPoint {
-    pub tick: Tick,
-    pub signature: TimeSignature,
-}
+/// A time signature from a tick on: the time contract's (#990).
+pub use engine::time::MeterPoint;
 
 /// The transport settings saved with the project (§ 1.3). Play state and the playhead
 /// are ephemeral and never saved.
@@ -297,6 +313,12 @@ pub struct Device {
     /// absent when none, so that a device without one writes the same file as before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preset: Option<Box<DevicePreset>>,
+    /// The track the device's detection listens to (#952, a sidechain): another track of the
+    /// project, for a device of a track's chain whose kind declares it (the Compressor);
+    /// absent when it listens to its own track, so that such a device writes the same file
+    /// as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sidechain: Option<TrackId>,
 }
 
 /// What a device does in the chain. A track's chain is, in order, its MIDI effects, its
@@ -652,6 +674,7 @@ impl Project {
             }],
             transport: TransportSettings::default(),
             scale: None,
+            key_changes: Vec::new(),
             scenes: BTreeMap::new(),
             master: Mixer::default(),
             master_devices: BTreeMap::new(),
@@ -662,6 +685,16 @@ impl Project {
         }
     }
 
+    /// The key and scale in force at `tick` (#953): the last key change at or before it, else
+    /// the starting key. `None` is no scale.
+    pub fn scale_at(&self, tick: Tick) -> Option<crate::scale::Scale> {
+        let after = self.key_changes.partition_point(|c| c.tick <= tick);
+        match after.checked_sub(1) {
+            Some(i) => self.key_changes[i].scale,
+            None => self.scale,
+        }
+    }
+
     /// The project's tempo: the first point of the map (the only one in the MVP).
     pub fn tempo(&self) -> Tempo {
         self.tempo
@@ -669,11 +702,21 @@ impl Project {
             .map_or(Tempo::clamped(Tempo::DEFAULT_BPM), |p| p.bpm)
     }
 
-    /// The project's time signature: the first point of the map (the only one in the MVP).
+    /// The project's starting time signature: the first point of the map.
     pub fn time_signature(&self) -> TimeSignature {
         self.meter
             .first()
             .map_or(TimeSignature::COMMON, |p| p.signature)
+    }
+
+    /// The time-signature changes after the starting signature (#990), in tick order.
+    pub fn signature_changes(&self) -> &[MeterPoint] {
+        self.meter.get(1..).unwrap_or(&[])
+    }
+
+    /// The meter in force (#990): the starting signature and the changes after it.
+    pub fn meter_map(&self) -> engine::time::Meter<'_> {
+        engine::time::Meter::new(self.time_signature(), self.signature_changes())
     }
 
     /// Whether an entity of the project already has this id: the project itself, a scene,

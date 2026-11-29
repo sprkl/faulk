@@ -132,6 +132,11 @@ impl DeviceEntry {
         }
     }
 
+    /// The track its detection listens to (#952, [`Device::sidechain`]), `None` for its own.
+    pub fn key(&self) -> Option<TrackSlot> {
+        self.device.sidechain()
+    }
+
     /// How much of the device's output the chain hears at the next frame (#233).
     pub fn fade(&self) -> f32 {
         self.fade
@@ -451,6 +456,10 @@ pub struct State {
     pub transport: TransportSettings,
     /// The project's scale (`SetScale`, #690), copied into every block's transport.
     pub scale: crate::device::PitchSet,
+    /// The project's key changes (`SetKeyChanges`, #953); `None` for none.
+    pub key_changes: Option<Box<crate::keymap::KeyMap>>,
+    /// The project's time-signature changes (`SetSignatureChanges`, #990); `None` for none.
+    pub signature_changes: Option<Box<crate::meter::SignatureTable>>,
     pub metronome: Metronome,
     pub master: Master,
     /// The master's timed gain, pan and mute ([`crate::mixer`], MX-1): set off the audio
@@ -471,6 +480,15 @@ pub struct State {
 }
 
 impl State {
+    /// The meter in force (#990): the transport's signature from tick 0 and the changes
+    /// after it. No allocation.
+    pub fn meter(&self) -> crate::time::Meter<'_> {
+        match self.signature_changes.as_deref() {
+            Some(table) => table.meter(self.transport.signature),
+            None => crate::time::Meter::constant(self.transport.signature),
+        }
+    }
+
     /// Puts `schedule` on the master (its timed gain, pan and mute, [`crate::mixer`]) and
     /// returns the one it replaces, to be freed off the audio path. No message fills it:
     /// the master's automation is #378's; the tests set it.
@@ -492,6 +510,8 @@ impl State {
         Ok(State {
             transport: TransportSettings::default(),
             scale: crate::device::PitchSet::EMPTY,
+            key_changes: None,
+            signature_changes: None,
             metronome: Metronome::default(),
             master: Master::default(),
             master_schedule: None,
@@ -678,6 +698,9 @@ struct DeviceShadow {
     enabled: bool,
     /// Whether `prepare` wrapped it with a latency line (#749).
     lined: bool,
+    /// The track its detection listens to (#952), `None` for its own: a device built again
+    /// keeps it.
+    key: Option<TrackSlot>,
 }
 
 impl DeviceShadow {
@@ -1144,6 +1167,26 @@ impl Preparer {
             ControlMsg::SetScale { pitch_classes } => {
                 RtMsg::SetScale(crate::device::PitchSet::from_bits(pitch_classes))
             }
+            ControlMsg::SetKeyChanges { changes } => {
+                let ticks: Vec<(i64, u16)> = changes.iter().map(|(t, b)| (t.0, *b)).collect();
+                let tag = Tag::SetKeyChanges as u16;
+                let map = crate::keymap::KeyMap::new(&ticks).ok_or(MsgError::BadPayload { tag })?;
+                RtMsg::SetKeyChanges(if map.is_empty() {
+                    None
+                } else {
+                    Some(try_box(map)?)
+                })
+            }
+            ControlMsg::SetSignatureChanges { changes } => {
+                let tag = Tag::SetSignatureChanges as u16;
+                let table = crate::meter::SignatureTable::new(&changes)
+                    .ok_or(MsgError::BadPayload { tag })?;
+                RtMsg::SetSignatureChanges(if table.is_empty() {
+                    None
+                } else {
+                    Some(try_box(table)?)
+                })
+            }
             ControlMsg::TrackCreate { track, kind } => self.prepare_track(track, kind)?,
             ControlMsg::TrackRemove { track } => {
                 self.existing_track(track)?;
@@ -1221,6 +1264,28 @@ impl Preparer {
                     device,
                     enabled,
                 }
+            }
+            ControlMsg::DeviceSidechain {
+                track,
+                device,
+                source,
+            } => {
+                self.existing_device(track, device)?;
+                let bad = MsgError::BadPayload {
+                    tag: Tag::DeviceSidechain as u16,
+                };
+                let kept = self.device_shadow(track, device).ok_or(bad)?;
+                // A track's device that declares it (#952); the master's chain is refused by
+                // the message's own check (its slot is past the tracks).
+                if track.is_master()
+                    || !kept.descriptor.sidechain
+                    || source.is_some_and(|s| s.0 >= limits::MAX_TRACKS)
+                {
+                    return Err(bad);
+                }
+                let key = source.filter(|s| *s != track);
+                kept.key = key;
+                RtMsg::DeviceSidechain { track, device, key }
             }
             ControlMsg::ParamSet {
                 track,
@@ -1631,6 +1696,7 @@ impl Preparer {
             params,
             enabled: true,
             lined,
+            key: None,
         };
         for (id, v) in state_pairs(state) {
             kept.set(id, v);
@@ -1732,6 +1798,7 @@ impl Preparer {
                 kept.params.iter().copied(),
             )?;
             value.enabled = kept.enabled;
+            value.device.set_sidechain(kept.key);
             vacates = kept.lined;
             spare = Some(value);
         }
@@ -1885,6 +1952,7 @@ impl Preparer {
                     kept.params.iter().copied(),
                 )?;
                 value.enabled = kept.enabled;
+                value.device.set_sidechain(kept.key);
                 input_events = input_events.max(kept.midi_out);
                 used += kept.midi_out;
                 msgs.push(RtMsg::DevicePut {
@@ -2434,7 +2502,7 @@ impl Engine {
                 };
                 self.clicker.render(
                     &metronome,
-                    self.state.transport.signature,
+                    self.state.meter(),
                     self.segments.as_slice(),
                     click_until,
                     click_left,
@@ -2706,27 +2774,23 @@ impl Engine {
     fn start_clock(&mut self, frames: usize) {
         let state = &mut *self.state;
         let m = state.metronome;
-        let p = &mut state.playback;
+        let p = &state.playback;
         // A recording started from a stopped clock begins `count_in_bars` early (the spec
         // of recording, § 5: whatever the metronome's setting): the playhead runs through
         // the bars before the cue, clicking, and the recorder waits for the cue.
-        if p.playing
-            && p.recording
-            && m.count_in_bars > 0
-            && !self.transport.is_running()
-            && let Some(cue) = p.cue
-            // A cue at or past the end of the loop plays on past it (TR-1): a pre-roll
-            // that starts inside the loop would wrap and never reach the cue.
-            && p.loop_region.is_none_or(|r| cue.0 < r.end().0)
-        {
-            let bars = i64::from(m.count_in_bars.min(MAX_COUNT_IN_BARS));
-            let ticks = state
-                .transport
-                .signature
-                .ticks_per_bar()
-                .0
-                .saturating_mul(bars);
-            p.cue = Some(cue.saturating_sub(Tick(ticks)));
+        let counted =
+            if p.playing && p.recording && m.count_in_bars > 0 && !self.transport.is_running() {
+                // A cue at or past the end of the loop plays on past it (TR-1): a pre-roll
+                // that starts inside the loop would wrap and never reach the cue.
+                p.cue
+                    .filter(|cue| p.loop_region.is_none_or(|r| cue.0 < r.end().0))
+            } else {
+                None
+            };
+        if let Some(cue) = counted {
+            // Whole bars of the meter back, at the cue's place in its bar (#990).
+            let bars = u32::from(m.count_in_bars.min(MAX_COUNT_IN_BARS));
+            state.playback.cue = Some(state.meter().bars_back(cue, bars));
             self.recorder.count_in(cue);
         }
         self.transport.begin_block(state, frames);
@@ -2835,6 +2899,20 @@ impl Engine {
     /// that does not exist is skipped and counted).
     pub fn apply(&mut self, msg: RtMsg) {
         self.applied += 1;
+        // Which tracks exist, or which devices sit in a chain, may change: the graph plans
+        // its sources again before the next block (#952, [`crate::graph`] > Sidechain).
+        if matches!(
+            msg,
+            RtMsg::Reset(_)
+                | RtMsg::TrackPut(_)
+                | RtMsg::TrackRemove(_)
+                | RtMsg::DevicePut { .. }
+                | RtMsg::DeviceRemove { .. }
+                | RtMsg::DeviceMove { .. }
+                | RtMsg::DeviceSidechain { .. }
+        ) {
+            self.graph.routing_changed();
+        }
         let state = &mut *self.state;
         let mut skipped = false;
         let garbage = match msg {
@@ -2877,6 +2955,20 @@ impl Engine {
             RtMsg::SetScale(scale) => {
                 state.scale = scale;
                 None
+            }
+            RtMsg::SetSignatureChanges(table) => {
+                // The old table is the one garbage item of this message.
+                Some(Garbage::SignatureChanges(core::mem::replace(
+                    &mut state.signature_changes,
+                    table,
+                )))
+            }
+            RtMsg::SetKeyChanges(map) => {
+                // The old table is the one garbage item of this message.
+                Some(Garbage::KeyChanges(core::mem::replace(
+                    &mut state.key_changes,
+                    map,
+                )))
             }
             RtMsg::SetMetronome {
                 enabled,
@@ -3255,6 +3347,13 @@ impl Engine {
                 resend_lanes(state, &self.graph, track, device);
                 if release && let Some(t) = state.track_mut(track) {
                     t.graph.release_notes();
+                }
+                None
+            }
+            RtMsg::DeviceSidechain { track, device, key } => {
+                match device_mut(state, track, device) {
+                    Some(entry) => entry.device.set_sidechain(key),
+                    None => skipped = true,
                 }
                 None
             }
@@ -3787,6 +3886,8 @@ fn garbage_is_empty(garbage: &Garbage) -> bool {
         Garbage::Sources(s) => s.is_empty(),
         Garbage::Segment(s) => s.is_none(),
         Garbage::Ring(r) => r.is_none(),
+        Garbage::KeyChanges(k) => k.is_none(),
+        Garbage::SignatureChanges(s) => s.is_none(),
         Garbage::State(_) | Garbage::Placements(_) | Garbage::Scenes(_) => false,
     }
 }

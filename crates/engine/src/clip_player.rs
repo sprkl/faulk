@@ -122,7 +122,7 @@ use crate::events::{
     check_voices, try_boxed,
 };
 use crate::msg::{ClipSlot, MsgError, Note, Placement, SceneSlot, Slots, TrackKind, TrackSlot};
-use crate::time::{LoopRegion, Quantize, Tick, TimeSignature};
+use crate::time::{LoopRegion, Quantize, Tick};
 use crate::transport::Segment;
 
 /// What a clip replaced or removed while it plays did to the notes it held
@@ -665,7 +665,8 @@ pub struct Env<'a> {
     /// `BackToArrangement` asked for this track and not taken yet.
     pub back: &'a mut bool,
     pub quantize: Quantize,
-    pub signature: TimeSignature,
+    /// The meter in force (#990): the launch grid follows the signature at each position.
+    pub meter: crate::time::Meter<'a>,
     /// The track's kind: an audio clip plays on an audio track only
     /// ([`crate::launcher::plays_on`]).
     pub kind: TrackKind,
@@ -1018,7 +1019,7 @@ impl ClipPlayer {
                 // of the block before starts earlier than its segment).
                 None => env
                     .quantize
-                    .next_boundary_at_or_after(from.max(segment.from), env.signature),
+                    .next_boundary_at_or_after(from.max(segment.from), env.meter),
                 // The playhead jumped before reaching the boundary (a transport loop that
                 // wraps first, a seek): the order runs at the jump.
                 Some(_) if jumped => Some(from),
