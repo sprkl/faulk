@@ -763,6 +763,8 @@ struct FakeBackend {
     download_fails: Mutex<bool>,
     /// Holds the download until the test sends on it.
     gate: Mutex<Option<Receiver<()>>>,
+    /// Holds the next check, once it has counted itself, until the test sends on it.
+    check_gate: Mutex<Option<Receiver<()>>>,
     pending: Mutex<Option<String>>,
     checks: AtomicUsize,
     applied: Mutex<Vec<(String, Vec<String>)>>,
@@ -775,6 +777,10 @@ impl Backend for Arc<FakeBackend> {
 
     fn check(&self) -> Result<Option<UpdateInfo>, velopack::Error> {
         self.checks.fetch_add(1, Ordering::SeqCst);
+        let hold = self.check_gate.lock().unwrap().take();
+        if let Some(hold) = hold {
+            let _ = hold.recv();
+        }
         if *self.check_fails.lock().unwrap() {
             return Err(offline());
         }
@@ -1139,8 +1145,11 @@ fn shutdown_skips_a_queued_check() {
     let updater = Updater::start_with(backend.clone(), NEVER);
     wait_for(&updater, |s| matches!(s, UpdateStatus::Downloading { .. }));
     assert!(updater.check_now());
+    // Open the download only once `shutdown` has said stop, so the queued check can only be
+    // skipped: no pause orders the two.
+    let stopping = updater.stopping.clone();
     let opener = std::thread::spawn(move || {
-        std::thread::sleep(Duration::from_millis(50));
+        wait_until(|| stopping.load(Ordering::Acquire));
         let _ = open.send(());
     });
     updater.shutdown();
@@ -1902,16 +1911,33 @@ fn a_page_request_inside_the_gap_is_refused() {
 #[test]
 fn page_requests_never_pile_up_checks() {
     let backend = Arc::new(FakeBackend::default());
+    // Gap zero: a request is due as soon as a check has ended, so what keeps requests from
+    // piling up is only the check in flight. Hold each check open while the requests come,
+    // so that the count does not depend on how fast this thread runs.
+    let (open_first, first) = mpsc::channel();
+    *backend.check_gate.lock().unwrap() = Some(first);
     let updater = Updater::start_with(backend.clone(), NEVER).with_page_gap(Duration::ZERO);
     let watch = updater.watch();
+    wait_until(|| backend.checks.load(Ordering::SeqCst) == 1);
+    // The first check has not ended: its requests are refused.
     for _ in 0..50 {
-        watch.request_check();
+        assert!(!watch.request_check());
     }
+    open_first.send(()).unwrap();
     wait_until(|| watch.checked_at().is_some());
-    std::thread::sleep(Duration::from_millis(100));
-    // The first check plus a queue of one: 50 requests never mean 50 checks.
-    assert!(backend.checks.load(Ordering::SeqCst) <= 3);
+    // One request after it ends starts one check, which is held too.
+    let (open_second, second) = mpsc::channel();
+    *backend.check_gate.lock().unwrap() = Some(second);
+    assert!(watch.request_check());
+    wait_until(|| backend.checks.load(Ordering::SeqCst) == 2);
+    for _ in 0..50 {
+        assert!(!watch.request_check());
+    }
+    open_second.send(()).unwrap();
+    // Every request above was refused, so none was queued; `shutdown` joins the thread and the
+    // count is final.
     updater.shutdown();
+    assert_eq!(backend.checks.load(Ordering::SeqCst), 2);
 }
 
 #[test]

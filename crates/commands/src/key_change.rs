@@ -184,6 +184,7 @@ fn put_back(state: &State, tick: Tick, before: KeysRecord, plain: Command) -> Co
         markers: vec![],
         keys: Some(before),
         meter: vec![],
+        exact: false,
     }
 }
 

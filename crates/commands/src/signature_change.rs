@@ -207,6 +207,7 @@ fn edited(state: &mut State, list: Vec<MeterPoint>, output: Output, plain: Comma
             markers: vec![],
             keys: None,
             meter: state.project.meter.clone(),
+            exact: false,
         }
     } else {
         plain

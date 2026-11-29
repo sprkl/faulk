@@ -7,9 +7,9 @@
 //! file through the disk planner, served from the blobs ([`test_support::Disk`]).
 
 use commands::{Command, Output, arrangement, clip, track};
-use project::{AudioMedia, Frame, Hash, PlacementId, SampleRate};
+use project::{AudioMedia, Frame, Hash, PlacementId, SampleRate, Tick};
 use serde_json::{Value, json};
-use test_support::{Disk, Render, SAMPLE_RATE, Session, render_native_with_disk};
+use test_support::{Disk, EngineView, Render, SAMPLE_RATE, Session, render_native_with_disk};
 
 fn cmd(v: Value) -> Command {
     serde_json::from_value(v.clone()).unwrap_or_else(|e| panic!("{v}: {e}"))
@@ -104,7 +104,7 @@ fn play_at(s: &mut Session, rate: u32) -> Render {
 fn split(s: &mut Session, placement: PlacementId, at: i64) -> PlacementId {
     match s.exec(Command::Arrangement(arrangement::Command::Split {
         placement,
-        at: project::Tick(at),
+        at: Tick(at),
     })) {
         Output::Arrangement(arrangement::Output::Split { placement }) => placement,
         other => panic!("{other:?}"),
@@ -257,4 +257,103 @@ fn an_audio_placement_trimmed_at_the_start_plays_from_where_the_cut_fell() {
         diff < 1e-6,
         "the trimmed placement differs by {diff} at {at}"
     );
+}
+
+/// The undo of a time edit on a project that holds what the commands refuse to write (#1032,
+/// #1033): lanes out of range, on a parameter the device lacks or does not hold, audio placements
+/// that overlap or end past their clip. After the edit, its undo and its redo, the live stream plays
+/// what a project opened there plays, and the undone song renders as the untouched one.
+#[test]
+fn a_time_edit_undone_on_a_project_off_the_rules_renders_as_before() {
+    let (mut s, placement) = song();
+    let insert =
+        json!({"type": "device.insert", "master": true, "kind": "faulk.filter", "index": 0});
+    let filter = match s.exec(cmd(insert)) {
+        Output::Device(commands::device::Output::Insert { device }) => device,
+        other => panic!("{other:?}"),
+    };
+    let mut state = s.state().clone();
+    let mut ids = project::IdGenerator::new(1_720_000_000_000, 0x00CA_0000_0000_0000_0000);
+    for (param, value) in [
+        ("cutoff", 1.0e9),
+        ("gone.long_ago", 3.0),
+        ("resonance", 0.5),
+    ] {
+        let shape = project::Shape::Linear;
+        let points = [0, 1000, 5000]
+            .map(|t| (Tick(t), project::AutomationPoint { value, shape }))
+            .into();
+        let target = project::AutomationTarget::Device {
+            device: filter.clone(),
+            param: param.into(),
+        };
+        let id = project::LaneId::generate(&mut ids);
+        let lane = project::AutomationLane { target, points };
+        state.project.master_automation.insert(id, lane);
+    }
+    let held = state.project.master_devices.get_mut(&filter).unwrap();
+    assert!(held.params.remove("resonance").is_some());
+    let track = state
+        .project
+        .tracks
+        .values_mut()
+        .find(|t| t.placements.contains_key(&placement))
+        .unwrap();
+    // Overlaps the first one, and ends past its clip.
+    let mut other = track.placements[&placement].clone();
+    other.start = Tick(500);
+    other.span = project::Span::Frames {
+        length: Frame::new(90_000),
+        offset: Frame::new(30_000),
+    };
+    track
+        .placements
+        .insert(PlacementId::generate(&mut ids), other);
+    state.project.validate().unwrap();
+
+    let mut untouched = Session::from_state(state.clone(), s.ctx().clone());
+    let reference = play(&mut untouched);
+    assert!(reference.rms() > 0.01);
+    let steps = ["edit", "undo", "redo", "undo"];
+    for edit in [
+        json!({"type": "arrangement.insert_time", "at": 700, "length": 960}),
+        json!({"type": "arrangement.delete_time", "from": 300, "to": 1200}),
+    ] {
+        let command = |step: &str| match step {
+            "edit" => cmd(edit.clone()),
+            step => cmd(json!({"type": format!("history.{step}")})),
+        };
+        for n in 1..=steps.len() {
+            let mut live = Session::from_state(state.clone(), untouched.ctx().clone());
+            for step in &steps[..n] {
+                live.run(command(step));
+            }
+            let mut opened = Session::from_state(live.state().clone(), live.ctx().clone());
+            let (played, expected) = (play(&mut live), play(&mut opened));
+            assert_eq!(played.left, expected.left, "{edit}: {:?}", &steps[..n]);
+            assert_eq!(played.right, expected.right, "{edit}: {:?}", &steps[..n]);
+            if steps[n - 1] == "undo" {
+                assert_eq!(live.state().project, state.project);
+                assert_eq!(played.left, reference.left);
+                assert_eq!(played.right, reference.right);
+            }
+        }
+        // The lanes, compared message by message (the view does not read audio placements).
+        let mut lanes = state.clone();
+        lanes
+            .project
+            .tracks
+            .retain(|_, t| t.kind == project::TrackKind::Midi);
+        let mut live = Session::from_state(lanes.clone(), untouched.ctx().clone());
+        for step in steps {
+            live.run(command(step));
+            let state = live.state();
+            assert_eq!(
+                EngineView::of_stream(live.scenario(), &live.ctx().engine),
+                EngineView::of_project(&state.project, &state.session),
+                "{edit}: {step}"
+            );
+        }
+        assert_eq!(live.state().project, lanes.project);
+    }
 }

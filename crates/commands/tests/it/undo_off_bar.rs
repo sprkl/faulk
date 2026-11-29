@@ -527,6 +527,7 @@ impl Rng {
                     changes: self.keys(),
                 }),
                 meter: self.meter(),
+                exact: false,
             },
             "arrangement.time_signature_change.move" => {
                 A::MoveTimeSignatureChange { from_tick, to_tick }
