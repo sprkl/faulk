@@ -2315,10 +2315,16 @@
       const sign = key.direction === 'left' ? -1 : 1
       // Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap off).
       if (event.shiftKey) {
+        // A placement never gets shorter than one step of the snap (#973): a group is all or nothing (#867), so the first
+        // placement that would go under is named and nothing changes.
+        if (sign < 0) {
+          const tooShort = chosen.find(
+            (b) => keyTargetAt(meter, snap, shown.pxPerTick, b.end, -1) < b.start + keyStepAt(meter, snap, shown.pxPerTick, b.start, 1),
+          )
+          if (tooShort) return announce(t('arrangement.saidResizeTooShort', blockerVars(tooShort)))
+        }
         const ends = chosen.flatMap((b) => {
           const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
-          // A placement never gets shorter than one step of the snap (#973): the end stops there, and a gesture that would go under is refused.
-          if (sign < 0 && wanted < keyTargetAt(meter, snap, shown.pxPerTick, b.start, 1)) return []
           const to = resizeTo(b, 'end', wanted, null)
           return to === null ? [] : [{ id: b.id, to }]
         })
@@ -2463,7 +2469,7 @@
     stage?.querySelector<HTMLElement>('[data-testid="arr-cursor"]')?.focus()
   }
 
-  // "Go to" (Ctrl+G) puts the free cursor on the playhead's new bar too, on the selected track (#852). The focus stays where it is.
+  // "Go to" (Ctrl+G) puts the free cursor on the playhead's new bar too, on the selected track, or on its own track when the keyboard stands on it (#852, #973). The focus stays where it is.
   let seenGoto = untrack(() => ui.gotoTarget?.n ?? 0)
   $effect(() => {
     const target = ui.gotoTarget
@@ -2471,10 +2477,14 @@
     seenGoto = target.n
     untrack(() => {
       if (entries.length === 0) return
-      const row = Math.max(
-        0,
-        entries.findIndex((e) => e.id === project.selected?.id),
-      )
+      // A cursor the keyboard stands on keeps its row, the ruler's included (#973): changing row would destroy its cell and the focus with it.
+      const row =
+        onCursor && cursorPos
+          ? cursorPos.row
+          : Math.max(
+              0,
+              entries.findIndex((e) => e.id === project.selected?.id),
+            )
       cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalTicks - 1)) }
     })
   })
