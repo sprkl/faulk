@@ -50,17 +50,17 @@ export const audio = defineFeature(
     'audio.loopStartOf': 'Début de la boucle de {name}, en mesure et temps du clip',
     'audio.loopEndOf': 'Fin de la boucle de {name}, en mesure et temps du clip',
     'audio.loopStartHint':
-      'Où la boucle commence dans le clip : une mesure (2), une mesure et un temps (2.3) ou jusqu’à la double-croche (2.3.2). Laissez vide pour le début du clip.',
+      'Où la boucle commence dans le clip : une mesure (2), une mesure et un temps (2.3) ou jusqu’à la double-croche (2.3.2). Laisse vide pour le début du clip.',
     'audio.loopEndHint':
-      'Où la boucle finit dans le clip : une mesure (2), une mesure et un temps (2.3) ou jusqu’à la double-croche (2.3.2). Laissez vide pour la fin du clip.',
+      'Où la boucle finit dans le clip : une mesure (2), une mesure et un temps (2.3) ou jusqu’à la double-croche (2.3.2). Laisse vide pour la fin du clip.',
     'audio.looped': 'en boucle',
-    'audio.loopUnread': 'Boucle inchangée : tapez une mesure et un temps du clip, comme 2.3.',
+    'audio.loopUnread': 'Boucle inchangée : tape une mesure et un temps du clip, comme 2.3.',
     'audio.loopEmpty': 'Boucle inchangée : elle doit finir après son début.',
     'audio.loopPast': 'Boucle inchangée : le clip finit à {end}.',
     'audio.loopKept':
-      'Boucle gardée : sur {track}, le clip des mesures {from} à {to} joue au-delà de la fin de son audio. Raccourcissez-le d’abord dans l’arrangement.',
+      'Boucle gardée : sur {track}, le clip des mesures {from} à {to} joue au-delà de la fin de son audio. Raccourcis-le d’abord dans l’arrangement.',
     'audio.loopKeptUnnamed':
-      'Boucle gardée : sur la piste {n}, le clip des mesures {from} à {to} joue au-delà de la fin de son audio. Raccourcissez-le d’abord dans l’arrangement.',
+      'Boucle gardée : sur la piste {n}, le clip des mesures {from} à {to} joue au-delà de la fin de son audio. Raccourcis-le d’abord dans l’arrangement.',
     'audio.importingHere': 'Import dans {track} : chaque fichier se place là où finit le précédent.',
     'audio.noAudioFile': 'Aucun fichier audio dans ce dépôt : rien n’a été importé.',
     'audio.importingCell': 'Import dans {track} : chaque fichier va dans la case libre suivante, vers le bas.',

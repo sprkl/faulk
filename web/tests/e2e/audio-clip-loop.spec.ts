@@ -85,7 +85,7 @@ const TEXTS = {
     cell: 'Guitar, A : riff, clip audio, à l’arrêt, en boucle',
     past: 'Boucle inchangée : le clip finit à 3.1.',
     empty: 'Boucle inchangée : elle doit finir après son début.',
-    kept: 'Boucle gardée : sur Guitar, le clip des mesures 1 à 8 joue au-delà de la fin de son audio. Raccourcissez-le d’abord dans l’arrangement.',
+    kept: 'Boucle gardée : sur Guitar, le clip des mesures 1 à 8 joue au-delà de la fin de son audio. Raccourcis-le d’abord dans l’arrangement.',
     uses: /^Sur le clip audio riff \(\d\)\.$/,
     label: "Changer la boucle d'un clip audio",
   },

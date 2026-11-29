@@ -119,7 +119,7 @@ export const paletteFields = defineFeature(
   {
     'palette.needs.track': 'Sélectionnez d’abord une piste.',
     'palette.needs.clip': 'Ouvrez d’abord un clip dans le piano roll, ou sélectionnez un clip dans la timeline.',
-    'palette.needs.audioClip': 'Sélectionnez d’abord un clip audio, dans le panneau Clips, la grille ou la timeline.',
+    'palette.needs.audioClip': 'Sélectionne d’abord un clip audio, dans le panneau Clips, la grille ou la timeline.',
     'palette.needs.placement': 'Sélectionnez d’abord un seul clip dans la timeline.',
     'palette.needs.placements': 'Sélectionnez d’abord un ou plusieurs clips dans la timeline.',
     'palette.needs.notes': 'Sélectionnez d’abord des notes dans le piano roll.',
