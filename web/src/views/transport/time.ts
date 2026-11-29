@@ -151,6 +151,14 @@ export function formatPosition(tick: number, m: Meterish): string {
   return `${p.bar + 1}.${p.beat + 1}.${pad(p.ticks, 3)}`
 }
 
+/** A tick position as "Go to" would take it back: bar.beat (the sixteenth only when it is not on the beat). */
+export function positionText(tick: number, m: Meterish): string {
+  const whole = Math.max(0, Math.round(tick))
+  const { bar, beat, ticks } = barPositionOf(m, whole)
+  const sixteenth = Math.floor(ticks / (PPQ / 4))
+  return sixteenth === 0 ? `${bar + 1}.${beat + 1}` : `${bar + 1}.${beat + 1}.${sixteenth + 1}`
+}
+
 /** The time of a position in seconds at a constant tempo. */
 export const secondsOf = (tick: number, bpm: number): number => (tick / PPQ) * (60 / bpm)
 

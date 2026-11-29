@@ -113,12 +113,13 @@
   }
 </script>
 
-{#snippet control(param: ParamDescriptor)}
+{#snippet control(param: ParamDescriptor, named = true)}
   {#if descriptor}
     <div class="param-wrap">
       <ParamControl
         device={descriptor}
         {param}
+        {named}
         value={automated.device(entry.id, param.key) ?? entry.device.params[param.key] ?? param.default}
         automated={automated.deviceMark(entry.id, param.key)}
         onchange={(value) => dispatcher.run(setDeviceParam(entry.id, param.key, value))}
@@ -263,7 +264,7 @@
                   <span class="num" aria-hidden="true">{group.number}</span>
                   {title}
                 </span>
-                {#if group.on}{@render control(group.on)}{/if}
+                {#if group.on}{@render control(group.on, false)}{/if}
               </div>
             {/if}
             <div class="params">
