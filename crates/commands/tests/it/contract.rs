@@ -140,6 +140,25 @@ fn examples() -> Vec<(Command, State)> {
             }),
             arrangement_examples::fx().state,
         ),
+        (
+            Command::Project(project::Command::MeasureAudio {
+                from_bar: 1,
+                to_bar: 2,
+                without: vec![],
+            }),
+            arrangement_examples::fx().state,
+        ),
+        {
+            let fx = arrangement_examples::fx();
+            (
+                Command::Project(project::Command::MeasureAudio {
+                    from_bar: 2,
+                    to_bar: 3,
+                    without: vec![fx.track.clone()],
+                }),
+                fx.state,
+            )
+        },
         on(Command::Midi(midi::Command::ListInputs {})),
         on(Command::Midi(midi::Command::SelectInput {
             id: Some("in-1".into()),
@@ -254,6 +273,14 @@ fn context_for(command: &Command, state: &State) -> commands::Context {
             silenced_frames: 0,
             reduction: 0.0,
         });
+    }
+    if let Command::Project(project::Command::MeasureAudio {
+        from_bar,
+        to_bar,
+        without,
+    }) = command
+    {
+        ctx.measure = Some(crate::measure::stage(state, *from_bar, *to_bar, without));
     }
     ctx
 }
