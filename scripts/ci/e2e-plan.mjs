@@ -191,6 +191,7 @@ export const RULES = [
   // The default track name also names a track in an agent's question (#664, lib/agents/confirm-text.ts).
   [/^web\/src\/lib\/i18n\/tracks\.ts$/, areas('arrangement', 'grid', 'mixer', 'tracks', 'helper', 'history')],
   [/^web\/src\/lib\/i18n\/transport\.ts$/, areas('transport', 'topBar')],
+  [/^web\/src\/lib\/i18n\/signature\.ts$/, areas('transport', 'topBar', 'arrangement')], // the time-signature changes on the ruler and in the transport (#990)
   [/^web\/src\/lib\/i18n\/scale\.ts$/, areas('transport', 'topBar', 'arrangement')], // the key and scale picker of the transport bar (#695) and the key changes on the arrangement's ruler (#953)
   // Libraries with one clear audience.
   [/^web\/src\/lib\/shortcuts\.ts$/, areas('shortcuts', 'keyboard', 'pianoRoll', 'palette')],
