@@ -143,7 +143,7 @@ export const scale = defineFeature(
     'scale.keyChange.add': 'Ajouter un changement de tonalité à la mesure {bar}',
     'scale.keyChange.remove': 'Retirer ce changement de tonalité',
     'scale.keyChange.title': 'Changement de tonalité à la mesure {bar} : {name}',
-    'scale.keyChange.hint': 'Cliquez pour y placer la tête de lecture. Alt+Gauche et Alt+Droite le déplacent d’une mesure, Suppr le retire.',
+    'scale.keyChange.hint': 'Clique pour y placer la tête de lecture. Alt+Gauche et Alt+Droite le déplacent d’une mesure, Suppr le retire.',
     'scale.keyChange.menu': 'Changement de tonalité {name}',
     'scale.keyChange.jump': 'Placer la tête de lecture ici',
     'scale.keyChange.earlier': 'Une mesure plus tôt',
