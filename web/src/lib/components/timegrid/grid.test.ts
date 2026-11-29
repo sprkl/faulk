@@ -398,6 +398,16 @@ describe('keyStepAt (#1000)', () => {
   it('with the snap off, steps a bar', () => {
     expect(keyStepAt(meter, 'off', px, change, 1)).toBe(barTicks(compound))
   })
+  it('with a beat floor (the free cursor, #1003), never goes finer than a beat of the signature in force', () => {
+    // Auto at the default zoom is finer than a beat: the floor lifts it to the beat, of each signature.
+    expect(keyStepAt(meter, 'auto', px, 0, 1, true)).toBe(beatTicks(common))
+    expect(keyStepAt(meter, 'auto', px, change, 1, true)).toBe(beatTicks(compound))
+    expect(keyStepAt(meter, 'bar', px, change, 1, true)).toBe(barTicks(compound))
+    expect(keyStepAt(meter, 'off', px, change, 1, true)).toBe(barTicks(compound))
+    expect(keyTargetAt(meter, 'auto', px, change, 1, true)).toBe(change + beatTicks(compound))
+    expect(keyTargetAt(meter, 'off', px, change, 1, true)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'auto', px, change, -1, true)).toBe(change - beatTicks(common))
+  })
   it('with one signature, is the starting step', () => {
     expect(keyStepAt([{ tick: 0, signature: waltz }], 'bar', px, 5000, 1)).toBe(barTicks(waltz))
   })
