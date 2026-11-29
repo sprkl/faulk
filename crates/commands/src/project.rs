@@ -382,24 +382,22 @@ domain! {
     /// then the same tail). `bit_depth` is `pcm16`, `pcm24` (default) or `float32`;
     /// `sample_rate` is 44100, 48000 (default) or 96000. The metronome is never in the
     /// file; the solo and mute state are. Audio clips are in the file as they play: the
-    /// render reads their files from the project's folder and waits for each read, where the
-    /// render runs (the page's export Worker in Web mode, the helper in Boost mode, see below);
-    /// a file that cannot be read leaves its clips silent and the page names it when the render
-    /// ends. It is
-    /// refused when there is
-    /// nothing to render (empty arrangement, no loop region for `loop`, a `bars` range that
-    /// starts after the end of the arrangement or is out of order) or the range lasts more
-    /// than 30 minutes
-    /// (a `limit` error). The output says what will be rendered; an accepted command opens the
-    /// export dialog in the page with these settings and the user's click on Export starts the
-    /// render, so an agent that is not driven by a user gets the dialog to confirm. In Web mode the render runs
-    /// in the page, in a Worker of its own, and the click also asks where to save the file (a
-    /// file picker needs a click; a browser without one downloads the file at the end). In Boost
-    /// mode, when the helper offers the export and holds the project's folder and the job is small enough to send, the
-    /// helper renders it natively with the same engine code and writes `exports/<name>.wav` in
-    /// that folder, with no file picker; when it holds no folder, or the job is too large to
-    /// send, the render runs in the page as in Web mode. Changes nothing in the
-    /// project, so it never enters the history and has nothing to undo.
+    /// render reads their files from the project's folder and waits for each read, wherever
+    /// the render runs (see below); a file that cannot be read leaves its clips silent and the
+    /// page names it when the render ends. It is refused when there is nothing to render (empty
+    /// arrangement, no loop region for `loop`, a `bars` range that starts after the end of the
+    /// arrangement or is out of order) or the range lasts more than 30 minutes (a `limit`
+    /// error). The output says what will be rendered. An agent's call is answered
+    /// `unavailable` and renders nothing: the export needs a click in the page, which opens the
+    /// export dialog; the user exports from there. In Web mode the page renders in a Worker of
+    /// its own, and the click also asks where to save the file (a file picker needs a click; a
+    /// browser without one downloads the file at the end). In Boost mode, when the helper offers
+    /// the export, holds the project's folder and the job is small enough to send, the helper
+    /// renders it natively with the same engine code and writes `exports/<name>.wav` in that
+    /// folder with no file picker (a file already there is kept, the new one is named
+    /// `<name> (2).wav`, `(3)`, and so on); otherwise (an older helper, no folder held, a job too
+    /// large to send) the page renders as in Web mode. Changes nothing in the project, so it
+    /// never enters the history and has nothing to undo.
     "project.export_audio" (kind = "live", undo = "none", destructive = false)
     ExportAudio {
         #[serde(default)]
