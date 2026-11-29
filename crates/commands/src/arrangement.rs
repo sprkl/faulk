@@ -70,9 +70,16 @@
 //!   - the loop region follows: a boundary at or after the cut moves (an end exactly at the
 //!     insertion point stays), a boundary inside a deleted range falls to its start; a loop
 //!     that is left empty is cleared and switched off;
-//!   - the tempo map holds one point at tick 0, and the time-signature changes (#990) and
-//!     the key changes (#953) do not move: no change ever moves by itself; the playhead and
-//!     the launch grid are not on the timeline and stay.
+//!   - the key changes (#953) and the time-signature changes (#990) follow (#962): a change
+//!     at or after the insertion point moves; a deletion moves the later ones back and what
+//!     follows it keeps its key and its signature: the last change of the range (or the one
+//!     at its end) goes to its start, becoming the starting key or signature at tick 0 and
+//!     dropped when it would restate the value in force there, and the others of the range
+//!     go. The starting ones are settings of the first bar and do not
+//!     move. An edit that would leave a time-signature change inside a bar is refused and
+//!     names its bar (a key change may stand inside a bar);
+//!   - the tempo map holds one point at tick 0; the playhead and the launch grid are not on
+//!     the timeline and stay.
 //!
 //!   Audio placements move, split and are cut in frames like the others (AU-6). The
 //!   playhead stays at its tick.
@@ -91,13 +98,14 @@ use crate::clip::{
 };
 use crate::contract::{CommandError, Context, Outcome, ProjectEvent, State, Undo};
 use crate::macros::domain;
+use crate::signature_change::check_moved;
 use project::limits::{
     MAX_CLIPS_PER_TRACK, MAX_PLACEMENTS, MAX_PLACEMENTS_PER_TRACK, MAX_POINTS, MAX_TICK,
 };
 use project::{
-    AutomationPoint, Clip, ClipContent, ClipId, IdGenerator, LaneId, LoopRegion, MarkerId, Note,
-    Placement, PlacementId, Project, SampleRate, SceneId, Span, Tempo, Tick, TickLoop, Track,
-    TrackId,
+    AutomationPoint, Clip, ClipContent, ClipId, IdGenerator, KeyChange, LaneId, LoopRegion,
+    MarkerId, MeterPoint, Note, Placement, PlacementId, Project, SampleRate, Scale, SceneId, Span,
+    Tempo, Tick, TickLoop, Track, TrackId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -232,6 +240,16 @@ pub struct LoopState {
     pub loop_region: Option<TickLoop>,
     /// Whether the transport loops; only with a region.
     pub loop_enabled: bool,
+}
+
+/// The project's keys as `arrangement.restore_time` writes them, whole.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct KeysRecord {
+    /// The starting key; `null` for none.
+    pub scale: Option<Scale>,
+    /// All the key changes after it, in timeline order.
+    pub changes: Vec<KeyChange>,
 }
 
 domain! {
@@ -540,11 +558,15 @@ domain! {
     /// linked) moving later and resuming the clip where the left part stops, round the clip.
     /// The points of every automation lane at or after `at` move too (a ramp that straddles
     /// `at` stretches), so do the section markers at or after `at` (#473), and so do the
-    /// loop region's boundaries after `at` (a loop that contains `at` grows). The tempo, the
-    /// time-signature changes and the key changes do not move (the bar lines stay where they
-    /// are); the playhead and the launch grid do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
-    /// than 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,
-    /// and with `limit` when the splits pass the placement limits. An audio placement moves
+    /// loop region's boundaries after `at` (a loop that contains `at` grows). The key changes
+    /// and the time-signature changes at or after `at` move too (#962): the inserted time is
+    /// in the key and the signature in force just before `at`, so `length` is a whole number
+    /// of bars of that signature when a time-signature change lies at or after `at`. The
+    /// starting key and signature, the tempo, the playhead and the launch grid do not move.
+    /// Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
+    /// than 1 or the cut would pass 2^40, when a placement, a point or a change would pass
+    /// 2^40, or when a time-signature change that starts a bar would no longer start one (the
+    /// message names its bar; a key change may stand inside a bar), and with `limit` when the splits pass the placement limits. An audio placement moves
     /// and splits like the others, in whole frames (a part where not even one frame fits
     /// goes). Changes nothing
     /// (no history entry) when nothing lies at or after `at`. Undo: `arrangement.restore_time`.
@@ -571,10 +593,16 @@ domain! {
     /// value applies: the lane is not smoothed). The section markers after the range move
     /// back, one inside it goes to `from` (#473). The loop region follows (a boundary inside
     /// the range falls to `from`;
-    /// a loop left empty is cleared and switched off). The tempo, the time-signature changes
-    /// and the key changes do not move; the playhead and the launch grid do not move.
+    /// a loop left empty is cleared and switched off). The key changes and the time-signature
+    /// changes after the range move back, and what follows it keeps its key and its signature
+    /// (#962): the last change of the range (one exactly at `to` first) goes to `from`, where
+    /// it becomes the starting key or signature when `from` is 0 and is dropped when it would
+    /// restate the value already in force; the other changes of the range are removed. The
+    /// tempo, the playhead and the launch grid do not move.
     /// Refused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or
-    /// passes 2^40, and with `limit` when the cuts pass the placement limits. An audio
+    /// passes 2^40, or when a time-signature change that starts a bar, at the cut or after it,
+    /// would no longer start one (the message names its bar; a key change may stand inside a
+    /// bar), and with `limit` when the cuts pass the placement limits. An audio
     /// placement is cut and moves like the others, in whole frames. Changes nothing (no
     /// history entry) when nothing lies at or after `from`. Undo:
     /// `arrangement.restore_time`.
@@ -598,10 +626,16 @@ domain! {
     /// placements as `arrangement.restore` does (`edits`, may be empty here), replace the
     /// points of the named automation lanes by exactly those given (`lanes`, a value kept as
     /// it is, within the parameter's range), put the loop settings back (`transport`,
-    /// absent: untouched) and the section markers at their ticks (`markers`), in one history
-    /// entry and all or nothing. Refused when nothing is given, when a lane or a marker is
-    /// unknown or listed twice, when a point or a marker is out of range, when the loop is
-    /// on without a region, or for any reason `arrangement.restore` refuses.
+    /// absent: untouched), the section markers at their ticks (`markers`), the starting key
+    /// and the key changes (`keys`, whole, absent: untouched) and the time signatures
+    /// (`meter`, whole, the starting one first at tick 0, empty: untouched), in one history
+    /// entry and all or nothing. The changes are written as given: whether each starts a bar is
+    /// not checked here, so that a project that holds one inside a bar comes back exactly; to
+    /// edit them, use `arrangement.key_change.*` and `arrangement.time_signature_change.*`.
+    /// Refused when nothing is given, when a lane or a marker is
+    /// unknown or listed twice, when a point, a marker or a change is out of range, when the
+    /// changes are not in order (one per tick, after tick 0), when there are more than 256 of
+    /// a kind, when the loop is on without a region, or for any reason `arrangement.restore` refuses.
     /// Undo: the restore of what it changed.
     "arrangement.restore_time" (kind = "edit", undo = "inverse", destructive = false)
     RestoreTime {
@@ -613,6 +647,12 @@ domain! {
         /// The section markers to put back at their ticks (#473).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         markers: Vec<MarkerTick>,
+        /// The starting key and the key changes to write (#962).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        keys: Option<KeysRecord>,
+        /// The time signatures to write, the starting one first (#962).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        meter: Vec<MeterPoint>,
     } => {};
 
     /// Write the placements of one or more tracks exactly as given, without the overlap
@@ -697,11 +737,11 @@ domain! {
     /// `project.set_scale` sets. `tick` must be the start of a bar after the first: a multiple
     /// of the bar's length (3840 ticks in 4/4, 960 per quarter note), at least one bar, at most
     /// 2^40; tick 0 is refused (use `project.set_scale`). A change already at that tick is
-    /// replaced. The piano roll names and shades the notes of a clip from the key in force
+    /// replaced (one that a time edit or a signature edit left inside a bar too). The piano roll names and shades the notes of a clip from the key in force
     /// where its placement starts, and the MIDI effects that follow the project's scale
-    /// (Stack, Lattice, Scatter) use the key in force at the played position (the playhead's, for a note played live or a clip launched while the transport is stopped). Not moved by
-    /// `arrangement.insert_time` or `arrangement.delete_time`. Refused with `limit` past 256
-    /// changes. Setting the values the change at that tick already has changes
+    /// (Stack, Lattice, Scatter) use the key in force at the played position (the playhead's, for a note played live or a clip launched while the transport is stopped). `arrangement.insert_time` and
+    /// `arrangement.delete_time` move and remove the changes with the time. Refused with
+    /// `limit` past 256 changes. Setting the values the change at that tick already has changes
     /// nothing. Undo: put the previous change back, or remove this one.
     "arrangement.key_change.set" (kind = "edit", undo = "inverse", destructive = false)
     SetKeyChange { tick: Tick, root: u8, mode: project::ScaleKind } => {
@@ -759,7 +799,8 @@ domain! {
     /// (`arrangement.key_change.*`, an arrangement clip's default length, the export of
     /// bars, a recording's new clips) follow it; a clip of the launch grid has no place in
     /// the song and counts in the starting signature, and so do the devices' synced
-    /// divisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.
+    /// divisions. `arrangement.insert_time` and `arrangement.delete_time` move and remove the
+    /// changes with the time.
     /// Refused with `limit` past 256 changes. Setting the signature the change at that tick
     /// already has changes nothing. Undo: put the previous change back, or remove this one.
     "arrangement.time_signature_change.set" (kind = "edit", undo = "inverse", destructive = false)
@@ -1321,7 +1362,8 @@ fn commit(
 }
 
 /// What a time edit (`arrangement.insert_time`, `delete_time`, `restore_time`) changes
-/// besides the placements: the whole point tables of automation lanes, and the loop.
+/// besides the placements: the whole point tables of automation lanes, the loop, the section
+/// markers, the keys and the time signatures.
 #[derive(Default)]
 struct Extra {
     lanes: BTreeMap<LaneId, BTreeMap<Tick, AutomationPoint>>,
@@ -1329,6 +1371,10 @@ struct Extra {
     transport: Option<(Option<LoopRegion>, bool)>,
     /// The section markers' new ticks (#473), for those a time edit moves.
     markers: BTreeMap<MarkerId, Tick>,
+    /// The starting key and the key changes (#962), whole.
+    keys: Option<KeysRecord>,
+    /// The time signatures (#962), whole, the starting one first.
+    meter: Option<Vec<MeterPoint>>,
 }
 
 /// A section marker at a tick: what `arrangement.restore_time` puts back.
@@ -1509,11 +1555,19 @@ fn commit_time(
             loop_region: as_tick_loop(current.loop_region),
             loop_enabled: current.loop_enabled,
         });
-    if inverse.is_empty()
-        && lane_inverse.is_empty()
-        && loop_inverse.is_none()
-        && marker_inverse.is_empty()
-    {
+    let held_keys = KeysRecord {
+        scale: project.scale,
+        changes: project.key_changes.clone(),
+    };
+    let keys = extra.keys.filter(|keys| *keys != held_keys);
+    let meter = extra.meter.filter(|meter| *meter != project.meter);
+    // What `arrangement.restore` cannot put back, `arrangement.restore_time` does.
+    let beyond_placements = !lane_inverse.is_empty()
+        || loop_inverse.is_some()
+        || !marker_inverse.is_empty()
+        || keys.is_some()
+        || meter.is_some();
+    if inverse.is_empty() && !beyond_placements {
         return Ok(Outcome {
             output,
             undo: Undo::None,
@@ -1572,7 +1626,34 @@ fn commit_time(
         }
         events.push(ProjectEvent::MarkersChanged {});
     }
-    let undo = if lane_inverse.is_empty() && loop_inverse.is_none() && marker_inverse.is_empty() {
+    let keys_inverse = keys.map(|keys| {
+        if keys.scale != held_keys.scale {
+            let (root, mode) = crate::project::kind_of(keys.scale);
+            events.push(ProjectEvent::ScaleChanged { root, mode });
+        }
+        if keys.changes != held_keys.changes {
+            events.push(ProjectEvent::KeyChangesChanged {});
+        }
+        state.project.scale = keys.scale;
+        state.project.key_changes = keys.changes;
+        held_keys
+    });
+    let meter_inverse = meter.map_or_else(Vec::new, |meter| {
+        let start = state.project.time_signature();
+        let held = std::mem::replace(&mut state.project.meter, meter);
+        let now = state.project.time_signature();
+        if now != start {
+            events.push(ProjectEvent::TimeSignatureChanged {
+                numerator: now.numerator(),
+                denominator: now.denominator(),
+            });
+        }
+        if held.get(1..) != state.project.meter.get(1..) {
+            events.push(ProjectEvent::SignatureChangesChanged {});
+        }
+        held
+    });
+    let undo = if !beyond_placements {
         Command::Restore { edits: inverse }
     } else {
         Command::RestoreTime {
@@ -1580,6 +1661,8 @@ fn commit_time(
             lanes: lane_inverse,
             transport: loop_inverse,
             markers: marker_inverse,
+            keys: keys_inverse,
+            meter: meter_inverse,
         }
     };
     Ok(Outcome {
@@ -1746,7 +1829,17 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             lanes,
             transport,
             markers,
-        } => restore_time(state, edits, lanes, *transport, markers),
+            keys,
+            meter,
+        } => restore_time(
+            state,
+            edits,
+            lanes,
+            *transport,
+            markers,
+            keys.as_ref(),
+            meter,
+        ),
         // The section markers (#473): their own module.
         _ => crate::key_change::apply(command, state)
             .or_else(|| crate::signature_change::apply(command, state))
@@ -3433,6 +3526,59 @@ fn time_lanes(
     Ok((lanes, removed, moved))
 }
 
+/// Where a key or time-signature change at `tick` goes when `length` ticks are inserted at
+/// `at` (#962): a change exactly at `at` moves, like a marker.
+fn tick_after_insert(tick: Tick, at: i64, length: i64, what: &str) -> Result<Tick, CommandError> {
+    let t = tick.get();
+    if t < at {
+        return Ok(tick);
+    }
+    t.checked_add(length)
+        .filter(|n| *n <= MAX_TICK)
+        .map(Tick)
+        .ok_or_else(|| {
+            invalid(
+                "length",
+                format!("a {what} change would pass {MAX_TICK} ticks"),
+            )
+        })
+}
+
+/// The changes of one kind (keys, time signatures) after `[start, end)` is deleted (#962), in
+/// order: each with the tick it stood at, the tick it goes to and its value. The music from
+/// `end` on keeps the value it had: the last change of the range, or the one at `end`, goes to
+/// `start`, or becomes the starting value when that is tick 0, unless it restates the value in
+/// force there; the others of the range go. Answers the starting value first.
+fn changes_after_delete<T: Copy + PartialEq>(
+    mut first: T,
+    changes: impl Iterator<Item = (Tick, T)>,
+    start: i64,
+    end: i64,
+) -> (T, Vec<(Tick, Tick, T)>) {
+    let mut at_cut = None;
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for (tick, value) in changes {
+        let t = tick.get();
+        if t < start {
+            before.push((tick, tick, value));
+        } else if t <= end {
+            at_cut = Some((tick, value));
+        } else {
+            after.push((tick, Tick(t - (end - start)), value));
+        }
+    }
+    if let Some((tick, value)) = at_cut {
+        let in_force = before.last().map_or(first, |(_, _, value)| *value);
+        if start == 0 {
+            first = value;
+        } else if value != in_force {
+            before.push((tick, Tick(start), value));
+        }
+    }
+    before.append(&mut after);
+    (first, before)
+}
+
 fn insert_time(
     state: &mut State,
     ctx: &mut Context,
@@ -3507,6 +3653,21 @@ fn insert_time(
             markers.insert(id.clone(), Tick(to));
         }
     }
+    // The key and time-signature changes from the point on move too (#962).
+    let mut changes = project.key_changes.clone();
+    for change in &mut changes {
+        change.tick = tick_after_insert(change.tick, at, length, "key")?;
+    }
+    let keys = KeysRecord {
+        scale: project.scale,
+        changes,
+    };
+    let mut moved = Vec::new();
+    for change in project.signature_changes() {
+        let tick = tick_after_insert(change.tick, at, length, "time-signature")?;
+        moved.push((change.tick, MeterPoint { tick, ..*change }));
+    }
+    let meter = check_moved(project, "length", project.time_signature(), &moved)?;
     commit_time(
         state,
         works,
@@ -3514,6 +3675,8 @@ fn insert_time(
             lanes,
             transport,
             markers,
+            keys: Some(keys),
+            meter: Some(meter),
         },
         || Output::InsertTime {
             split,
@@ -3594,6 +3757,34 @@ fn delete_time(
             (id.clone(), Tick(if t >= end { t - length } else { start }))
         })
         .collect();
+    // What follows the cut keeps its key and its signature (#962).
+    let (scale, changes) = changes_after_delete(
+        project.scale,
+        project.key_changes.iter().map(|c| (c.tick, c.scale)),
+        start,
+        end,
+    );
+    let keys = KeysRecord {
+        scale,
+        changes: changes
+            .into_iter()
+            .map(|(_, tick, scale)| KeyChange { tick, scale })
+            .collect(),
+    };
+    let (signature, changes) = changes_after_delete(
+        project.time_signature(),
+        project
+            .signature_changes()
+            .iter()
+            .map(|c| (c.tick, c.signature)),
+        start,
+        end,
+    );
+    let moved: Vec<_> = changes
+        .into_iter()
+        .map(|(origin, tick, signature)| (origin, MeterPoint { tick, signature }))
+        .collect();
+    let meter = check_moved(project, "to", signature, &moved)?;
     commit_time(
         state,
         works,
@@ -3601,6 +3792,8 @@ fn delete_time(
             lanes,
             transport,
             markers,
+            keys: Some(keys),
+            meter: Some(meter),
         },
         || Output::DeleteTime {
             removed,
@@ -3619,12 +3812,26 @@ fn restore_time(
     lanes: &[LanePoints],
     transport: Option<LoopState>,
     markers: &[MarkerTick],
+    keys: Option<&KeysRecord>,
+    meter: &[MeterPoint],
 ) -> Result<Out, CommandError> {
-    if edits.is_empty() && lanes.is_empty() && transport.is_none() && markers.is_empty() {
+    if edits.is_empty()
+        && lanes.is_empty()
+        && transport.is_none()
+        && markers.is_empty()
+        && keys.is_none()
+        && meter.is_empty()
+    {
         return Err(invalid(
             "edits",
-            "give placements, lanes, the loop or markers to restore",
+            "give placements, lanes, the loop, markers, keys or time signatures to restore",
         ));
+    }
+    if let Some(keys) = keys {
+        crate::key_change::check_restored(keys)?;
+    }
+    if !meter.is_empty() {
+        crate::signature_change::check_restored(meter)?;
     }
     let works = if edits.is_empty() {
         Works::new()
@@ -3684,6 +3891,8 @@ fn restore_time(
             lanes: tables,
             transport,
             markers: moves,
+            keys: keys.cloned(),
+            meter: (!meter.is_empty()).then(|| meter.to_vec()),
         },
         || Output::RestoreTime {},
     )

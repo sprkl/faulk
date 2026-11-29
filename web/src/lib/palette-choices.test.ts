@@ -18,6 +18,7 @@ const tOf = (lang: (typeof LANGS)[number]) => (key: MessageKey, vars?: Record<st
 const empty: PaletteContext = {
   selectedTrack: null,
   clip: null,
+  audioClip: null,
   scenes: [],
   markers: [],
   lanes: [],
@@ -189,6 +190,8 @@ const FREE_TEXT: Readonly<Record<string, string>> = {
   category: 'a name of a folder of presets',
   url: 'a web address',
   bpm: 'a number',
+  loop_start: 'a position in the clip',
+  loop_end: 'a position in the clip',
 }
 
 const QUANTITIES: string[] = [

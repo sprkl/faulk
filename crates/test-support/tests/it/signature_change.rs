@@ -111,3 +111,51 @@ fn the_engine_follows_the_changes_through_an_undo_and_a_snapshot() {
     let reopened = Session::from_state(s.state().clone(), context());
     in_sync(&reopened, "a reopened project");
 }
+
+/// A time edit moves the changes (#962): the metronome counts the inserted bar in the signature
+/// before it, the 6/8 section starts a bar later, the same natively and in WASM; the engine the
+/// live stream left equals the project's after a deletion that makes the change the starting
+/// signature, and after the undos.
+#[test]
+fn the_metronome_and_the_engine_follow_a_time_edit() {
+    let mut s = session();
+    let in_sync = |s: &Session, what: &str| {
+        let state = s.state();
+        assert_eq!(
+            EngineView::of_stream(s.scenario(), &s.ctx().engine),
+            EngineView::of_project(&state.project, &state.session),
+            "{what}"
+        );
+    };
+    s.run(Command::Arrangement(arrangement::Command::DeleteTime {
+        from: Tick(0),
+        to: Tick(7680),
+    }));
+    assert_eq!(s.state().project.time_signature().numerator(), 6);
+    in_sync(&s, "the 6/8 change is the starting signature");
+    s.run(Command::History(history::Command::Undo {}));
+    in_sync(&s, "after the undo of the deletion");
+    s.run(Command::Arrangement(arrangement::Command::InsertTime {
+        at: Tick(7680),
+        length: Tick(3840),
+    }));
+    in_sync(&s, "after the insertion");
+    s.run(Command::Transport(transport::Command::Seek {
+        tick: Tick(0),
+    }));
+    s.run(Command::Transport(transport::Command::Play {}));
+    s.render_secs(10.5);
+    let r = parity(s.scenario());
+    r.assert_clean();
+    let found: Vec<_> = clicks(&r.left)
+        .into_iter()
+        .filter(|(t, _)| *t < 20_000)
+        .collect();
+    // Three bars of quarter notes, two of 6/8 from tick 11520, then quarter notes from 17280.
+    let mut expected: Vec<_> = (0..12).map(|k| (k * 960, k % 4 == 0)).collect();
+    expected.extend((0..12).map(|k| (11_520 + k * 480, k % 6 == 0)));
+    expected.extend((0..3).map(|k| (17_280 + k * 960, k % 4 == 0)));
+    assert_eq!(found, expected);
+    s.run(Command::History(history::Command::Undo {}));
+    in_sync(&s, "after the undo of the insertion");
+}

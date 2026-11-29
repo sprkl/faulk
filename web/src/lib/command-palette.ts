@@ -8,8 +8,9 @@ import type { MessageKey } from './i18n'
 import { messages } from './i18n/app'
 import { COMMAND_LABEL_PREFIX } from './i18n/history'
 import { GESTURES, type GestureId } from './palette-gestures'
-import { parseTickText, tickUnit, type TickUnit } from './palette-fields'
-import type { Meterish } from '../views/transport/time'
+import { loopOfTexts, type AudioLoopClip, type LoopProblem, type LoopTexts } from './audio/clip-loop'
+import { LOOP_REF, parseTickText, tickUnit, type TickUnit } from './palette-fields'
+import { signatureBefore, type Meterish } from '../views/transport/time'
 import { HIDDEN_COMMANDS } from './palette-hidden'
 import { END_OF_LIST, isListIndex, NONE } from './palette-choices'
 
@@ -140,8 +141,26 @@ export function initialText(field: CommandField, context: Context): string {
   return ''
 }
 
-/** What is wrong with a field: it needs an answer, or its answer cannot be read as what it takes. */
-export type FieldProblem = 'required' | 'invalid'
+/** What is wrong with a field: it needs an answer, its answer cannot be read as what it takes, or why its loop is none. */
+export type FieldProblem = 'required' | 'invalid' | Pick<LoopProblem, 'key' | 'vars'>
+
+/** The audio clip a loop is asked for, as the project holds it now, and which of its bounds were typed in. */
+export interface LoopForm {
+  clip: AudioLoopClip | null
+  typed: LoopTexts<boolean>
+}
+
+/** The answers of the loop's three fields as the loop they stand for: `null` for none. It is never left out (that would remove the loop). */
+function loopField(texts: Readonly<Record<string, string>>, form: LoopForm | null): { value: unknown } | { name: string; problem: FieldProblem } {
+  if (texts['looped'] === 'false') return { value: null }
+  if (texts['looped'] !== 'true') return { name: 'looped', problem: 'required' }
+  if (!form?.clip) return { name: 'looped', problem: 'invalid' }
+  const read = loopOfTexts(form.clip, {
+    start: form.typed.start ? (texts['loop_start'] ?? '') : null,
+    end: form.typed.end ? (texts['loop_end'] ?? '') : null,
+  })
+  return 'looping' in read ? { value: read.looping } : { name: `loop_${read.field}`, problem: { key: read.key, vars: read.vars } }
+}
 
 export type Built = { ok: true; command: Command } | { ok: false; problems: Record<string, FieldProblem> }
 
@@ -197,14 +216,28 @@ function tickField(field: CommandField, unit: TickUnit, raw: string, signature: 
  * holds); a required one left empty is `required`, a nullable one too: `null` is only what is typed (`null`), never what is left empty (for a level it is silence). The result is only
  * shaped: the project core still checks it and refuses what does not hold, as for any caller.
  */
-export function buildCommand(entry: CatalogEntry, texts: Readonly<Record<string, string>>, signature: Meterish = { numerator: 4, denominator: 4 }): Built {
+export function buildCommand(
+  entry: CatalogEntry,
+  texts: Readonly<Record<string, string>>,
+  signature: Meterish = { numerator: 4, denominator: 4 },
+  loop: LoopForm | null = null,
+): Built {
   const problems: Record<string, FieldProblem> = {}
   const input: Record<string, unknown> = { type: entry.name }
   for (const field of entry.fields) {
+    if (field.ref === LOOP_REF) {
+      const read = loopField(texts, loop)
+      if ('problem' in read) problems[read.name] = read.problem
+      else input[field.name] = read.value
+      continue
+    }
     const unit = tickUnit(field)
     const raw = texts[field.name] ?? ''
     // A position or a length is typed in bars and beats (#926), then goes to the command in ticks.
-    const parsed = unit && raw.trim() !== '' ? tickField(field, unit, raw, signature) : parseField(field, raw)
+    // Inserted time is in the signature in force just before its position (#962): its length counts in that one's bars.
+    const inserted = entry.name === 'arrangement.insert_time' && field.name === 'length'
+    const meter = inserted ? signatureBefore(signature, parseTickText('position', texts.at ?? '', signature, false) ?? 0) : signature
+    const parsed = unit && raw.trim() !== '' ? tickField(field, unit, raw, meter) : parseField(field, raw)
     if (parsed === 'omit') continue
     if ('problem' in parsed) problems[field.name] = parsed.problem
     else input[field.name] = parsed.value
