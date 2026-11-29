@@ -26,6 +26,8 @@ const FRAMES: u64 = 2 * RATE as u64;
 const LOOP: (u64, u64) = (12_000, 60_000);
 /// Three bars at 120 bpm: 6 s, more than four times the loop.
 const SECTION: i64 = 3 * 3840;
+/// One bar: 2 s, exactly the clip (#1021).
+const CLIP_SECTION: i64 = 3840;
 
 fn wav() -> Vec<u8> {
     let data = FRAMES as usize * 4;
@@ -125,24 +127,35 @@ fn window(render: &Render, from: usize, frames: usize) -> Render {
 
 #[test]
 fn a_looped_audio_clip_sent_to_the_arrangement_is_exported_as_the_grid_plays_it() {
+    exported_as_the_grid_plays_it(SECTION);
+}
+
+/// #1021: the section ends with the clip, whose loop (which starts again before that) is played.
+#[test]
+fn a_section_of_the_clip_length_is_exported_as_the_grid_plays_it() {
+    exported_as_the_grid_plays_it(CLIP_SECTION);
+}
+
+fn exported_as_the_grid_plays_it(section: i64) {
+    let secs = section as f32 / 1920.0;
     // The grid: the planner loads the clip's start, then the scene is launched (the transport
     // starts with it) and plays for 7 s.
     let (mut played, scene) = grid();
     played.render_secs(0.5);
     played.run(cmd(json!({"type": "launch.scene", "scene": scene})));
-    played.render_secs(7.0);
+    played.render_secs(secs + 1.0);
     let before = blocks(0.5);
     let in_grid = render_native_with_disk(played.scenario(), &disk());
     in_grid.assert_clean();
     // Heard all along: the intro (to 1.25 s), then the loop again and again.
     let from = before as f32 / SAMPLE_RATE;
-    in_grid.assert_audible(from + 0.1..from + 5.9, 0.05);
+    in_grid.assert_audible(from + 0.1..from + secs - 0.1, 0.05);
 
     // The arrangement: the scene sent from bar 1 as a section of three bars, then exported.
     let (mut sent, scene) = grid();
     let out = sent.exec(cmd(json!({
         "type": "arrangement.place_scene", "scene": scene, "start": 0,
-        "linked": true, "length": SECTION
+        "linked": true, "length": section
     })));
     let Output::Arrangement(commands::arrangement::Output::PlaceScene {
         placements, length, ..
@@ -151,7 +164,7 @@ fn a_looped_audio_clip_sent_to_the_arrangement_is_exported_as_the_grid_plays_it(
         panic!("{out:?}")
     };
     // One placement per clip: the audio clip is not placed again and again.
-    assert_eq!((placements.len(), length.get()), (2, SECTION));
+    assert_eq!((placements.len(), length.get()), (2, section));
     let settings = ExportSettings {
         bit_depth: ExportBitDepth::Float32,
         sample_rate: RATE,
@@ -162,7 +175,7 @@ fn a_looped_audio_clip_sent_to_the_arrangement_is_exported_as_the_grid_plays_it(
     assert_eq!(exported.underruns, 0);
     assert_eq!(exported.silenced, 0);
     let body = exported.body_frames as usize;
-    assert_eq!(body, 6 * RATE as usize, "the section lasts three bars");
+    assert_eq!(body, secs as usize * RATE as usize, "the section's bars");
     let file = window(&exported.render(), 0, body);
     file.assert_clean();
 

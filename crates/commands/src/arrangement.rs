@@ -887,7 +887,7 @@ fn frame_of(f: i64) -> project::Frame {
 
 /// The ticks `frames` frames at `rate` take at `tempo`, at least one: the rule of
 /// [`crate::clip::placement_ticks`].
-fn audio_ticks(tempo: Tempo, rate: SampleRate, frames: i64) -> i64 {
+pub(crate) fn audio_ticks(tempo: Tempo, rate: SampleRate, frames: i64) -> i64 {
     tempo.frames_to_ticks(frame_of(frames), rate).get().max(1)
 }
 
@@ -924,6 +924,19 @@ fn frames_within(tempo: Tempo, rate: SampleRate, ticks: i64, cap: i64) -> i64 {
         }
     }
     low
+}
+
+/// The length of a looped clip's placement that ends `ticks` after its start, `held` by the
+/// rule of the caller: the clip's own frames, `left` from the placement's offset, when they end
+/// on that tick too and play as far as it (#1021). Its end is then the clip's, to the frame,
+/// and its loop can be removed.
+fn at_clip_end(tempo: Tempo, rate: SampleRate, ticks: i64, left: i64, held: i64) -> i64 {
+    let ends_there = left >= 1 && audio_ticks(tempo, rate, left) == ticks;
+    if ends_there && left >= frames_before(tempo, rate, ticks, held) {
+        left
+    } else {
+        held
+    }
 }
 
 /// One track while a command works on it: the placements as they will be, the clips it
@@ -2081,12 +2094,11 @@ fn section_pieces(
         && let Span::Frames { offset, .. } = first.span
     {
         let g = work.audio[&first.clip];
-        let frames = frames_within(
-            work.tempo,
-            g.rate,
-            until - start,
-            i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX),
-        );
+        let ticks = until - start;
+        let most = i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX);
+        let held = frames_within(work.tempo, g.rate, ticks, most);
+        let left = g.frames - frame_i64(offset);
+        let frames = at_clip_end(work.tempo, g.rate, ticks, left, held);
         if frames < 1 {
             return Err(invalid(
                 "length",
@@ -2737,12 +2749,14 @@ fn resize_audio(
                 return Err(invalid("to", "the end must stay after the start"));
             }
             // A clip with a loop plays on round it: only the project's limit stops the end.
-            let cap = if g.looping.is_some() {
-                i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX)
+            let left = g.frames - o;
+            let kept = if g.looping.is_some() {
+                let most = i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX);
+                let held = frames_before(work.tempo, g.rate, to - s, most);
+                at_clip_end(work.tempo, g.rate, to - s, left, held)
             } else {
-                g.frames - o
+                frames_before(work.tempo, g.rate, to - s, left)
             };
-            let kept = frames_before(work.tempo, g.rate, to - s, cap);
             if kept < 1 {
                 return Err(invalid(
                     "to",

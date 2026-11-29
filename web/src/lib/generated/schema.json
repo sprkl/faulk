@@ -7574,7 +7574,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Set an audio clip's loop: `{\"start\": <frame>, \"end\": <frame>}` in frames from the\nclip's start (not from the file's), with `0 <= start < end <= frames` (the clip's\nlength in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`\nsets its loop in ticks), and refused when clearing the loop of a clip that has a\nplacement ending past the clip (one the loop plays on, #996): resize it first. Undo:\nset the previous loop back.",
+        "description": "Set an audio clip's loop: `{\"start\": <frame>, \"end\": <frame>}` in frames from the\nclip's start (not from the file's), with `0 <= start < end <= frames` (the clip's\nlength in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`\nsets its loop in ticks), and refused when clearing the loop of a clip that has a\nplacement ending past the clip (one the loop plays on, #996): resize it first. One that\nends a few frames past the clip, on the same tick, is cut at the clip's last frame\ninstead. Undo: set the previous loop back, and the lengths of the placements cut.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -20217,7 +20217,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set an audio clip's loop: `{\"start\": <frame>, \"end\": <frame>}` in frames from the\nclip's start (not from the file's), with `0 <= start < end <= frames` (the clip's\nlength in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`\nsets its loop in ticks), and refused when clearing the loop of a clip that has a\nplacement ending past the clip (one the loop plays on, #996): resize it first. Undo:\nset the previous loop back.",
+              "description": "Set an audio clip's loop: `{\"start\": <frame>, \"end\": <frame>}` in frames from the\nclip's start (not from the file's), with `0 <= start < end <= frames` (the clip's\nlength in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`\nsets its loop in ticks), and refused when clearing the loop of a clip that has a\nplacement ending past the clip (one the loop plays on, #996): resize it first. One that\nends a few frames past the clip, on the same tick, is cut at the clip's last frame\ninstead. Undo: set the previous loop back, and the lengths of the placements cut.",
               "properties": {
                 "clip": {
                   "$ref": "#/$defs/ClipId"
