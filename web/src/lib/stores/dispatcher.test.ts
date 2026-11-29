@@ -3086,9 +3086,12 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
         { without: ['t-0000000000000000000000000000'] },
         { to_bar: undefined },
         { colour: 1 },
+        { muted: true, without: [SINGLE_SYNTH.track] },
+        { muted: false },
+        { measure: false },
       ]) {
         const result = await session.dispatcher.runForAgent(measure(fields), 'agent:a')
-        expect(result, JSON.stringify(fields)).toMatchObject({ status: 'refused' })
+        expect(['refused', 'invalid'], JSON.stringify(fields)).toContain(result.status)
       }
       expect(analyzer.runAll).not.toHaveBeenCalled()
     })
