@@ -152,7 +152,22 @@ test('at 800 px the tap entry of the more menu stays open and taps a tempo from 
   const tap = page.getByTestId('ctx-more-tap')
   await expect(tap).toBeEnabled()
   await page.getByTestId('ctx-more-tap').focus()
-  // Three taps, 600 ms apart (100 BPM): Enter on the focused entry, the menu stays open between them.
+  // The page's own clock at each tap: a loaded machine stretches the pause between two taps, so the tempo is judged
+  // against the intervals really measured, not against 600 ms (#1018). The entry's click and the tap that reads
+  // `performance.now()` run in the same task, microseconds apart.
+  await page.evaluate(() => {
+    const w = window as unknown as { __tapTimes: number[] }
+    w.__tapTimes = []
+    window.addEventListener(
+      'click',
+      (event) => {
+        if ((event.target as Element | null)?.closest('[data-testid="ctx-more-tap"]')) w.__tapTimes.push(performance.now())
+      },
+      true,
+    )
+  })
+  // Three taps, at least 600 ms apart (100 BPM when the machine keeps up): Enter on the focused entry, the menu stays
+  // open between them.
   for (let i = 0; i < 3; i++) {
     if (i > 0) await page.waitForTimeout(600)
     await page.keyboard.press('Enter')
@@ -163,8 +178,15 @@ test('at 800 px the tap entry of the more menu stays open and taps a tempo from 
   await expect(page.getByTestId('context-menu')).toHaveCount(0)
   await expect(more).toBeFocused()
   const bpm = Number(await page.getByTestId('transport-tempo').inputValue())
-  expect(bpm, 'the tempo the three taps measured').toBeGreaterThan(90)
-  expect(bpm).toBeLessThan(110)
+  const times = await page.evaluate(() => (window as unknown as { __tapTimes: number[] }).__tapTimes)
+  expect(times, 'the three taps reached the entry').toHaveLength(3)
+  const mean = (times[2]! - times[0]!) / 2
+  // Each pause is at least 600 ms (so the tempo is not the 120 BPM of before) and under the 2 s that start a new series.
+  expect(times[1]! - times[0]!).toBeGreaterThanOrEqual(600)
+  expect(times[2]! - times[1]!).toBeGreaterThanOrEqual(600)
+  expect(mean).toBeLessThan(2000)
+  // 60 s over the mean interval, to 0.1 BPM (the instants above are read a few microseconds before the tap's own).
+  expect(Math.abs(bpm - 60_000 / mean), 'the tempo the three taps measured').toBeLessThanOrEqual(0.2)
   // The taps of the menu are one history entry, like the button's: one undo gives the tempo back.
   await page.keyboard.press('Control+z')
   await expect(page.getByTestId('transport-tempo')).toHaveValue('120')
