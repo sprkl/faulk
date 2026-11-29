@@ -49,6 +49,8 @@ import { listPresets as listPresetsCommand } from '../preset-commands'
 import type { Recorder } from './recorder.svelte'
 import { refusalOf, type Refusal } from './refusal'
 import { lostNotice, sidechainRefusal } from '../sidechain'
+import { signatureRefusal } from '../signature-changes'
+import { barsUntil } from '../../views/transport/time'
 import { storage, TOKEN_KEY } from './storage'
 import { isSetTheme, isThemeChoice, SET_THEME_OUTPUT, type ThemeChoice } from '../theme'
 
@@ -601,13 +603,12 @@ export class Dispatcher {
     songBars: () => {
       const view = this.project.view
       if (!view) return 1
-      const { numerator, denominator } = view.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
-      const bar = (numerator * 960 * 4) / denominator
       let end = 0
       for (const track of Object.values(view.project.tracks))
         for (const placement of Object.values(track?.placements ?? {}))
           if (placement && 'ticks' in placement.span) end = Math.max(end, placement.start + placement.span.ticks.length)
-      return Math.max(1, Math.ceil(end / bar))
+      // Bars of the signatures in force (#990).
+      return Math.max(1, barsUntil(view.project.meter, end))
     },
     job: (request) => this.core?.exportJob(request) ?? null,
     projectName: () => this.project.view?.project.name ?? '',
@@ -1376,7 +1377,9 @@ export class Dispatcher {
     if (report.status !== 'refused') return
     // A detection source that would loop names the track chosen (#952); any other refusal its generic text.
     const sidechain = command ? sidechainRefusal(command, report.error, this.project.view?.project) : null
-    this.toast(sidechain ?? refusalOf(report.error))
+    // An edit of the time signature that would leave a later change inside a bar names its bar (#990).
+    const meter = command && !sidechain ? signatureRefusal(command, report.error, this.project.view?.project.meter) : null
+    this.toast(sidechain ?? meter ?? refusalOf(report.error))
   }
 
   /** One toast at a time (`showRefusal`): a refusal, or what a command did that the user did not ask for (#952). */

@@ -1,11 +1,26 @@
 /**
  * Time axis of the shared grid (arrangement, piano roll, automation lanes): ticks <-> pixels,
  * zoom, scroll, snapping and the ruler's marks. Pure functions, no DOM; `TimeGrid.svelte` only
- * draws what they return and forwards input to them. One tempo and one time signature (MVP).
+ * draws what they return and forwards input to them. One tempo; the bars follow the signatures in force (`Meterish`: one
+ * signature, or the project's meter with its changes, #990).
  * View state (zoom, scroll, snap) is local to the page: it is not project data and no command.
  */
 
-import { PPQ, barTicks, beatTicks, type Signature } from '../../../views/transport/time'
+import {
+  PPQ,
+  barStartOf,
+  barTicks,
+  beatTicks,
+  meterOf,
+  sectionAt,
+  sectionsOf,
+  type Meterish,
+  type Section,
+  type Signature,
+} from '../../../views/transport/time'
+
+/** The starting signature of a meter (one signature is its own). */
+const firstOf = (m: Meterish): Signature => meterOf(m)[0]!.signature
 
 /** What the user sees of the time axis: the zoom and the tick at the left edge. */
 export interface View {
@@ -34,7 +49,7 @@ export const tickToX = (tick: number, view: View): number => (tick - view.scroll
 export const xToTick = (x: number, view: View): number => x / view.pxPerTick + view.scrollTick
 
 /** The length of a grid in ticks. */
-export const totalTicksOf = (bars: number, sig: Signature): number => Math.max(1, Math.round(bars)) * barTicks(sig)
+export const totalTicksOf = (bars: number, sig: Meterish): number => Math.max(1, barStartOf(sig, Math.max(1, Math.round(bars))))
 
 /** The least zoom for a grid `widthPx` wide: the whole content fits, and never below `MIN_PX_PER_TICK`. */
 export function minPxPerTick(widthPx: number, totalTicks: number): number {
@@ -80,7 +95,8 @@ const TRIPLET_EIGHTH = PPQ / 3
  * in ticks, then the beat, then 1, 2, 4... bars, whose step is at least `minPx` wide. With a
  * triplet `unit` (#711), the unit's own multiples instead (see `tripletUnit`).
  */
-export function gridStep(sig: Signature, pxPerTick: number, minPx: number = MIN_MARK_PX, unit: number | null = null): number {
+export function gridStep(m: Meterish, pxPerTick: number, minPx: number = MIN_MARK_PX, unit: number | null = null): number {
+  const sig = firstOf(m)
   const beat = beatTicks(sig)
   const bar = barTicks(sig)
   const candidates: number[] = []
@@ -115,7 +131,8 @@ export function tripletUnit(setting: SnapSetting): number | null {
 }
 
 /** The snapping step in ticks, or `null` for no snapping. A fixed unit finer than one tick falls back to one tick. */
-export function snapStep(setting: SnapSetting, sig: Signature, pxPerTick: number): number | null {
+export function snapStep(setting: SnapSetting, m: Meterish, pxPerTick: number): number | null {
+  const sig = firstOf(m)
   switch (setting) {
     case 'off':
       return null
@@ -145,6 +162,31 @@ export function snapTick(tick: number, step: number | null): number {
   return Math.max(0, Math.round(safe / step) * step)
 }
 
+/** How a gesture snaps: a step in ticks from tick 0, none (`null`), or a function (the meter's bars, #990). */
+export type Snap = number | null | ((tick: number) => number)
+
+/** The tick snapped by a `Snap`: never before the start, always whole. */
+export function snapBy(tick: number, snap: Snap): number {
+  if (typeof snap === 'function') return Math.max(0, Math.round(snap(finiteOr(tick, 0))))
+  return snapTick(tick, snap)
+}
+
+/**
+ * The tick snapped by `setting` under the signatures in force (#990): the bar and beat steps of the section the tick is in,
+ * counted from its change, the change itself and the next one being snap points too. A triplet or free setting snaps as
+ * `snapTick` does. With one signature, `snapTick(tick, snapStep(...))`.
+ */
+export function snapIn(tick: number, setting: SnapSetting, m: Meterish, pxPerTick: number): number {
+  const safe = finiteOr(tick, 0)
+  if (setting === 'off' || tripletUnit(setting) !== null) return snapTick(safe, snapStep(setting, m, pxPerTick))
+  const s = sectionAt(m, safe)
+  const step = snapStep(setting, s.signature, pxPerTick)
+  if (step === null || !(step > 0)) return Math.max(0, Math.round(safe))
+  let at = s.start + Math.round((safe - s.start) / step) * step
+  if (s.end !== null && (at > s.end || s.end - safe < safe - at)) at = s.end
+  return Math.max(0, at)
+}
+
 export type MarkKind = 'bar' | 'beat' | 'sub'
 
 export interface Mark {
@@ -164,7 +206,20 @@ export interface Mark {
  * step wherever the unit misses them (at most twice as many marks then). At most
  * `widthPx / MIN_MARK_PX + 2` marks.
  */
-export function rulerMarks(view: View, widthPx: number, sig: Signature, totalTicks: number, unit: number | null = null): Mark[] {
+export function rulerMarks(view: View, widthPx: number, m: Meterish, totalTicks: number, unit: number | null = null): Mark[] {
+  const sections = sectionsOf(m)
+  if (sections.length > 1) {
+    // One pass per section in view (#990): its own steps and bar numbers, counted from its change.
+    const [from, to] = visibleRange(view, widthPx)
+    const out: Mark[] = []
+    for (const section of sections) {
+      if ((section.end !== null && section.end <= from) || section.start > to) continue
+      const step = gridStep(section.signature, view.pxPerTick, MIN_MARK_PX, unit)
+      out.push(...marksEvery(step, view, widthPx, section.signature, totalTicks, section))
+    }
+    return out
+  }
+  const sig = firstOf(m)
   if (unit !== null && unit > 0) {
     // The unit's lines, and the bars and beats of the ruler's own step, which a signature whose beat or bar is not a whole
     // number of quarter notes (7/8, 6/8) would otherwise lose: the bar lines and numbers always show where they fall.
@@ -176,24 +231,34 @@ export function rulerMarks(view: View, widthPx: number, sig: Signature, totalTic
   return marksEvery(gridStep(sig, view.pxPerTick), view, widthPx, sig, totalTicks)
 }
 
-/** One mark per multiple of `step` in the visible range: a bar, a beat or a sub line, bars named as `rulerMarks` says. */
-function marksEvery(step: number, view: View, widthPx: number, sig: Signature, totalTicks: number): Mark[] {
+/**
+ * One mark per multiple of `step` in the visible range: a bar, a beat or a sub line, bars named as `rulerMarks` says. Within a
+ * `section` of a meter (#990), the multiples count from its start and stop before its end, its bars named from its first.
+ */
+function marksEvery(step: number, view: View, widthPx: number, sig: Signature, totalTicks: number, section?: Section): Mark[] {
   const beat = beatTicks(sig)
   const bar = barTicks(sig)
+  const origin = section?.start ?? 0
+  const firstBar = section?.firstBar ?? 0
   let stride = 1
   while (bar * stride * view.pxPerTick < MIN_LABEL_PX && stride < 1 << 20) stride *= 2
-  const [from, to] = visibleRange(view, widthPx)
+  const [visibleFrom, visibleTo] = visibleRange(view, widthPx)
+  const from = Math.max(visibleFrom, origin)
+  const end = section?.end ?? null
+  const to = end !== null ? Math.min(visibleTo, end - 1) : visibleTo
   const marks: Mark[] = []
-  const last = Math.min(Math.floor(to / step), Math.floor(totalTicks / step))
-  for (let k = Math.max(0, Math.ceil(from / step)); k <= last; k++) {
-    const tick = k * step
-    const isBar = tick % bar === 0
-    const barIndex = tick / bar
+  const last = Math.min(Math.floor((to - origin) / step), Math.floor((totalTicks - origin) / step))
+  for (let k = Math.max(0, Math.ceil((from - origin) / step)); k <= last; k++) {
+    const rel = k * step
+    const tick = origin + rel
+    const isBar = rel % bar === 0
+    const barIndex = firstBar + rel / bar
     marks.push({
       tick,
       x: tickToX(tick, view),
-      kind: isBar ? 'bar' : tick % beat === 0 ? 'beat' : 'sub',
-      label: isBar && barIndex % stride === 0 ? String(barIndex + 1) : null,
+      kind: isBar ? 'bar' : rel % beat === 0 ? 'beat' : 'sub',
+      // Named every `stride` bars from the section's change, so that a change is always named.
+      label: isBar && (rel / bar) % stride === 0 ? String(barIndex + 1) : null,
     })
   }
   return marks

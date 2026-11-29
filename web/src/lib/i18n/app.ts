@@ -46,6 +46,7 @@ import { paletteFields } from './palette-fields'
 import { project } from './project'
 import { refusal } from './refusal'
 import { scale } from './scale'
+import { signature } from './signature'
 import { shell } from './shell'
 import { shortcuts } from './shortcuts'
 import { synth } from './synth'
@@ -69,6 +70,7 @@ export const features = {
   browser,
   transport,
   scale,
+  signature,
   engine,
   helper,
   midi,

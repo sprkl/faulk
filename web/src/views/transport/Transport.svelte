@@ -6,6 +6,7 @@
    * but the text being typed: it reads the stores and every control is a command (`transport-commands.ts`)
    * through the dispatcher.
    */
+  import { editSignatureAt, signatureOwner } from '../../lib/signature-changes'
   import { onMount } from 'svelte'
   import { ignoreKeyEvent, isTapChord, spaceTogglesTransport, tapShortcut, trackFocusOrigin } from '../../lib/keyboard'
   import type { MessageKey } from '../../lib/i18n/index'
@@ -13,15 +14,16 @@
   import { inGroup } from '../../lib/history-group'
   import { offTimeline } from '../../lib/off-timeline'
   import { backToArrangement } from '../../lib/scene-commands'
-  import { pause, play, seek, setLaunchQuantize, setLoopRegion, setMetronome, setTempo, setTimeSignature, stop, toggleLoop } from '../../lib/transport-commands'
+  import { pause, play, seek, setLaunchQuantize, setLoopRegion, setMetronome, setTempo, stop, toggleLoop } from '../../lib/transport-commands'
   import { allSoundOff } from '../../lib/synth-commands'
   import { withShortcut } from '../../lib/shortcuts'
   import {
-    barTicks,
     DEFAULT_LOOP_BARS,
     DENOMINATORS,
     QUANTIZE_ORDER,
     formatPosition,
+    barNumberOf,
+    barStartOf,
     formatTempo,
     formatTime,
     MAX_TEMPO,
@@ -55,15 +57,18 @@
 
   const settings = $derived(project.view?.project.transport ?? null)
   const bpm = $derived(project.view?.project.tempo[0]?.bpm ?? null)
-  const meter = $derived(project.view?.project.meter[0]?.signature ?? null)
-  // Before the project exists the bar shows the defaults it would start from, disabled.
-  const signature = $derived<Signature>(meter ?? { numerator: 4, denominator: 4 })
+  /** The meter (#990), and the signature the fields edit: the one in force at the playhead (the starting one, or a change). */
+  const meterList = $derived(project.view?.project.meter ?? [])
   const ready = $derived(engine.started && project.view !== null)
   const playing = $derived(engine.feedback?.transport === 'playing' || engine.feedback?.transport === 'recording')
   const tick = $derived(engine.feedback?.playheadTick ?? 0)
+  const owner = $derived(project.view ? signatureOwner(meterList, tick) : null)
+  const meter = $derived(owner?.signature ?? null)
+  // Before the project exists the bar shows the defaults it would start from, disabled.
+  const signature = $derived<Signature>(meter ?? { numerator: 4, denominator: 4 })
   // Lit while at least one track plays from the launch grid instead of its timeline.
   const detached = $derived(engine.started && offTimeline(engine.feedback, project.view?.slots).size > 0)
-  const position = $derived(formatPosition(tick, signature))
+  const position = $derived(formatPosition(tick, meterList))
   const clock = $derived(bpm === null ? formatTime(0) : formatTime(secondsOf(tick, bpm)))
 
   let tempoDraft = $state('')
@@ -99,7 +104,7 @@
     const [id, scene] = scenes[index]!
     return { id, name: scene.name.trim() || t('grid.sceneDefault', { n: index + 1 }) }
   })
-  const recordBar = $derived(Math.floor(Math.max(0, tick) / barTicks(signature)) + 1)
+  const recordBar = $derived(barNumberOf(meterList, Math.max(0, tick)))
   const recordTarget = $derived(recordScene ? t('transport.recordIntoScene', { scene: recordScene.name }) : t('transport.recordAtBar', { bar: recordBar }))
   const recording = $derived(recorder.phase === 'recording')
   const countingIn = $derived(recording && engine.feedback?.transport === 'recording' && !engine.feedback.recordCapturing)
@@ -244,9 +249,22 @@
     }
   }
 
+  /** Sets the signature in force at the playhead (the starting one, or the change in force there). */
+  /** Where the playhead stood when the numerator field took the focus: the signature typed is the one it showed then. */
+  let editTick: number | null = null
+  function editSignature(numerator: number, denominator: number, at: number = tick) {
+    const edit = editSignatureAt(meterList, at, { numerator, denominator })
+    if (!edit) return
+    // A change it would leave inside a bar: the core refuses, and the refusal names its bar.
+    run(edit.command)
+  }
+
   function commitNumerator() {
     const value = parseNumerator(numeratorDraft)
-    if (value !== null && meter && value !== meter.numerator) run(setTimeSignature(value, meter.denominator))
+    const at = editTick ?? tick
+    const shown = signatureOwner(meterList, at).signature
+    if (value !== null && project.view && value !== shown.numerator) editSignature(value, shown.denominator, at)
+    editTick = null
     numeratorDraft = meter === null ? '' : String(meter.numerator)
   }
 
@@ -260,7 +278,7 @@
 
   function onDenominator(event: Event) {
     const value = Number((event.currentTarget as HTMLSelectElement).value)
-    if (meter && value !== meter.denominator) run(setTimeSignature(meter.numerator, value))
+    if (meter && value !== meter.denominator) editSignature(meter.numerator, value)
   }
 
   function onQuantize(event: Event) {
@@ -277,7 +295,7 @@
       return
     }
     inGroup(run, () => {
-      run(setLoopRegion(0, DEFAULT_LOOP_BARS * barTicks(signature)))
+      run(setLoopRegion(0, barStartOf(meterList, DEFAULT_LOOP_BARS)))
       run(toggleLoop())
     })
   }
@@ -500,7 +518,15 @@
   </button>
   <span class="sr-only" role="status" data-testid="transport-tapped">{tapped}</span>
 
-  <div class="field" role="group" aria-label={t('transport.signature')} hidden={hideSignature} data-folds>
+  <div
+    class="field"
+    role="group"
+    aria-label={owner?.tick != null ? t('signature.fieldsFrom', { bar: barNumberOf(meterList, owner.tick) }) : t('transport.signature')}
+    title={owner?.tick != null ? t('signature.fieldsFrom', { bar: barNumberOf(meterList, owner.tick) }) : undefined}
+    hidden={hideSignature}
+    data-folds
+    data-testid="transport-signature"
+  >
     <input
       class="value sig"
       type="text"
@@ -512,7 +538,10 @@
       title={t('transport.numerator')}
       data-testid="transport-numerator"
       bind:value={numeratorDraft}
-      onfocus={() => (numeratorFocus = true)}
+      onfocus={() => {
+        numeratorFocus = true
+        editTick = tick
+      }}
       onblur={() => {
         commitNumerator()
         numeratorFocus = false

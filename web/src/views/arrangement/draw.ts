@@ -40,6 +40,8 @@ export interface ArrangementFrame {
   markers: readonly { tick: number }[]
   /** The key changes (#953): a line in the accent colour down the arrangement at each. */
   keyChanges: readonly { tick: number }[]
+  /** The time-signature changes (#990): a line in the text colour down the arrangement at each. */
+  sigChanges?: readonly { tick: number }[]
   /** The block whose ends are drawn as resize handles (#612): the hovered or the resized one, and the end in use (`null`: the pointer is on its body). */
   handles?: { block: Block; strong: HandleSide | null } | null
   /** The waveform peaks of a media (AU-6), `null` while they are read or made. */
@@ -232,6 +234,18 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
       const x = Math.round(tickToX(marker.tick, view))
       if (x < 0 || x > width) continue
       ctx.fillRect(x, RULER_HEIGHT / 2, 1, height - RULER_HEIGHT / 2)
+    }
+    ctx.globalAlpha = 1
+  }
+
+  // The time-signature changes: a thin line in the text colour, the bar lines restart there.
+  if (scene.sigChanges && scene.sigChanges.length > 0) {
+    ctx.fillStyle = colors.text
+    ctx.globalAlpha = 0.35
+    for (const change of scene.sigChanges) {
+      const x = Math.round(tickToX(change.tick, view))
+      if (x < 0 || x > width) continue
+      ctx.fillRect(x, 0, 1, height)
     }
     ctx.globalAlpha = 1
   }

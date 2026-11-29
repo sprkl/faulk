@@ -1,4 +1,7 @@
-/** Musical time for the transport bar: pure functions, one tempo and one time signature (MVP). */
+/**
+ * Musical time for the page: pure functions, one tempo, a starting time signature and the time-signature changes after it
+ * (#990, the `meter` list of the project, the same rules as `engine::time::Meter`).
+ */
 
 /** Ticks per quarter note (`project::PPQ`). */
 export const PPQ = 960
@@ -25,17 +28,124 @@ export const barTicks = (sig: Signature): number => beatTicks(sig) * sig.numerat
 
 const pad = (n: number, width: number): string => String(n).padStart(width, '0')
 
+/** One point of the meter: a signature from a tick on (the project's `meter` list). */
+export interface MeterPoint {
+  tick: number
+  signature: Signature
+}
+
+/** The meter (#990): the starting signature at tick 0, then the changes, sorted by tick. */
+export type Meter = readonly MeterPoint[]
+
+/** A meter, or one signature for the whole song (a clip, which has no place in the song, counts in one). */
+export type Meterish = Signature | Meter
+
+export const COMMON: Signature = { numerator: 4, denominator: 4 }
+
+/** The meter of a signature or a list (an empty list is 4/4). */
+export function meterOf(m: Meterish): Meter {
+  if (!Array.isArray(m)) return [{ tick: 0, signature: m as Signature }]
+  return (m as Meter).length > 0 ? (m as Meter) : [{ tick: 0, signature: COMMON }]
+}
+
+/** One section of a meter: a signature from `start` to `end` (`null`: the last, running on), its first bar from 0. */
+export interface Section {
+  start: number
+  signature: Signature
+  end: number | null
+  firstBar: number
+}
+
+const SECTIONS = new WeakMap<object, Section[]>()
+
 /**
- * Bars.beats.ticks as text, bars and beats from 1, ticks from 0 and padded to three digits.
- * A position before the start (a count-in) falls in bar 0 and below, as sequencers read it.
+ * The sections of a meter, in tick order. A change always starts a bar: the bar before one off a bar line (a merged file)
+ * is short and still counts. Kept per list, so a view that asks many times walks it once.
  */
-export function formatPosition(tick: number, sig: Signature): string {
-  const whole = Math.round(tick)
-  const bar = Math.floor(whole / barTicks(sig))
-  const inBar = whole - bar * barTicks(sig)
-  const beat = Math.floor(inBar / beatTicks(sig))
-  const ticks = inBar - beat * beatTicks(sig)
-  return `${bar + 1}.${beat + 1}.${pad(ticks, 3)}`
+export function sectionsOf(m: Meterish): Section[] {
+  const meter = meterOf(m)
+  const cached = SECTIONS.get(meter)
+  if (cached) return cached
+  const out: Section[] = []
+  meter.forEach((point, i) => {
+    const before = out[out.length - 1]
+    const firstBar = before ? before.firstBar + Math.ceil((point.tick - before.start) / barTicks(before.signature)) : 0
+    out.push({ start: i === 0 ? 0 : point.tick, signature: point.signature, end: meter[i + 1]?.tick ?? null, firstBar })
+  })
+  SECTIONS.set(meter, out)
+  return out
+}
+
+/** The section in force at `tick` (the first one also runs before tick 0). */
+export function sectionAt(m: Meterish, tick: number): Section {
+  const all = sectionsOf(m)
+  let found = all[0]!
+  for (const s of all) {
+    if (s.start <= tick) found = s
+    else break
+  }
+  return found
+}
+
+/** The signature in force at `tick`. */
+export const signatureAt = (m: Meterish, tick: number): Signature => sectionAt(m, tick).signature
+
+/** Whether the meter holds a change after its starting signature. */
+export const hasChanges = (m: Meterish): boolean => sectionsOf(m).length > 1
+
+/** The bar (from 0, negative before tick 0), beat (from 0) and ticks into the beat of `tick`. */
+export function barPositionOf(m: Meterish, tick: number): { bar: number; beat: number; ticks: number } {
+  const s = sectionAt(m, tick)
+  const bar = barTicks(s.signature)
+  const beat = beatTicks(s.signature)
+  const from = tick - s.start
+  const inBar = ((from % bar) + bar) % bar
+  return { bar: s.firstBar + Math.floor(from / bar), beat: Math.floor(inBar / beat), ticks: inBar % beat }
+}
+
+/** The tick where the bar `bar` (from 0) starts. */
+export function barStartOf(m: Meterish, bar: number): number {
+  const all = sectionsOf(m)
+  let s = all[0]!
+  for (const next of all) {
+    if (next.firstBar <= bar) s = next
+    else break
+  }
+  return s.start + (bar - s.firstBar) * barTicks(s.signature)
+}
+
+/** The start of the bar that holds `tick`. */
+export function barFloorOf(m: Meterish, tick: number): number {
+  const s = sectionAt(m, tick)
+  const bar = barTicks(s.signature)
+  return tick - ((((tick - s.start) % bar) + bar) % bar)
+}
+
+/** The first bar start at or after `tick`. */
+export function barCeilOf(m: Meterish, tick: number): number {
+  const floor = barFloorOf(m, tick)
+  if (floor === tick) return tick
+  const s = sectionAt(m, tick)
+  const next = floor + barTicks(s.signature)
+  return s.end === null ? next : Math.min(next, s.end)
+}
+
+/** Whether `tick` starts a bar. */
+export const isBarStart = (m: Meterish, tick: number): boolean => barFloorOf(m, tick) === tick
+
+/** How many bars there are from tick 0 to the first bar start at or after `tick` (a song that ends there). */
+export const barsUntil = (m: Meterish, tick: number): number => barPositionOf(m, barCeilOf(m, Math.max(0, tick))).bar
+
+/** The 1-based bar number of `tick`. */
+export const barNumberOf = (m: Meterish, tick: number): number => barPositionOf(m, tick).bar + 1
+
+/**
+ * Bars.beats.ticks as text, bars and beats from 1, ticks from 0 and padded to three digits, counted by the signatures in
+ * force. A position before the start (a count-in) falls in bar 0 and below, as sequencers read it.
+ */
+export function formatPosition(tick: number, m: Meterish): string {
+  const p = barPositionOf(m, Math.round(tick))
+  return `${p.bar + 1}.${p.beat + 1}.${pad(p.ticks, 3)}`
 }
 
 /** The time of a position in seconds at a constant tempo. */
@@ -92,17 +202,22 @@ export const MAX_GOTO_BAR = 99_999
 /**
  * The tick a "Go to" field's text means, or `null` when it is no position: a bar ("12"), a bar and a beat ("12.3", a dot,
  * a comma or a colon between them), or a bar, a beat and a sixteenth note of that beat ("24.4.3"), all counted from 1, the beat
- * within the bar's beats and the sixteenth within the beat. Bars past `MAX_GOTO_BAR` are refused.
+ * within the bar's beats (the signature in force in that bar) and the sixteenth within the beat. Bars past `MAX_GOTO_BAR` are
+ * refused.
  */
-export function parseBarBeat(text: string, sig: Signature): number | null {
+export function parseBarBeat(text: string, m: Meterish): number | null {
   const found = /^(\d{1,6})(?:[.,:](\d{1,3})(?:[.,:](\d{1,3}))?)?$/.exec(text.trim())
   if (!found) return null
   const bar = Number(found[1])
   const beat = found[2] === undefined ? 1 : Number(found[2])
   const sixteenth = found[3] === undefined ? 1 : Number(found[3])
   const sixteenthTicks = PPQ / 4
-  if (bar < 1 || bar > MAX_GOTO_BAR || beat < 1 || beat > sig.numerator) return null
+  if (bar < 1 || bar > MAX_GOTO_BAR) return null
+  // The beats of that bar are those of the signature in force there (#990).
+  const start = barStartOf(m, bar - 1)
+  const sig = signatureAt(m, start)
+  if (beat < 1 || beat > sig.numerator) return null
   // The sixteenth must start inside the beat (a 32nd-note beat holds only the first).
   if (sixteenth < 1 || (sixteenth - 1) * sixteenthTicks >= beatTicks(sig)) return null
-  return (bar - 1) * barTicks(sig) + (beat - 1) * beatTicks(sig) + (sixteenth - 1) * sixteenthTicks
+  return start + (beat - 1) * beatTicks(sig) + (sixteenth - 1) * sixteenthTicks
 }

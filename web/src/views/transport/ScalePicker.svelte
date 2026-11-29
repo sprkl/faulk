@@ -16,7 +16,7 @@
   import { setScale } from '../../lib/transport-commands'
   import { removeKeyChange, setKeyChange } from '../../lib/arrangement-commands'
   import { kindOf, keyOwner, rootLabel, ROOTS, SCALE_MODES, scaleName, scaleShort } from '../../lib/scale'
-  import { barTicks } from './time'
+  import { barFloorOf, barNumberOf } from './time'
   import type { ScaleKind } from '../../lib/generated/protocol'
 
   let { disabled = false, folded = false }: { disabled?: boolean; folded?: boolean } = $props()
@@ -41,11 +41,11 @@
     return own.tick === pinned ? own : live
   })
   const current = $derived(kindOf(target.scale))
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
-  const bar = $derived(barTicks(signature))
+  /** The meter (#990): the bars the key changes start on. */
+  const meter = $derived(project.view?.project.meter ?? [])
   /** The bar the playhead is in, from 1, and where it starts. */
-  const headBar = $derived(Math.floor(head / bar) + 1)
-  const headBarTick = $derived((headBar - 1) * bar)
+  const headBar = $derived(barNumberOf(meter, head))
+  const headBarTick = $derived(barFloorOf(meter, head))
   /** A key change can start here: after the first bar, and not on the bar the edited key change already starts. */
   const canAdd = $derived(headBar > 1 && target.tick !== headBarTick && !keys?.key_changes?.some((c) => c.tick === headBarTick))
 
@@ -171,7 +171,7 @@
       onfocusout={onFocusOut}
     >
       <p class="from" data-testid="scale-from">
-        {target.tick === null ? t('scale.keyChange.start') : t('scale.keyChange.from', { bar: Math.floor(target.tick / bar) + 1 })}
+        {target.tick === null ? t('scale.keyChange.start') : t('scale.keyChange.from', { bar: barNumberOf(meter, target.tick) })}
       </p>
       <label>
         <span>{t('scale.root')}</span>
