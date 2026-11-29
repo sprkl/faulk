@@ -294,12 +294,18 @@ domain! {
     /// clip's start (not from the file's), with `0 <= start < end <= frames` (the clip's
     /// length in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`
     /// sets its loop in ticks), and refused when clearing the loop of a clip that has a
-    /// placement ending past the clip (one the loop plays on, #996): resize it first. Undo:
-    /// set the previous loop back.
+    /// placement ending past the clip (one the loop plays on, #996): resize it first. One that
+    /// ends a few frames past the clip, on the same tick, is cut at the clip's last frame
+    /// instead. Undo: set the previous loop back, and the lengths of the placements cut.
     "clip.audio.set_loop" (kind = "edit", undo = "inverse", destructive = false)
     AudioSetLoop {
         clip: ClipId,
         looping: Option<FrameLoop>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        // Internal: the exact placement lengths an undo gives back, not in the schema. With a
+        // list, even empty, nothing is cut on its own.
+        #[schemars(skip)]
+        placements: Option<Vec<PlacementFrames>>,
     } => {
         /// The loop before the command.
         previous: Option<FrameLoop>,
@@ -1320,7 +1326,11 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             placements,
         } => audio_set_range(state, clip, *start, *frames, placements.as_deref()),
         Command::AudioSetGain { clip, gain_db } => audio_set_gain(state, clip, *gain_db),
-        Command::AudioSetLoop { clip, looping } => audio_set_loop(state, clip, *looping),
+        Command::AudioSetLoop {
+            clip,
+            looping,
+            placements,
+        } => audio_set_loop(state, clip, *looping, placements.as_deref()),
         Command::RestoreAudio {
             track,
             clip,
@@ -2148,7 +2158,10 @@ fn audio_set_loop(
     state: &mut State,
     clip_id: &ClipId,
     new: Option<FrameLoop>,
+    explicit: Option<&[PlacementFrames]>,
 ) -> Result<Out, CommandError> {
+    let tempo = state.project.tempo();
+    let track_id = locate(&state.project, clip_id)?;
     let track = audio_mut(&mut state.project, clip_id)?;
     let parts = audio_parts(track, clip_id)?;
     if let Some(l) = new
@@ -2164,16 +2177,26 @@ fn audio_set_loop(
     }
     let previous = parts.looping;
     let output = Output::AudioSetLoop { previous };
-    if previous == new {
+    if previous == new && explicit.is_none() {
         return Ok(unchanged(output));
     }
+    let cut = match explicit {
+        Some(list) => explicit_frames(tempo, parts.rate, track, clip_id, list)?,
+        None if new.is_none() => cut_at_clip_end(tempo, &parts, track, clip_id),
+        None => Vec::new(),
+    };
     // A placement longer than its clip plays on round the loop (#996): without one it would repeat
     // the whole clip, intro included, and no restore could bring it back.
     if new.is_none()
-        && let Some((id, _)) = track.placements.iter().find(|(_, p)| {
-            p.clip == *clip_id
-                && matches!(p.span, Span::Frames { length, offset }
-                    if offset.get().saturating_add(length.get()) > parts.frames.get())
+        && let Some((id, _)) = track.placements.iter().find(|(id, p)| {
+            let Span::Frames { length, offset } = p.span else {
+                return false;
+            };
+            let length = cut
+                .iter()
+                .find(|(c, _, _)| c == *id)
+                .map_or(length, |(_, _, l)| *l);
+            p.clip == *clip_id && offset.get().saturating_add(length.get()) > parts.frames.get()
         })
     {
         return Err(invalid(
@@ -2183,15 +2206,66 @@ fn audio_set_loop(
             ),
         ));
     }
+    // A length given back may not land on a placement put there since.
+    let held = (parts.frames, parts.frames, true);
+    check_audio_placements(tempo, track, clip_id, held, &cut)?;
+    if previous == new && cut.is_empty() {
+        return Ok(unchanged(output));
+    }
+    // Always a list: an undo gives back what was, it never cuts a placement on its own.
+    let inverse = Command::AudioSetLoop {
+        clip: clip_id.clone(),
+        looping: previous,
+        placements: Some(
+            cut.iter()
+                .map(|(id, before, _)| PlacementFrames {
+                    placement: id.clone(),
+                    length: *before,
+                })
+                .collect(),
+        ),
+    };
+    for (id, _, new) in &cut {
+        if let Some(Span::Frames { length, .. }) = track.placements.get_mut(id).map(|p| &mut p.span)
+        {
+            *length = *new;
+        }
+    }
     *audio_content(track, clip_id)?.3 = new;
-    Ok(edited(
-        output,
-        Command::AudioSetLoop {
-            clip: clip_id.clone(),
-            looping: previous,
-        },
-        changed(clip_id, ClipPart::Loop),
-    ))
+    let mut events = changed(clip_id, ClipPart::Loop);
+    if !cut.is_empty() {
+        events.push(ProjectEvent::ArrangementChanged { track: track_id });
+    }
+    Ok(edited(output, inverse, events))
+}
+
+/// The placements of an audio clip that end past it but on the same tick (#1021), with the
+/// length that ends at the clip's last frame. The others past the clip are not listed.
+fn cut_at_clip_end(
+    tempo: Tempo,
+    parts: &AudioParts,
+    track: &Track,
+    clip_id: &ClipId,
+) -> Vec<(PlacementId, Frame, Frame)> {
+    let ticks = |frames: u64| {
+        crate::arrangement::audio_ticks(
+            tempo,
+            parts.rate,
+            i64::try_from(frames).unwrap_or(i64::MAX),
+        )
+    };
+    track
+        .placements
+        .iter()
+        .filter_map(|(id, p)| {
+            let Span::Frames { length, offset } = p.span else {
+                return None;
+            };
+            let left = parts.frames.get().checked_sub(offset.get())?;
+            let past = p.clip == *clip_id && left >= 1 && length.get() > left;
+            (past && ticks(length.get()) == ticks(left)).then(|| (id.clone(), length, Frame(left)))
+        })
+        .collect()
 }
 
 /// Puts an audio clip and its placements into a track (checked before).

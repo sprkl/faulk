@@ -265,6 +265,7 @@ fn range_gain_and_loop_refuse_what_the_project_would_not_hold() {
                 start: Frame::new(0),
                 end: Frame::new(30_000),
             }),
+            placements: None,
         }),
     );
     assert_eq!(code(&range(&f, 0, 20_000), &looped), "invalid");
@@ -279,6 +280,7 @@ fn range_gain_and_loop_refuse_what_the_project_would_not_hold() {
     let ghost = c(clip::Command::AudioSetLoop {
         clip: ::project::ClipId::generate(&mut ids),
         looping: None,
+        placements: None,
     });
     assert_eq!(code(&ghost, s), "not_found");
     let midi_range = c(clip::Command::AudioSetRange {
@@ -304,6 +306,7 @@ fn range_gain_and_loop_refuse_what_the_project_would_not_hold() {
                 start: Frame::new(a),
                 end: Frame::new(b),
             }),
+            placements: None,
         });
         assert_eq!(code(&l, s), "invalid", "{a}..{b}");
     }
@@ -428,6 +431,7 @@ fn opened(with_blob: bool) -> (ClipFx, State, commands::Context, State) {
                 start: Frame::new(441),
                 end: Frame::new(22_050),
             }),
+            placements: None,
         }),
     ] {
         run(&command, &mut state, &mut context()).unwrap();
@@ -692,6 +696,7 @@ fn every_audio_command_refuses_a_midi_clip_and_an_unknown_clip() {
             clip::Command::AudioSetLoop {
                 clip: clip.clone(),
                 looping: None,
+                placements: None,
             },
         ] {
             assert_eq!(code(&c(command), &f.state), expected);

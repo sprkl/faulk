@@ -529,6 +529,7 @@ fn audio_edit_examples(f: &ClipFx) -> Vec<(Command, State)> {
                 start: Frame::new(0),
                 end: Frame::new(22_050),
             }),
+            placements: None,
         }),
     );
     vec![
@@ -585,11 +586,13 @@ fn audio_edit_examples(f: &ClipFx) -> Vec<(Command, State)> {
                 start: Frame::new(100),
                 end: Frame::new(44_100),
             }),
+            placements: None,
         }),
         (
             c(clip::Command::AudioSetLoop {
                 clip: clip(),
                 looping: None,
+                placements: None,
             }),
             looped,
         ),
