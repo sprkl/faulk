@@ -653,6 +653,9 @@ domain! {
         /// The time signatures to write, the starting one first (#962).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         meter: Vec<MeterPoint>,
+        // Internal (#1032, #1033): see `Restore`'s.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Write the placements of one or more tracks exactly as given, without the overlap
@@ -671,7 +674,16 @@ domain! {
     /// overlap another placement of the track.
     /// Undo: the restore of what it changed.
     "arrangement.restore" (kind = "edit", undo = "inverse", destructive = false)
-    Restore { edits: Vec<TrackEdit> } => {};
+    Restore {
+        edits: Vec<TrackEdit>,
+        // Internal (#1032, #1033): the inverse of an edit of a project that breaks, since it
+        // opened, a rule the commands keep (audio placements that overlap or end past their
+        // clip; in `RestoreTime`, a lane's range or parameter) writes what was there without
+        // that rule's check. Not in the schema, and no call can send it (an unknown field):
+        // only the history holds it.
+        #[serde(skip)]
+        exact: bool,
+    } => {};
 
     /// Add a named section marker (a named point of the arrangement, not the transport's
     /// cue) at the timeline tick `tick` (960 per quarter note, 0 to
@@ -1113,6 +1125,11 @@ impl TrackWork {
                 } else {
                     g.position(o.saturating_add(from))
                 };
+                // After the end of a clip without a loop nothing plays (a placement past its
+                // clip, from a merged file): no part, like a MIDI one.
+                if offset >= g.frames {
+                    return None;
+                }
                 Some(Placement {
                     clip: p.clip.clone(),
                     start: Tick(a),
@@ -1588,6 +1605,14 @@ fn commit_time(
             control: vec![],
         });
     }
+    // A project that opens may hold what a restore refuses: its inverse then writes it back.
+    let exact = changed_tracks
+        .iter()
+        .filter_map(|id| project.tracks.get(id))
+        .any(|track| breaks_audio_rules(track, project.tempo()))
+        || lane_inverse
+            .iter()
+            .any(|l| automation::verbatim_table(state, &l.lane, &l.points, false).is_err());
     for work in works.into_values() {
         if !changed_tracks.contains(&work.track) {
             continue;
@@ -1667,7 +1692,10 @@ fn commit_time(
         held
     });
     let undo = if !beyond_placements {
-        Command::Restore { edits: inverse }
+        Command::Restore {
+            edits: inverse,
+            exact,
+        }
     } else {
         Command::RestoreTime {
             edits: inverse,
@@ -1676,6 +1704,7 @@ fn commit_time(
             markers: marker_inverse,
             keys: keys_inverse,
             meter: meter_inverse,
+            exact,
         }
     };
     Ok(Outcome {
@@ -1684,6 +1713,35 @@ fn commit_time(
         events,
         control: vec![],
     })
+}
+
+/// Whether the track holds what a restore refuses in an audio track (#702) and a project that
+/// opens may hold: two placements that overlap, or one that ends past its clip without a loop
+/// (#1033).
+fn breaks_audio_rules(track: &project::Track, tempo: Tempo) -> bool {
+    let mut spans = Vec::with_capacity(track.placements.len());
+    for p in track.placements.values() {
+        let (Span::Frames { length, offset }, Some(clip)) = (p.span, track.clips.get(&p.clip))
+        else {
+            continue;
+        };
+        let ClipContent::Audio {
+            media,
+            frames,
+            looping,
+            ..
+        } = &clip.content
+        else {
+            continue;
+        };
+        if looping.is_none() && offset.get().saturating_add(length.get()) > frames.get() {
+            return true;
+        }
+        let ticks = audio_ticks(tempo, media.sample_rate, frame_i64(length));
+        spans.push((p.start.get(), p.start.get().saturating_add(ticks)));
+    }
+    spans.sort_unstable();
+    spans.windows(2).any(|w| w[1].0 < w[0].1)
 }
 
 fn as_tick_loop(region: Option<LoopRegion>) -> Option<TickLoop> {
@@ -1834,7 +1892,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             no_skip(*if_occupied, "a copy has no other place to go")?;
             repeat(state, ctx, placement, until.get(), *if_occupied)
         }
-        Command::Restore { edits } => restore(state, edits),
+        Command::Restore { edits, exact } => restore(state, edits, *exact),
         Command::InsertTime { at, length } => insert_time(state, ctx, at.get(), length.get()),
         Command::DeleteTime { from, to } => delete_time(state, ctx, from.get(), to.get()),
         Command::RestoreTime {
@@ -1844,6 +1902,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             markers,
             keys,
             meter,
+            exact,
         } => restore_time(
             state,
             edits,
@@ -1852,6 +1911,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             markers,
             keys.as_ref(),
             meter,
+            *exact,
         ),
         // The section markers (#473): their own module.
         _ => crate::key_change::apply(command, state)
@@ -3175,16 +3235,23 @@ fn repeat(
     })
 }
 
-fn restore(state: &mut State, edits: &[TrackEdit]) -> Result<Out, CommandError> {
+fn restore(state: &mut State, edits: &[TrackEdit], exact: bool) -> Result<Out, CommandError> {
     if edits.is_empty() {
         return Err(invalid("edits", "name at least one track"));
     }
-    let works = restore_works(&state.project, edits)?;
+    let works = restore_works(&state.project, edits, exact)?;
     commit(state, works, || Output::Restore {})
 }
 
 /// The tracks of a restore as they will be, checked entirely.
-fn restore_works(project: &Project, edits: &[TrackEdit]) -> Result<Works, CommandError> {
+/// The tracks as `edits` leave them. `exact` (an inverse): what was there is written back
+/// without the rules that a project may break when it opens ([`Command::Restore`]'s `exact`);
+/// the model's own (`Project::validate`) always hold.
+fn restore_works(
+    project: &Project,
+    edits: &[TrackEdit],
+    exact: bool,
+) -> Result<Works, CommandError> {
     let mut tracks = HashSet::new();
     let mut fresh: HashSet<project::Id> = HashSet::new();
     let mut works = Works::new();
@@ -3362,9 +3429,11 @@ fn restore_works(project: &Project, edits: &[TrackEdit]) -> Result<Works, Comman
                         .get(&rec.clip)
                         .filter(|_| !gone.contains(&rec.clip))
                 });
-                let placement = audio_placement(project, clip, rec, &field)?;
+                let placement = audio_placement(project, clip, rec, &field, exact)?;
                 work.placements.insert(rec.id.clone(), placement);
-                audio_put.push((rec.id.clone(), field));
+                if !exact {
+                    audio_put.push((rec.id.clone(), field));
+                }
                 continue;
             }
             if rec.frames.is_some() {
@@ -3426,6 +3495,7 @@ fn audio_placement(
     clip: Option<&Clip>,
     rec: &PlacementRecord,
     field: &str,
+    exact: bool,
 ) -> Result<Placement, CommandError> {
     let Some(span) = rec.frames else {
         return Err(invalid(
@@ -3466,7 +3536,7 @@ fn audio_placement(
         return Err(invalid(field, "a placement's offset is inside the clip"));
     }
     // A clip with a loop plays on round it: its placement may be longer than the clip (#996).
-    if looping.is_none() && span.offset.saturating_add(span.length) > frames.get() {
+    if !exact && looping.is_none() && span.offset.saturating_add(span.length) > frames.get() {
         return Err(invalid(
             field,
             "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
@@ -3820,6 +3890,7 @@ fn delete_time(
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn restore_time(
     state: &mut State,
     edits: &[TrackEdit],
@@ -3828,6 +3899,7 @@ fn restore_time(
     markers: &[MarkerTick],
     keys: Option<&KeysRecord>,
     meter: &[MeterPoint],
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if edits.is_empty()
         && lanes.is_empty()
@@ -3850,11 +3922,11 @@ fn restore_time(
     let works = if edits.is_empty() {
         Works::new()
     } else {
-        restore_works(&state.project, edits)?
+        restore_works(&state.project, edits, exact)?
     };
     let mut tables = BTreeMap::new();
     for l in lanes {
-        let table = automation::verbatim_table(state, &l.lane, &l.points)?;
+        let table = automation::verbatim_table(state, &l.lane, &l.points, exact)?;
         if tables.insert(l.lane.clone(), table).is_some() {
             return Err(invalid("lanes", format!("lane {} is listed twice", l.lane)));
         }

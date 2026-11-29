@@ -1172,11 +1172,15 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         remove_clips,
     };
     let fresh = PlacementId::generate(&mut ::project::IdGenerator::for_tests());
-    invalid(C::Restore { edits: vec![] });
+    invalid(C::Restore {
+        edits: vec![],
+        exact: false,
+    });
     assert!(matches!(
         refused(
             &f,
             C::Restore {
+                exact: false,
                 edits: vec![edit(
                     vec![record(
                         &fresh,
@@ -1193,6 +1197,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         CommandError::NotFound { .. }
     ));
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![record(&fresh, &f.straight, 20_000, 10, 3840)],
             vec![],
@@ -1200,15 +1205,19 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         )],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![], vec![f.straight.clone()])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![unknown.clone()], vec![])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(vec![], vec![], vec![]), edit(vec![], vec![], vec![])],
     });
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![
                 record(&f.b, &f.straight, 0, 10, 0),
@@ -1274,6 +1283,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
     }
     // Restore: an identifier in use (a placement of another track would do the same).
     invalid(C::Restore {
+        exact: false,
         edits: vec![edit(
             vec![record(&unknown_in_use(&f), &f.straight, 20_000, 10, 0)],
             vec![],
@@ -1291,6 +1301,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         notes: vec![clip_examples::n(0, 60, 480, 100)],
     };
     let clip_record = |id: &ClipId, snapshot: commands::clip::ClipSnapshot| C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1365,6 +1376,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         ClipId::generate(&mut ::project::IdGenerator::new(1_650_000_000_000, 77)),
     );
     let two = |slot: Option<::project::SceneId>| C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1390,6 +1402,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         snapshot: snap(),
     };
     invalid(C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![],
@@ -1404,6 +1417,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         snapshot: audio_snapshot(&f),
     };
     invalid(C::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.track.clone(),
             put: vec![],
@@ -1444,6 +1458,7 @@ fn audio_snapshot(f: &ArFx) -> commands::clip::AudioClipSnapshot {
 /// An `arrangement.restore` of one audio-track edit.
 fn audio_restore(put: Vec<arrangement::PlacementRecord>, f: &ArFx) -> arrangement::Command {
     arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put,
@@ -1737,7 +1752,7 @@ fn an_audio_restore_is_checked_like_the_audio_clip_restore() {
         }),
     );
     // The inverse itself is fine; read it back to build the refusals from it.
-    let Command::Arrangement(arrangement::Command::Restore { edits }) = &restore else {
+    let Command::Arrangement(arrangement::Command::Restore { edits, .. }) = &restore else {
         panic!("{restore:?}")
     };
     let record = edits[0].put[0].clone();
@@ -1814,6 +1829,7 @@ fn an_audio_restore_is_checked_like_the_audio_clip_restore() {
     // A `frames` record in a MIDI track.
     let error = check_refusal(
         &a(arrangement::Command::Restore {
+            exact: false,
             edits: vec![arrangement::TrackEdit {
                 track: f.track.clone(),
                 put: vec![arrangement::PlacementRecord {
@@ -2091,6 +2107,7 @@ fn an_audio_restore_replaces_a_placement_by_its_identifier_and_removes_one() {
         Tick(3840)
     );
     let remove = arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![],
@@ -2166,6 +2183,7 @@ fn an_audio_restore_never_overlaps_audio_placements() {
         existing.start + Tick(1),
     );
     let swap = arrangement::Command::Restore {
+        exact: false,
         edits: vec![arrangement::TrackEdit {
             track: f.audio_track.clone(),
             put: vec![over.clone()],
