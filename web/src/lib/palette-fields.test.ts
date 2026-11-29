@@ -277,3 +277,25 @@ describe('what a musician is asked, for every command listed (#926)', () => {
     }
   })
 })
+
+describe('"Insert time" counts its length in the bars it lengthens (#962)', () => {
+  const song = [
+    { tick: 0, signature: sig },
+    { tick: 2 * BAR, signature: { numerator: 6, denominator: 8 } },
+  ]
+  const length = (at: string, text: string) => {
+    const built = buildCommand(entry('arrangement.insert_time'), { at, length: text }, song)
+    return built.ok && built.command.type === 'arrangement.insert_time' ? [built.command.at, built.command.length] : built
+  }
+  it('in the signature just before the position', () => {
+    expect(length('1', '2')).toEqual([0, 2 * BAR])
+    // At the change: the 4/4 section grows, the change moves after it.
+    expect(length('3', '1')).toEqual([2 * BAR, BAR])
+    expect(length('4', '1')).toEqual([2 * BAR + 2880, 2880])
+    expect(length('4', '0,5')).toEqual([2 * BAR + 2880, 1440])
+  })
+  it('an empty or wrong position is still the problem', () => {
+    expect(length('', '1')).toEqual({ ok: false, problems: { at: 'required' } })
+    expect(length('soon', '1')).toEqual({ ok: false, problems: { at: 'invalid' } })
+  })
+})

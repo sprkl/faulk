@@ -457,11 +457,11 @@ pub enum ProjectEvent {
     /// The section markers changed (#473): added, renamed, moved, deleted, brought back, or
     /// shifted by a time edit. The page reads them from its own copy of the project.
     MarkersChanged {},
-    /// The key changes changed (#953): put, moved or removed. The page reads them from its own
+    /// The key changes changed (#953): put, moved or removed, by a time edit too (#962). The page reads them from its own
     /// copy of the project.
     KeyChangesChanged {},
-    /// The time-signature changes changed (#990): put, moved or removed. The page reads them
-    /// from its own copy of the project (`meter` after its first point).
+    /// The time-signature changes changed (#990): put, moved or removed, by a time edit too
+    /// (#962). The page reads them from its own copy of the project (`meter` after its first point).
     SignatureChangesChanged {},
     /// An automation lane was created or brought back, with its points (AM-1). The page
     /// reads the lane from its own copy of the project, to which the same command applies.

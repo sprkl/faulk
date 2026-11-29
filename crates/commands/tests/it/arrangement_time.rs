@@ -510,6 +510,8 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
             lanes: l,
             transport: None,
             markers: vec![],
+            keys: None,
+            meter: vec![],
         })
     };
     let named = |points: Vec<commands::automation::Point>| LanePoints {
@@ -536,6 +538,8 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
                 loop_enabled: true,
             }),
             markers: vec![],
+            keys: None,
+            meter: vec![],
         }),
         a(arrangement::Command::RestoreTime {
             edits: vec![],
@@ -548,6 +552,8 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
                 loop_enabled: false,
             }),
             markers: vec![],
+            keys: None,
+            meter: vec![],
         }),
     ] {
         let error = check_refusal(&command, &s, &context()).unwrap();
