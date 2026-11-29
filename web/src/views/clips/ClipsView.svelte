@@ -147,11 +147,11 @@
     const bar = barCeilOf(project.view.project.meter, start + 1) - start
     const made = newClipAt(project.view.project, trackId, start, bar)
     if ('refused' in made) {
-      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: Math.floor(start / bar) + 1 })
+      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: barNumberOf(project.view.project.meter, start) })
       return
     }
     runPlacing(made.command)
-    said = t('clips.newDone', { track: trackTitle, bar: Math.floor(start / bar) + 1 })
+    said = t('clips.newDone', { track: trackTitle, bar: barNumberOf(project.view.project.meter, start) })
   }
   // A refusal or a success said for a track does not stay on screen once another one is selected.
   $effect(() => {

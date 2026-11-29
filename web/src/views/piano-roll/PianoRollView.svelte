@@ -52,7 +52,7 @@
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
   import { useStores } from '../../lib/stores'
-  import { MAX_GOTO_BAR, barTicks, beatTicks, signatureAt } from '../transport/time'
+  import { MAX_GOTO_BAR, barNumberOf, barTicks, beatTicks, signatureAt } from '../transport/time'
   import { cursorJumpKey, itemAt, jumpCursor, moveCursor, rovingKey, step as stepItem, zoomKey, type RovingKey } from '../../lib/roving'
   import { sortedScenes } from '../grid/cells'
   import {
@@ -207,7 +207,7 @@
       entry,
       {
         grid: (id) => t('pianoRoll.originGrid', { scene: sceneLabel(id) }),
-        arrangement: (at) => t('pianoRoll.originArrangement', { n: Math.floor(at / bar) + 1 }),
+        arrangement: (at) => t('pianoRoll.originArrangement', { n: barNumberOf(project.view?.project.meter ?? [], at) }),
         pool: () => t('pianoRoll.originPool'),
       },
       start,

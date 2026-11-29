@@ -7,7 +7,6 @@
    */
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import {
-    barStart,
     createClipAt,
     deletePlacements,
     deleteTime,
@@ -34,9 +33,10 @@
     DEFAULT_TOTAL_BARS,
     SNAP_SETTINGS,
     clampView,
+    snapBy,
     snapIn,
     snapStep,
-    snapTick,
+    type Snap,
     tickToX,
     totalTicksOf,
     visibleRange,
@@ -70,6 +70,7 @@
     barTicks,
     barsUntil,
     beatTicks,
+    hasChanges,
     isBarStart,
     signatureAt,
   } from '../transport/time'
@@ -346,6 +347,8 @@
 
   const shown = $derived(clampView(view, stageW, totalTicksOf(totalBars, meter)))
   const step = $derived(snapStep(snap, signature, shown.pxPerTick))
+  /** How the gestures snap (#990): the step of tick 0 without a change, else the bars and beats of the section in force. */
+  const snapper = $derived<Snap>(!hasChanges(meter) || step === null ? step : (tick: number) => snapIn(tick, snap, meter, shown.pxPerTick))
   // --- the automation lanes (AM-4) -----------------------------------------------------------------
   // Which tracks show their lanes is the page's view state; the lanes themselves are in the project.
   // The open lanes of the project's layout, kept to the tracks it still has (and the master).
@@ -500,7 +503,7 @@
   const drawnNow = $derived.by<{ span: { start: number; length: number }; ghost: Block } | null>(() => {
     const g = gesture
     if (g?.kind !== 'draw' || !g.moved) return null
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     const entry = entries[g.row]
     if (!span || !entry) return null
     const ghost: Block = {
@@ -902,7 +905,8 @@
   function sigEdit(edit: ReturnType<typeof removeChange> | { reason: 'cannot' }, said: string): boolean {
     if (!edit) return false
     if ('reason' in edit) return (announce(t('signature.saidCannotMove')), false)
-    if (edit.blockedBar !== null) return (announce(t('signature.saidBlocked', { bar: edit.blockedBar })), false)
+    // A change it would leave inside a bar: the command is sent all the same, and the core's refusal names the bar in the
+    // page's toast (the dispatcher's `signatureRefusal`), where everyone sees it.
     if (!run(edit.command)) return false
     announce(said)
     return true
@@ -1159,11 +1163,11 @@
     return { x: event.clientX - box.left, y: event.clientY - box.top }
   }
   /** The step of this event: Ctrl (Cmd on a Mac) puts the snap aside while it is held. */
-  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>) => (fineKey(event) ? null : step)
+  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>): Snap => (fineKey(event) ? null : snapper)
   /** The snap step at `tick`: the setting's step in the signature in force there (#990). */
   const stepAt = (tick: number) => snapStep(snap, signatureAt(meter, tick), shown.pxPerTick)
   /** A tick snapped by the setting under the meter (#990); `null` step: no snap. */
-  const snapAt = (tick: number, by: number | null) => (by === null ? snapTick(tick, null) : snapIn(tick, snap, meter, shown.pxPerTick))
+  const snapAt = (tick: number, by: Snap) => snapBy(tick, by)
 
   /**
    * Runs several commands as one history entry, all or nothing (#867): the first one the core refuses (its own message
@@ -1361,7 +1365,7 @@
     }
     if (g.kind === 'draw') return finishDraw(g)
     if (g.kind === 'clipbox') return finishClipBox(g)
-    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : step)
+    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : snapper)
     if (g.kind === 'point') return finishPoint(g)
     if (!g.moved || !unchanged(g.grabbed)) return
     if (g.kind !== 'resize' && !g.snapshot.every(unchanged)) return
@@ -1388,7 +1392,7 @@
   /** The end of a Draw drag (#615): one `clip.create` of the previewed span, so one undo; the new clip becomes the selection. */
   function finishDraw(g: Extract<Gesture, { kind: 'draw' }>) {
     if (!g.moved) return
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     if (!span || !entries[g.row] || entries[g.row]!.id !== g.trackId) return
     const before = new Set(blocks.map((b) => b.id))
     select(g.trackId)
@@ -1535,7 +1539,7 @@
   }
 
   /** The end of a press on an empty part: a click of the Draw tool adds a point (the Select tool's selects only, #769), a drag selects the points in its box. */
-  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: number | null) {
+  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: Snap) {
     const ref = laneRefs.get(g.lane)
     const row = layout.rows.find((r) => r.kind === 'lane' && r.lane === g.lane)
     if (!ref || !row) return
@@ -1686,7 +1690,7 @@
    * Opens the field to type the value of the point under a double click; on an empty part, the field of a new point there (the tick
    * snapped as a click of the Draw tool, the value under the pointer): Enter adds it, Escape leaves the lane as it was (#769).
    */
-  function editPoint(row: Row, x: number, y: number, tickStep: number | null): boolean {
+  function editPoint(row: Row, x: number, y: number, tickStep: Snap): boolean {
     const ref = row.lane ? laneRefs.get(row.lane) : undefined
     if (!ref || !row.lane) return false
     const geo = geoOf(row)
@@ -2067,7 +2071,7 @@
     const entry = poolOf(project.view.project, track).find((c) => c.id === dragged.clip)
     if (!entry) return
     const { x } = local(event)
-    const start = Math.max(0, snapAt(xToTick(x, shown), step))
+    const start = Math.max(0, snapAt(xToTick(x, shown), snapper))
     const command = placeCommand(entry, start, event.altKey)
     if (command) {
       select(track)
@@ -2418,14 +2422,14 @@
   const cursorTab = $derived(entries.length > 0 && (onCursor || blocks.length === 0))
   const cursorPos = $derived.by<Cursor | null>(() => {
     if (entries.length === 0) return null
-    const last = Math.max(0, totalBars * bar - 1)
+    const last = Math.max(0, totalTicks - 1)
     // Row -1 is the ruler (#554): where Enter puts the playhead.
     if (cursorAt) return { row: Math.max(-1, Math.min(cursorAt.row, entries.length - 1)), tick: Math.min(cursorAt.tick, last) }
     const row = Math.max(
       0,
       entries.findIndex((e) => e.id === project.selected?.id),
     )
-    return { row, tick: Math.min(Math.ceil(Math.max(0, shown.scrollTick) / bar) * bar, last) }
+    return { row, tick: Math.min(barCeilOf(meter, Math.max(0, shown.scrollTick)), last) }
   })
   /** The cursor's cell: one bar wide (the clip Enter would create), on its track's row. */
   const cursorCell = $derived.by(() => {
@@ -2487,7 +2491,7 @@
         0,
         entries.findIndex((e) => e.id === project.selected?.id),
       )
-      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalBars * bar - 1)) }
+      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalTicks - 1)) }
     })
   })
 
@@ -2501,14 +2505,14 @@
     const entry = entries[row]
     const view = project.view
     if (!entry || !view) return
-    const start = barStart(headTick(), bar)
-    const made = newClipAt(view.project, entry.id, start, bar)
+    const start = barFloorOf(meter, headTick())
+    const made = newClipAt(view.project, entry.id, start, barCeilOf(meter, start + 1) - start)
     if ('refused' in made)
-      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: Math.floor(start / bar) + 1 }))
+      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: barNumberOf(meter, start) }))
     if (!run(made.command)) return
     cursorAt = { row, tick: start }
     const block = blocks.find((b) => b.row === row && b.start === start)
-    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: Math.floor(start / bar) + 1 }))
+    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: barNumberOf(meter, start) }))
     if (!block) return
     picked = new Set([block.id])
     followClip(block)
@@ -2547,7 +2551,7 @@
         key.direction,
         { tick: key.kind === 'extend' ? bar : timelineCursorStep(step, beatTicks(signature), bar), row: 1 },
         entries.length,
-        totalBars * bar,
+        totalTicks,
       )
       void focusCursor()
       return
@@ -2567,14 +2571,16 @@
     }
     if (!entry) return
     if (!isMidi(entry.track)) return announce(t('arrangement.saidNotMidi'))
-    if (!isFree(blocks, at.row, at.tick, at.tick + bar)) return announce(t('arrangement.saidNoRoom'))
+    // One bar of the signature in force there (#990).
+    const length = barCeilOf(meter, at.tick + 1) - at.tick
+    if (!isFree(blocks, at.row, at.tick, at.tick + length)) return announce(t('arrangement.saidNoRoom'))
     select(entry.id)
-    run(createClipAt(entry.id, at.tick, bar))
+    run(createClipAt(entry.id, at.tick, length))
     const made = blocks.find((b) => b.row === at.row && b.start === at.tick)
     if (!made) return
     picked = new Set([made.id])
     followClip(made)
-    announce(t('arrangement.saidCreated', { bar: Math.floor(at.tick / bar) + 1 }))
+    announce(t('arrangement.saidCreated', { bar: barNumberOf(meter, at.tick) }))
     void focusItem(made.id)
   }
 
@@ -3291,7 +3297,7 @@
                 type="button"
                 style:left="{x}px"
                 title={t('arrangement.markerHint')}
-                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: Math.floor(marker.tick / bar) + 1 })}
+                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
                 onpointerdown={(e) => e.stopPropagation()}

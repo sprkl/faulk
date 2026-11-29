@@ -162,6 +162,15 @@ export function snapTick(tick: number, step: number | null): number {
   return Math.max(0, Math.round(safe / step) * step)
 }
 
+/** How a gesture snaps: a step in ticks from tick 0, none (`null`), or a function (the meter's bars, #990). */
+export type Snap = number | null | ((tick: number) => number)
+
+/** The tick snapped by a `Snap`: never before the start, always whole. */
+export function snapBy(tick: number, snap: Snap): number {
+  if (typeof snap === 'function') return Math.max(0, Math.round(snap(finiteOr(tick, 0))))
+  return snapTick(tick, snap)
+}
+
 /**
  * The tick snapped by `setting` under the signatures in force (#990): the bar and beat steps of the section the tick is in,
  * counted from its change, the change itself and the next one being snap points too. A triplet or free setting snaps as
@@ -205,7 +214,7 @@ export function rulerMarks(view: View, widthPx: number, m: Meterish, totalTicks:
     const out: Mark[] = []
     for (const section of sections) {
       if ((section.end !== null && section.end <= from) || section.start > to) continue
-      const step = gridStep(section.signature, view.pxPerTick)
+      const step = gridStep(section.signature, view.pxPerTick, MIN_MARK_PX, unit)
       out.push(...marksEvery(step, view, widthPx, section.signature, totalTicks, section))
     }
     return out

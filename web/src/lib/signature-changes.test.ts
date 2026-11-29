@@ -11,7 +11,7 @@ import {
   signatureAt,
   type Meter,
 } from '../views/transport/time'
-import { rulerMarks, snapIn, totalTicksOf } from './components/timegrid/grid'
+import { rulerMarks, snapBy, snapIn, totalTicksOf } from './components/timegrid/grid'
 import { addChangeAt, blockedBar, changesOf, editSignatureAt, meterAfter, moveChange, nextBarOf, removeChange, signatureRefusal } from './signature-changes'
 
 const C = { numerator: 4, denominator: 4 }
@@ -65,6 +65,23 @@ describe('the meter (#990)', () => {
     expect(snapIn(10000, 'bar', SONG, 0.05)).toBe(10560)
     expect(snapIn(8100, 'beat', SONG, 0.05)).toBe(8160)
     expect(snapIn(13000, 'bar', SONG, 0.05)).toBe(13440)
+  })
+})
+
+describe('the gestures snap by the meter (#990)', () => {
+  it('a snap function puts a drag on the bar lines of the section in force', () => {
+    const bars = (t: number) => snapIn(t, 'bar', SONG, 0.05)
+    expect(snapBy(10000, bars)).toBe(10560)
+    expect(snapBy(7000, bars)).toBe(7680)
+    expect(snapBy(-50, bars)).toBe(0)
+    // A step stays a step from tick 0, and none rounds.
+    expect(snapBy(10000, 3840)).toBe(11520)
+    expect(snapBy(10000.4, null)).toBe(10000)
+  })
+  it('the triplet lines stay with a change', () => {
+    const view = { pxPerTick: 0.2, scrollTick: 7680 }
+    const marks = rulerMarks(view, 1000, SONG, totalTicksOf(200, SONG), 320)
+    expect(marks.some((m) => m.kind === 'sub' && (m.tick - 7680) % 320 === 0 && m.tick % 480 !== 0)).toBe(true)
   })
 })
 

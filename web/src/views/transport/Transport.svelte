@@ -250,8 +250,10 @@
   }
 
   /** Sets the signature in force at the playhead (the starting one, or the change in force there). */
-  function editSignature(numerator: number, denominator: number) {
-    const edit = editSignatureAt(meterList, tick, { numerator, denominator })
+  /** Where the playhead stood when the numerator field took the focus: the signature typed is the one it showed then. */
+  let editTick: number | null = null
+  function editSignature(numerator: number, denominator: number, at: number = tick) {
+    const edit = editSignatureAt(meterList, at, { numerator, denominator })
     if (!edit) return
     // A change it would leave inside a bar: the core refuses, and the refusal names its bar.
     run(edit.command)
@@ -259,7 +261,10 @@
 
   function commitNumerator() {
     const value = parseNumerator(numeratorDraft)
-    if (value !== null && meter && value !== meter.numerator) editSignature(value, meter.denominator)
+    const at = editTick ?? tick
+    const shown = signatureOwner(meterList, at).signature
+    if (value !== null && project.view && value !== shown.numerator) editSignature(value, shown.denominator, at)
+    editTick = null
     numeratorDraft = meter === null ? '' : String(meter.numerator)
   }
 
@@ -533,7 +538,10 @@
       title={t('transport.numerator')}
       data-testid="transport-numerator"
       bind:value={numeratorDraft}
-      onfocus={() => (numeratorFocus = true)}
+      onfocus={() => {
+        numeratorFocus = true
+        editTick = tick
+      }}
       onblur={() => {
         commitNumerator()
         numeratorFocus = false

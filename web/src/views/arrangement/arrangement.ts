@@ -8,7 +8,7 @@
 import type { Note, Placement, TickLoop } from '../../lib/generated/protocol'
 import type { MediaRef } from '../../lib/audio/import/pipeline'
 import { framesPerTick, framesToTicks } from '../../lib/audio/time'
-import { snapTick, tickToX, type View } from '../../lib/components/timegrid/grid'
+import { snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
 import { trackColor, type TrackEntry } from '../../lib/project/tracks'
 import { CLIP_ROW, rowAtY, type Layout, type Row } from './automation/layout'
@@ -239,9 +239,9 @@ export function hitBlock(blocks: readonly Block[], layout: Layout, x: number, y:
  * The move of a drag, in ticks: the grabbed block's start follows the pointer on the snap step, and no
  * block of the selection starts before tick 0 or ends after the last tick.
  */
-export function moveDelta(selection: readonly Block[], grabbed: Block, pointerTick: number, grabTick: number, step: number | null): number {
+export function moveDelta(selection: readonly Block[], grabbed: Block, pointerTick: number, grabTick: number, step: Snap): number {
   if (selection.length === 0) return 0
-  const wanted = snapTick(grabbed.start + (pointerTick - grabTick), step) - grabbed.start
+  const wanted = snapBy(grabbed.start + (pointerTick - grabTick), step) - grabbed.start
   const lowest = selection.reduce((low, b) => Math.min(low, b.start), Infinity)
   const highest = selection.reduce((high, b) => Math.max(high, b.end), 0)
   // `+ 0` turns a -0 into 0.
@@ -351,8 +351,8 @@ export function repeatCovers(block: Block, until: number, blocks: readonly Block
  * start; the start stays before the end and, because the content must not slide, not before the first tick of the
  * clip (the offset runs out).
  */
-export function resizeTo(block: Block, edge: 'start' | 'end', tick: number, step: number | null): number | null {
-  const snapped = snapTick(tick, step)
+export function resizeTo(block: Block, edge: 'start' | 'end', tick: number, step: Snap): number | null {
+  const snapped = snapBy(tick, step)
   let to: number
   // An audio placement stays inside its clip (AU-6): its end stops at the clip's last frame (the command clamps there too).
   const high = block.audio ? block.start + (block.clipLength - block.offset) : MAX_TICK
@@ -524,18 +524,12 @@ export function copyShift(selection: readonly Block[]): number | null {
  * at tick 0, so the clip it asks `clip.create` for never overlaps one. `null` when nothing is left (a click, or a span under
  * a tick once snapped).
  */
-export function drawnSpan(
-  blocks: readonly Block[],
-  row: number,
-  pressTick: number,
-  tick: number,
-  step: number | null,
-): { start: number; length: number } | null {
+export function drawnSpan(blocks: readonly Block[], row: number, pressTick: number, tick: number, step: Snap): { start: number; length: number } | null {
   const lane = blocks.filter((b) => b.row === row)
   const floor = lane.reduce((low, b) => (b.end <= pressTick ? Math.max(low, b.end) : low), 0)
   const ceiling = lane.reduce((high, b) => (b.start >= pressTick ? Math.min(high, b.start) : high), MAX_TICK)
-  const a = snapTick(pressTick, step)
-  const b = snapTick(tick, step)
+  const a = snapBy(pressTick, step)
+  const b = snapBy(tick, step)
   const start = Math.round(Math.max(floor, Math.min(a, b)))
   const end = Math.round(Math.min(ceiling, Math.max(a, b)))
   return end > start ? { start, length: end - start } : null
