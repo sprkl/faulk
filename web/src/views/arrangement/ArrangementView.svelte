@@ -2571,8 +2571,8 @@
     }
     if (!entry) return
     if (!isMidi(entry.track)) return announce(t('arrangement.saidNotMidi'))
-    // One bar of the signature in force there (#990).
-    const length = barCeilOf(meter, at.tick + 1) - at.tick
+    // One bar of the signature in force there (#990), from the cursor (which may stand inside a bar).
+    const length = barTicks(signatureAt(meter, at.tick))
     if (!isFree(blocks, at.row, at.tick, at.tick + length)) return announce(t('arrangement.saidNoRoom'))
     select(entry.id)
     run(createClipAt(entry.id, at.tick, length))
