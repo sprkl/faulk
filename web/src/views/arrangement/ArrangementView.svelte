@@ -75,6 +75,7 @@
     hasChanges,
     isBarStart,
     signatureAt,
+    signatureBefore,
   } from '../transport/time'
   import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
   import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
@@ -583,8 +584,8 @@
     barCount = count
     const at = timeSel ? timeSel.start : barFloorOf(meter, position ?? 0)
     timeSel = null
-    // `count` bars of the signatures in force from `at` (#990).
-    run(insertTime(at, barStartOf(meter, barPositionOf(meter, at).bar + count) - barFloorOf(meter, at)))
+    // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
+    run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
   function deleteSelectedTime() {
     const sel = timeSel

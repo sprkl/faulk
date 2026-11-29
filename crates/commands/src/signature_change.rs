@@ -12,14 +12,16 @@
 //! - A change stands at the start of a bar after the first (a bar line of the meter in force,
 //!   [`engine::time::Meter`]), at most 2^40 ticks; one change per tick; at most
 //!   [`MAX_SIGNATURE_CHANGES`].
-//! - Changes are stored at their tick and never move by themselves: an edit of the meter
-//!   (this module's, and `transport.set_time_signature`) that would leave a later
+//! - Changes are stored at their tick; only the time edits (`arrangement.insert_time`,
+//!   `delete_time`) move them, with the time, and a deletion removes those inside its range
+//!   (#962). An edit of the meter (this module's, `transport.set_time_signature`, a time
+//!   edit) that would leave a later
 //!   time-signature change that starts a bar off a bar line is refused with a message
-//!   naming its bar ([`check_meter`]). Key changes are not held to it: like before, they
+//!   naming its bar ([`check_meter`], [`check_moved`]). `arrangement.restore_time` (the
+//!   inverse of the time edits) writes a list as it is given, without that check. Key changes are not held to it: like before, they
 //!   may end up off a bar line, where they still apply from their tick.
 //! - A change is identified by its tick. `set` on an occupied tick replaces it; `move` onto
 //!   an occupied tick is refused, so that every undo is a plain inverse command.
-//! - Time edits (`arrangement.insert_time`, `delete_time`) do not move them.
 //! - A command that changes nothing returns no inverse and no event.
 
 use crate::arrangement::{Command, Output};
@@ -61,7 +63,8 @@ fn bar_number(meter: Meter<'_>, tick: Tick) -> i64 {
 /// Whether `changes` (the list an edit leaves, after the starting signature `start`) keeps
 /// every time-signature change that started a bar on a bar line of the signature before it;
 /// a change new to the list must start one too. A change already off a bar line (a file
-/// merged from two branches; the commands never make one) does not block the edit. The
+/// merged from two branches, or a list `arrangement.restore_time` wrote) does not block the
+/// edit. The
 /// refusal, on `field`, names the bar of the first change in question as the project counts
 /// it before the edit. Key changes are not checked: they may stand off a bar line, as before.
 pub(crate) fn check_meter(
@@ -70,10 +73,24 @@ pub(crate) fn check_meter(
     start: TimeSignature,
     changes: &[MeterPoint],
 ) -> Result<(), CommandError> {
+    let kept: Vec<_> = changes.iter().map(|c| (c.tick, *c)).collect();
+    check_moved(project, field, start, &kept).map(|_| ())
+}
+
+/// [`check_meter`] for an edit that moves changes (a time edit, #962): each comes with the tick
+/// it stands at before the edit, which names its bar in the refusal and tells whether it was
+/// off a bar line already. Answers the project's whole `meter` after the edit.
+pub(crate) fn check_moved(
+    project: &Project,
+    field: &str,
+    start: TimeSignature,
+    moved: &[(Tick, MeterPoint)],
+) -> Result<Vec<MeterPoint>, CommandError> {
     let before = project.meter_map();
     let old = project.signature_changes();
+    let changes: Vec<MeterPoint> = moved.iter().map(|(_, change)| *change).collect();
     let mut previous = Tick::ZERO;
-    for (i, change) in changes.iter().enumerate() {
+    for (i, (origin, change)) in moved.iter().enumerate() {
         if change.tick <= previous {
             return Err(invalid(
                 field,
@@ -85,21 +102,44 @@ pub(crate) fn check_meter(
             continue;
         }
         // Off a bar line after the edit: refused unless it already was one before.
-        let was_off = old
-            .iter()
-            .position(|c| c.tick == change.tick)
-            .is_some_and(|j| {
-                !Meter::new(project.time_signature(), &old[..j]).is_bar_start(change.tick)
-            });
+        let was_off = old.iter().position(|c| c.tick == *origin).is_some_and(|j| {
+            !Meter::new(project.time_signature(), &old[..j]).is_bar_start(*origin)
+        });
         if !was_off {
             return Err(invalid(
                 field,
                 format!(
                     "the time-signature change at bar {} would no longer start a bar: move or remove it first",
-                    bar_number(before, change.tick)
+                    bar_number(before, *origin)
                 ),
             ));
         }
+    }
+    let first = MeterPoint {
+        tick: Tick::ZERO,
+        signature: start,
+    };
+    Ok(std::iter::once(first).chain(changes).collect())
+}
+
+/// The meter `arrangement.restore_time` writes: the model's rules (`Project::validate`), not
+/// the bar lines, so that an undo gives back a change that stood inside a bar.
+pub(crate) fn check_restored(meter: &[MeterPoint]) -> Result<(), CommandError> {
+    if meter.len().saturating_sub(1) > MAX_SIGNATURE_CHANGES {
+        return Err(CommandError::Limit {
+            entity: "time signature changes".into(),
+            max: MAX_SIGNATURE_CHANGES as u64,
+        });
+    }
+    let starts = meter.first().is_some_and(|p| p.tick == Tick::ZERO);
+    let ordered = meter.windows(2).all(|p| p[0].tick < p[1].tick);
+    if !starts || !ordered || meter.iter().any(|p| p.tick.get() > MAX_TICK) {
+        return Err(invalid(
+            "meter",
+            format!(
+                "the starting signature is at tick 0, then the changes in order, one per tick, up to {MAX_TICK}"
+            ),
+        ));
     }
     Ok(())
 }

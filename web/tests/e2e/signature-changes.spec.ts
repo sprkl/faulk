@@ -218,3 +218,105 @@ test('the free cursor steps, is wide and is said by the signature in force at it
   await expect(cursor).toHaveAccessibleName(/^Ruler, bar 4 beat 2\./)
   expect(errors).toEqual([])
 })
+
+// ---- time edits (#962) ----
+
+const ticksOf = (page: Page, id: 'arr-signature-change' | 'arr-key-change'): Promise<number[]> =>
+  page.getByTestId(id).evaluateAll((all) => all.map((e) => Number(e.getAttribute('data-tick'))))
+
+/** 4/4, 6/8 and D dorian at bar 3, 4/4 again at bar 5. */
+async function songWithChanges(page: Page) {
+  await run(page, { type: 'arrangement.key_change.set', tick: 2 * BAR, root: 2, mode: 'dorian' })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR + 2 * BAR_6_8, numerator: 4, denominator: 4 })
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + 2 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
+}
+
+/** "Insert bars" from the "More" menu, at the playhead. */
+async function insertBars(page: Page, count: number) {
+  await more(page, 'more-insert-bars')
+  await page.getByTestId('insert-field').fill(String(count))
+  await page.getByTestId('insert-submit').click()
+}
+
+/** Shift+drag on the ruler from a tick to another, then "Delete selected bars". */
+async function deleteTicks(page: Page, from: number, to: number) {
+  const box = (await page.getByTestId('arr-stage').boundingBox())!
+  const ppt = Number(await page.getByTestId('arr-stage').getByTestId('timegrid').getAttribute('data-px-per-tick'))
+  const y = box.y + 14
+  await page.keyboard.down('Shift')
+  await page.mouse.move(box.x + from * ppt + 1, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + ((from + to) / 2) * ppt, y, { steps: 4 })
+  await page.mouse.move(box.x + to * ppt, y, { steps: 4 })
+  await page.mouse.up()
+  await page.keyboard.up('Shift')
+  await more(page, 'more-delete-bars')
+}
+
+test('inserted and deleted bars move the key and signature changes with the time, each one undo (#962)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await page.getByTestId('arr-snap').selectOption('bar')
+  await songWithChanges(page)
+  const back = async () => {
+    await page.keyboard.press('Control+z')
+    await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + 2 * BAR_6_8])
+    await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
+  }
+
+  // A bar inserted at bar 2: everything after moves one bar of 4/4.
+  await seek(page, BAR)
+  await insertBars(page, 1)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([3 * BAR, 3 * BAR + 2 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([3 * BAR])
+  await back()
+
+  // At the change itself: the 4/4 section grows by two of its bars, the change moves after them.
+  await seek(page, 2 * BAR)
+  await insertBars(page, 2)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([4 * BAR, 4 * BAR + 2 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([4 * BAR])
+  await back()
+
+  // Inside the 6/8 section, more bars than it has left: bars of 6/8, and only what follows moves.
+  await seek(page, 2 * BAR + BAR_6_8)
+  await insertBars(page, 3)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + 5 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
+  await back()
+
+  // Bar 1 deleted: what follows moves back. Bars 1 and 2: the changes become the starting key and signature.
+  await deleteTicks(page, 0, BAR)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([BAR, BAR + 2 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([BAR])
+  await back()
+  await deleteTicks(page, 0, 2 * BAR)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR_6_8])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([])
+  expect((await meter(page))[0]!.signature).toEqual({ numerator: 6, denominator: 8 })
+  await back()
+  expect((await meter(page))[0]!.signature).toEqual({ numerator: 4, denominator: 4 })
+
+  // The whole 6/8 section: its change and the key change at its start go, the 4/4 one takes its place.
+  await deleteTicks(page, 2 * BAR, 2 * BAR + 2 * BAR_6_8)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR])
+  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([])
+  await expect(changes(page)).toHaveText('4/4')
+  await back()
+  expect(errors).toEqual([])
+})
+
+test('deleting bars that would leave a later signature change inside a bar is refused and names its bar, in French too (#962)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page, 'fr')
+  await page.getByTestId('arr-snap').selectOption('bar')
+  await songWithChanges(page)
+  // The first 6/8 bar and its change go, one 6/8 bar stays: the 4/4 of bar 5 would come back inside a bar of 4/4.
+  await deleteTicks(page, 2 * BAR, 2 * BAR + BAR_6_8)
+  await expect(page.getByTestId('refusal-toast')).toContainText('mesure 5')
+  expect(await ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + 2 * BAR_6_8])
+  expect(await ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
+  expect(errors).toEqual([])
+})

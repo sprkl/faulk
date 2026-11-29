@@ -11,7 +11,9 @@
 //!   at most [`MAX_KEY_CHANGES`].
 //! - A change is identified by its tick. `set` on an occupied tick replaces it; `move` onto
 //!   an occupied tick is refused, so that every undo is a plain inverse command.
-//! - Time edits (`arrangement.insert_time`, `delete_time`) do not move them.
+//! - Time edits (`arrangement.insert_time`, `delete_time`) move them with the time, like the
+//!   section markers, and a deletion removes those inside its range (#962). They may leave
+//!   one inside a bar, where it still applies from its tick.
 //! - A command that changes nothing returns no inverse and no event.
 
 use crate::arrangement::{Command, Output};
@@ -127,6 +129,35 @@ fn take(state: &mut State, tick: Tick) -> Option<KeyChange> {
     let list = &mut state.project.key_changes;
     let i = list.binary_search_by_key(&tick, |c| c.tick).ok()?;
     Some(list.remove(i))
+}
+
+/// The keys `arrangement.restore_time` writes: the model's rules (`Project::validate`), not
+/// the bar lines, so that an undo gives back a change that stood inside a bar.
+pub(crate) fn check_restored(keys: &crate::arrangement::KeysRecord) -> Result<(), CommandError> {
+    if keys.changes.len() > MAX_KEY_CHANGES {
+        return Err(CommandError::Limit {
+            entity: "key changes".into(),
+            max: MAX_KEY_CHANGES as u64,
+        });
+    }
+    let mut previous = Tick::ZERO;
+    for change in &keys.changes {
+        if change.tick <= previous || change.tick.get() > MAX_TICK {
+            return Err(invalid(
+                "keys",
+                format!("key changes are in order, one per tick, after 0 up to {MAX_TICK}"),
+            ));
+        }
+        previous = change.tick;
+    }
+    let scales = keys.changes.iter().map(|c| c.scale).chain([keys.scale]);
+    if scales
+        .flatten()
+        .any(|scale| scale.root > project::scale::MAX_ROOT)
+    {
+        return Err(invalid("keys", "a root is 0 (C) to 11 (B)"));
+    }
+    Ok(())
 }
 
 fn set_command(tick: Tick, scale: Option<Scale>) -> Command {

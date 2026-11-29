@@ -9,10 +9,23 @@ import {
   formatPosition,
   parseBarBeat,
   signatureAt,
+  signatureBefore,
   type Meter,
 } from '../views/transport/time'
 import { rulerMarks, snapBy, snapIn, totalTicksOf } from './components/timegrid/grid'
-import { addChangeAt, blockedBar, changesOf, editSignatureAt, meterAfter, moveChange, nextBarOf, removeChange, signatureRefusal } from './signature-changes'
+import { deleteTime, insertTime } from './arrangement-commands'
+import {
+  addChangeAt,
+  blockedBar,
+  changesOf,
+  editSignatureAt,
+  meterAfter,
+  meterAfterTime,
+  moveChange,
+  nextBarOf,
+  removeChange,
+  signatureRefusal,
+} from './signature-changes'
 
 const C = { numerator: 4, denominator: 4 }
 const S68 = { numerator: 6, denominator: 8 }
@@ -137,5 +150,53 @@ describe('the edits of the time-signature changes (#990)', () => {
       key: 'signature.saidBlocked',
       vars: { bar: 3 },
     })
+  })
+})
+
+describe('the time edits move the changes (#962)', () => {
+  const BAR = 3840
+  const refused = (command: Parameters<typeof signatureRefusal>[0], meter: Meter = SONG) =>
+    signatureRefusal(command, { code: 'invalid', field: 'length', message: 'x' }, meter)
+  const ticks = (meter: Meter, command: Parameters<typeof meterAfterTime>[1]) => meterAfterTime(meter, command)?.after.map((p) => p.tick)
+
+  it('as the core does: from the point on, out with the range, the first one to the start', () => {
+    expect(ticks(SONG, insertTime(7680, BAR))).toEqual([0, 7680 + BAR, 13440 + BAR])
+    expect(ticks(SONG, insertTime(7681, 2880))).toEqual([0, 7680, 13440 + 2880])
+    expect(ticks(SONG, insertTime(0, BAR))).toEqual([0, 7680 + BAR, 13440 + BAR])
+    expect(ticks(SONG, deleteTime(7680, 13440))).toEqual([0, 7680])
+    expect(meterAfterTime(SONG, deleteTime(0, 7680))).toEqual({
+      after: [
+        { tick: 0, signature: S68 },
+        { tick: 13440 - 7680, signature: C },
+      ],
+      origins: [0, 13440],
+    })
+    expect(meterAfterTime(SONG, { type: 'arrangement.time_signature_change.remove', tick: 7680 })).toBeNull()
+  })
+  it('a refusal names the bar the change starts before the edit', () => {
+    const bar = (n: number) => ({ key: 'signature.saidBlocked', vars: { bar: n } })
+    expect(refused(insertTime(BAR, 960))).toEqual(bar(3))
+    // The 4/4 change of bar 5, left two thirds into a bar; its new tick would be bar 6's.
+    expect(refused(insertTime(13440, BAR))).toEqual(bar(5))
+    // The 6/8 change goes, 4/4 would come back inside a 4/4 bar: its old bar, not the one where it lands.
+    expect(refused(deleteTime(7680, 10560))).toEqual(bar(5))
+    expect(refused(deleteTime(0, 10560))).toEqual(bar(5))
+    expect(refused(insertTime(BAR, BAR))).toBeNull()
+  })
+  it('says nothing of the bars for what the core refuses first, nor for a change already off a bar line', () => {
+    for (const command of [insertTime(-1, 960), insertTime(BAR, 0), insertTime(BAR, 2 ** 41), deleteTime(BAR, BAR), deleteTime(-1, 960)]) {
+      expect(refused(command)).toBeNull()
+    }
+    const merged: Meter = [
+      { tick: 0, signature: C },
+      { tick: 5000, signature: S68 },
+    ]
+    expect(refused(insertTime(BAR, 100), merged)).toBeNull()
+  })
+  it('inserted time is in the signature just before its position', () => {
+    expect(signatureBefore(SONG, 0)).toEqual(C)
+    expect(signatureBefore(SONG, 7680)).toEqual(C)
+    expect(signatureBefore(SONG, 7681)).toEqual(S68)
+    expect(signatureBefore(SONG, 13440)).toEqual(S68)
   })
 })

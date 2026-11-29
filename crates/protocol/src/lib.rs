@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 64;
+pub const PROTOCOL_VERSION: u32 = 65;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,10 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 65 (#962, provisional: the lead reassigns in merge order): `arrangement.insert_time` and
+// `arrangement.delete_time` move the key changes and the time-signature changes, and
+// `arrangement.restore_time` takes them (`keys`, `meter`). The helper generates its MCP tools from the
+// commands, so a helper of version 64 would describe them otherwise. No message changes.
 // Version 64 (#990, provisional: the lead reassigns in merge order): the time-signature changes. The
 // engine takes `ControlMsg::SetSignatureChanges` (tag 6, the whole list of (tick, signature) after the
 // starting one) and its metronome, launch grid and count-in follow the signature in force; the commands

@@ -24,7 +24,7 @@ export interface PaletteContext {
   notes: readonly Note[]
   /** The devices of the selected track, in chain order, with the name to show. */
   devices: readonly { id: string; name: string; kind?: string }[]
-  /** The meter (#990) or one signature: positions count in its bars, lengths in the starting signature's. */
+  /** The meter (#990) or one signature: positions count in its bars, lengths in the starting signature's ("Insert time" apart: `buildCommand`). */
   signature: Meterish
   /** Current values: `<command>.<field>` to the text the field starts on. */
   current: Readonly<Record<string, string>>

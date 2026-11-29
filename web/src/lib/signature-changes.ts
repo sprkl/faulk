@@ -6,6 +6,7 @@
 import type { Command, CommandError } from './generated/protocol'
 import type { Refusal } from './stores/refusal'
 import { setTimeSignature } from './transport-commands'
+import { MAX_TICK } from '../views/arrangement/arrangement'
 import { barNumberOf, barStartOf, barPositionOf, isBarStart, meterOf, sectionsOf, type Meter, type MeterPoint, type Signature } from '../views/transport/time'
 
 export const setSignatureChange = (tick: number, numerator: number, denominator: number): Command => ({
@@ -28,15 +29,17 @@ const same = (a: Signature, b: Signature) => a.numerator === b.numerator && a.de
 
 /**
  * The bar (from 1, as `before` counts it) of the first change after the start that starts a bar in `before` and would not in
- * `after`; `null` when none. A change off a bar line already (a merged file) does not count: the core lets it be.
+ * `after`; `null` when none. A change off a bar line already (a merged file) does not count: the core lets it be. `origins` are
+ * the ticks the points of `after` stand at in `before`, for an edit that moves them all (a time edit, #962); the same ones without.
  */
-export function blockedBar(before: Meter, after: Meter): number | null {
+export function blockedBar(before: Meter, after: Meter, origins?: readonly number[]): number | null {
   for (let i = 1; i < after.length; i++) {
     const change = after[i]!
     if (isBarStart(after.slice(0, i), change.tick)) continue
-    const j = before.findIndex((p, k) => k > 0 && p.tick === change.tick)
-    const wasOff = j > 0 && !isBarStart(before.slice(0, j), change.tick)
-    if (!wasOff) return barNumberOf(before, change.tick)
+    const origin = origins?.[i] ?? change.tick
+    const j = before.findIndex((p, k) => k > 0 && p.tick === origin)
+    const wasOff = j > 0 && !isBarStart(before.slice(0, j), origin)
+    if (!wasOff) return barNumberOf(before, origin)
   }
   return null
 }
@@ -69,13 +72,47 @@ export function meterAfter(meter: Meter, command: Command): Meter | null {
 }
 
 /**
+ * The meter inserting or deleting time leaves (#962, the rule of the core: a change from the insertion point on moves, one inside a
+ * deleted range goes, one that lands on tick 0 becomes the starting signature), with the tick each point stood at; `null` for
+ * another command, or a time edit the core refuses before it looks at the bars.
+ */
+export function meterAfterTime(meter: Meter, command: Command): { after: Meter; origins: number[] } | null {
+  const m = meterOf(meter)
+  let shift: (tick: number) => number | null
+  if (command.type === 'arrangement.insert_time') {
+    const { at, length } = command
+    if (at < 0 || length < 1 || at + length > MAX_TICK) return null
+    shift = (tick) => (tick >= at ? tick + length : tick)
+  } else if (command.type === 'arrangement.delete_time') {
+    const { from, to } = command
+    if (from < 0 || to <= from || to > MAX_TICK) return null
+    shift = (tick) => (tick < from ? tick : tick < to ? null : tick - (to - from))
+  } else return null
+  const after = [m[0]!]
+  const origins = [0]
+  for (const p of m.slice(1)) {
+    const tick = shift(p.tick)
+    if (tick === null) continue
+    if (tick > MAX_TICK) return null
+    const point = { tick, signature: p.signature }
+    if (tick === 0) after[0] = point
+    else {
+      after.push(point)
+      origins.push(p.tick)
+    }
+  }
+  return { after, origins }
+}
+
+/**
  * What the page says when the core refused an edit of the time signature that would leave a later change inside a bar
- * (from the transport, the palette or an agent): the bar of that change, in the user's language. `null` for any other refusal.
+ * (from the transport, the arrangement, the palette or an agent): the bar of that change, in the user's language. `null` for any other refusal.
  */
 export function signatureRefusal(command: Command, error: CommandError, meter: Meter | undefined): Omit<Refusal, 'count'> | null {
   if (error.code !== 'invalid' || !meter) return null
-  const after = meterAfter(meter, command)
-  const bar = after && blockedBar(meterOf(meter), after)
+  const moved = meterAfterTime(meter, command)
+  const after = moved?.after ?? meterAfter(meter, command)
+  const bar = after && blockedBar(meterOf(meter), after, moved?.origins)
   return bar === null || bar === undefined ? null : { key: 'signature.saidBlocked', vars: { bar } }
 }
 

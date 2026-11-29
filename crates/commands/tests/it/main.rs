@@ -54,5 +54,6 @@ mod record_replace;
 mod scale;
 mod scene;
 mod sidechain;
+mod time_changes;
 mod track;
 mod transport;
