@@ -2602,7 +2602,7 @@ type: "transport.set_metronome"
  */
 count_in_bars: number
 /**
- * The time signature's denominator.
+ * The starting time signature's denominator.
  */
 denominator: number
 /**
@@ -2630,7 +2630,7 @@ metronome_enabled: boolean
  */
 metronome_gain_db: (number | null)
 /**
- * The time signature's numerator.
+ * The starting time signature's numerator.
  */
 numerator: number
 /**

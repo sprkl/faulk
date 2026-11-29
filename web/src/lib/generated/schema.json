@@ -14235,7 +14235,7 @@
         "undo": "none"
       },
       {
-        "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change, or a key change that starts\na bar, inside a bar (the message names the bar): move or remove that one first. A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
+        "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change inside a bar (the message\nnames the bar): move or remove that one first. Key changes stay at their ticks (they\nmay then stand inside a bar, and still apply from there). A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -14304,7 +14304,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change or a key change inside a bar (the\nmessage names the bar). Undo: move it back.",
+        "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change inside a bar (the message names the\nbar). Undo: move it back.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -14340,7 +14340,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change or a key change inside\na bar (the message names the bar). Not destructive: undo puts it back.",
+        "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change inside a bar (the\nmessage names the bar). Not destructive: undo puts it back.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -15843,7 +15843,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change or a key\nchange that starts a bar inside a bar (the changes stay at their ticks; the message\nnames the bar). Undo: set the previous signature back.",
+        "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change inside a\nbar (the changes stay at their ticks; the message names the bar). Undo: set the\nprevious signature back.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
@@ -16205,7 +16205,7 @@
         "undo": "none"
       },
       {
-        "description": "Read the transport settings saved with the project: the tempo in BPM, the time\nsignature, the launch quantization, the loop region (`null` when none) and whether\nthe loop is on, and the metronome (on or off, level in dB with `null` for silence,\ncount-in bars). Playback state (playing or not, the playhead) is not part of the\nproject: it belongs to the engine and is not answered here. A query: changes nothing\nand never enters the history.",
+        "description": "Read the transport settings saved with the project: the tempo in BPM, the starting\ntime signature (`arrangement.time_signature_change.list` reads the changes after it),\nthe launch quantization, the loop region (`null` when none) and whether\nthe loop is on, and the metronome (on or off, level in dB with `null` for silence,\ncount-in bars). Playback state (playing or not, the playhead) is not part of the\nproject: it belongs to the engine and is not answered here. A query: changes nothing\nand never enters the history.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
@@ -16290,7 +16290,7 @@
               "type": "integer"
             },
             "denominator": {
-              "description": "The time signature's denominator.",
+              "description": "The starting time signature's denominator.",
               "format": "uint8",
               "maximum": 255,
               "minimum": 0,
@@ -16328,7 +16328,7 @@
               ]
             },
             "numerator": {
-              "description": "The time signature's numerator.",
+              "description": "The starting time signature's numerator.",
               "format": "uint8",
               "maximum": 255,
               "minimum": 0,
@@ -19074,7 +19074,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change, or a key change that starts\na bar, inside a bar (the message names the bar): move or remove that one first. A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
+              "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change inside a bar (the message\nnames the bar): move or remove that one first. Key changes stay at their ticks (they\nmay then stand inside a bar, and still apply from there). A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
               "properties": {
                 "denominator": {
                   "format": "uint8",
@@ -19109,7 +19109,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change or a key change inside a bar (the\nmessage names the bar). Undo: move it back.",
+              "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change inside a bar (the message names the\nbar). Undo: move it back.",
               "properties": {
                 "from_tick": {
                   "$ref": "#/$defs/Tick"
@@ -19134,7 +19134,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change or a key change inside\na bar (the message names the bar). Not destructive: undo puts it back.",
+              "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change inside a bar (the\nmessage names the bar). Not destructive: undo puts it back.",
               "properties": {
                 "tick": {
                   "$ref": "#/$defs/Tick"
@@ -24975,7 +24975,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change or a key\nchange that starts a bar inside a bar (the changes stay at their ticks; the message\nnames the bar). Undo: set the previous signature back.",
+              "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change inside a\nbar (the changes stay at their ticks; the message names the bar). Undo: set the\nprevious signature back.",
               "properties": {
                 "denominator": {
                   "format": "uint8",
@@ -25121,7 +25121,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Read the transport settings saved with the project: the tempo in BPM, the time\nsignature, the launch quantization, the loop region (`null` when none) and whether\nthe loop is on, and the metronome (on or off, level in dB with `null` for silence,\ncount-in bars). Playback state (playing or not, the playhead) is not part of the\nproject: it belongs to the engine and is not answered here. A query: changes nothing\nand never enters the history.",
+              "description": "Read the transport settings saved with the project: the tempo in BPM, the starting\ntime signature (`arrangement.time_signature_change.list` reads the changes after it),\nthe launch quantization, the loop region (`null` when none) and whether\nthe loop is on, and the metronome (on or off, level in dB with `null` for silence,\ncount-in bars). Playback state (playing or not, the playhead) is not part of the\nproject: it belongs to the engine and is not answered here. A query: changes nothing\nand never enters the history.",
               "properties": {
                 "type": {
                   "const": "transport.get",
@@ -30831,7 +30831,7 @@
                   "type": "integer"
                 },
                 "denominator": {
-                  "description": "The time signature's denominator.",
+                  "description": "The starting time signature's denominator.",
                   "format": "uint8",
                   "maximum": 255,
                   "minimum": 0,
@@ -30869,7 +30869,7 @@
                   ]
                 },
                 "numerator": {
-                  "description": "The time signature's numerator.",
+                  "description": "The starting time signature's numerator.",
                   "format": "uint8",
                   "maximum": 255,
                   "minimum": 0,
@@ -44496,7 +44496,7 @@
                   "type": "integer"
                 },
                 "denominator": {
-                  "description": "The time signature's denominator.",
+                  "description": "The starting time signature's denominator.",
                   "format": "uint8",
                   "maximum": 255,
                   "minimum": 0,
@@ -44534,7 +44534,7 @@
                   ]
                 },
                 "numerator": {
-                  "description": "The time signature's numerator.",
+                  "description": "The starting time signature's numerator.",
                   "format": "uint8",
                   "maximum": 255,
                   "minimum": 0,

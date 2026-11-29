@@ -129,23 +129,87 @@ fn an_edit_that_would_leave_a_later_change_inside_a_bar_names_its_bar() {
 }
 
 #[test]
-fn a_key_change_on_a_bar_line_stays_on_one() {
+fn key_changes_stay_at_their_ticks_and_do_not_block_an_edit() {
     let mut s = fx();
     s.project.key_changes = vec![KeyChange {
         tick: Tick(BACK_AT + BAR),
         scale: None,
     }];
     let mut ctx = context();
-    // Moving the 4/4 change one 6/8 bar later moves the key change's bar line.
-    let err = run(&moved(BACK_AT, BACK_AT + BAR_6_8), &mut s, &mut ctx).unwrap_err();
-    assert!(
-        message(&err).contains("key change at bar 9"),
-        "{}",
-        message(&err)
-    );
-    // A key change already off a bar line (made before) does not block an edit.
-    s.project.key_changes[0].tick = Tick(BACK_AT + 960);
+    // Moving the 4/4 change one 6/8 bar later leaves the key change inside a bar: accepted,
+    // the key change stays at its tick, and the undo comes back.
     run(&moved(BACK_AT, BACK_AT + BAR_6_8), &mut s, &mut ctx).unwrap();
+    assert_eq!(s.project.key_changes[0].tick, Tick(BACK_AT + BAR));
+    run(
+        &Command::History(history::Command::Undo {}),
+        &mut s,
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(changes(&s)[1].0, BACK_AT);
+    // The starting signature with a key change on bar 2: 3/4 is accepted, undone.
+    let mut s = commands::testing::fixture().state;
+    s.project.key_changes = vec![KeyChange {
+        tick: Tick(BAR),
+        scale: None,
+    }];
+    let three = Command::Transport(transport::Command::SetTimeSignature {
+        numerator: 3,
+        denominator: 4,
+    });
+    run(&three, &mut s, &mut ctx).unwrap();
+    run(
+        &Command::History(history::Command::Undo {}),
+        &mut s,
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(s.project.time_signature(), TimeSignature::COMMON);
+}
+
+#[test]
+fn a_change_already_off_a_bar_line_does_not_block_other_edits() {
+    // A merged file: 6/8 at tick 5000, inside a 4/4 bar. Another change, and the starting
+    // signature, can still be edited.
+    let mut s = commands::testing::fixture().state;
+    s.project.meter.push(MeterPoint {
+        tick: Tick(5000),
+        signature: six_eight(),
+    });
+    let mut ctx = context();
+    run(&set(5000 + 2 * BAR_6_8, 3, 4), &mut s, &mut ctx).unwrap();
+    let start = Command::Transport(transport::Command::SetTimeSignature {
+        numerator: 3,
+        denominator: 4,
+    });
+    run(&start, &mut s, &mut ctx).unwrap();
+    run(
+        &Command::History(history::Command::Undo {}),
+        &mut s,
+        &mut ctx,
+    )
+    .unwrap();
+    run(
+        &Command::History(history::Command::Undo {}),
+        &mut s,
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(changes(&s), [(5000, 6, 8)]);
+}
+
+#[test]
+fn a_new_change_answers_the_signature_in_force_before_it() {
+    let mut s = fx();
+    let out = run(&set(SIX_EIGHT_AT + BAR_6_8, 3, 4), &mut s, &mut context()).unwrap();
+    assert_eq!(
+        out.output,
+        Output::Arrangement(arrangement::Output::SetTimeSignatureChange {
+            replaced: false,
+            previous_numerator: 6,
+            previous_denominator: 8
+        })
+    );
 }
 
 #[test]

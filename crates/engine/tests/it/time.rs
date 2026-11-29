@@ -894,11 +894,23 @@ mod meter {
                 let bar = s.ticks_per_bar().0;
                 assert_eq!(m.bar_floor(Tick(t)).0, t.div_euclid(bar) * bar);
                 assert_eq!(m.bars_back(Tick(t), 2).0, t - 2 * bar);
+                let beat = s.ticks_per_beat().0;
+                let p = m.bar_position(Tick(t));
+                assert_eq!(p.bar, t.div_euclid(bar));
+                assert_eq!(i64::from(p.beat), t.rem_euclid(bar) / beat);
+                assert_eq!(i64::from(p.tick), t.rem_euclid(bar) % beat);
+                // The grid of today, computed by hand: anchored at 0, `at or after` and
+                // `strictly after`.
                 for q in Quantize::ALL {
-                    assert_eq!(
-                        q.next_boundary_at_or_after(Tick(t), m),
-                        q.next_boundary_at_or_after(Tick(t), s)
-                    );
+                    let Some(g) = q.grid(s).map(|g| g.0) else {
+                        assert_eq!(q.next_boundary_at_or_after(Tick(t), m), Some(Tick(t)));
+                        assert_eq!(q.next_boundary_after(Tick(t), m), None);
+                        continue;
+                    };
+                    let up = t.div_euclid(g) * g;
+                    let at = if up == t { t } else { up + g };
+                    assert_eq!(q.next_boundary_at_or_after(Tick(t), m), Some(Tick(at)));
+                    assert_eq!(q.next_boundary_after(Tick(t), m), Some(Tick(up + g)));
                 }
             }
         }

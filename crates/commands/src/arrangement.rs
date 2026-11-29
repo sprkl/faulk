@@ -725,8 +725,9 @@ domain! {
     /// (a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per
     /// quarter note, counted from the last change before it), at most 2^40; tick 0 is refused
     /// (use `transport.set_time_signature`). A change already at that tick is replaced.
-    /// Refused when it would leave a later time-signature change, or a key change that starts
-    /// a bar, inside a bar (the message names the bar): move or remove that one first. A
+    /// Refused when it would leave a later time-signature change inside a bar (the message
+    /// names the bar): move or remove that one first. Key changes stay at their ticks (they
+    /// may then stand inside a bar, and still apply from there). A
     /// change inside an arrangement placement does not cut it. From the change on, the bar
     /// and beat numbers, the metronome's beats and accents, the launch quantization (`beat`
     /// and the bars counted from the change, which is always a boundary; `sixteenth` stays a
@@ -758,15 +759,15 @@ domain! {
     /// starts at `to_tick` (a bar line of the signatures in force without the moved change;
     /// same rules as `arrangement.time_signature_change.set`). Refused when none stands at
     /// `from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the
-    /// move would leave a later time-signature change or a key change inside a bar (the
-    /// message names the bar). Undo: move it back.
+    /// move would leave a later time-signature change inside a bar (the message names the
+    /// bar). Undo: move it back.
     "arrangement.time_signature_change.move" (kind = "edit", undo = "inverse", destructive = false)
     MoveTimeSignatureChange { from_tick: Tick, to_tick: Tick } => {};
 
     /// Remove the time-signature change at the bar that starts at `tick`: the signature
     /// before it applies again from there. Refused when none stands at `tick` (`not_found`)
-    /// or when the removal would leave a later time-signature change or a key change inside
-    /// a bar (the message names the bar). Not destructive: undo puts it back.
+    /// or when the removal would leave a later time-signature change inside a bar (the
+    /// message names the bar). Not destructive: undo puts it back.
     "arrangement.time_signature_change.remove" (kind = "edit", undo = "inverse", destructive = false)
     RemoveTimeSignatureChange { tick: Tick } => {
         /// The numerator of the removed change.
