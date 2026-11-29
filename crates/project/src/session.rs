@@ -30,7 +30,8 @@ pub struct SessionState {
     pub monitor: BTreeSet<TrackId>,
     /// The tracks folded to one line in the arrangement (#198): what a producer is not
     /// working on. The screen's, so never in the project nor the history. Not written when
-    /// no track is folded, so that a build from before it reads the file.
+    /// no track is folded, so that a build from before it reads the file; with one, that build
+    /// takes the file for unreadable and uses the default session, as for every field added.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub folded: BTreeSet<TrackId>,
     /// The settings of MIDI recording (RE-2): they belong to the machine (its latency), not

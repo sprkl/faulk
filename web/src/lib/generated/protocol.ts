@@ -5860,7 +5860,8 @@ armed?: string[]
 /**
  * The tracks folded to one line in the arrangement (#198): what a producer is not
  * working on. The screen's, so never in the project nor the history. Not written when
- * no track is folded, so that a build from before it reads the file.
+ * no track is folded, so that a build from before it reads the file; with one, that build
+ * takes the file for unreadable and uses the default session, as for every field added.
  * 
  * Items: Identifier of a track.
  */

@@ -3079,19 +3079,28 @@
       const gone = (at: { lane: string } | null) => at !== null && folded.has(trackOf(at.lane))
       if (gone(autoPick)) autoPick = null
       if (gone(hover)) hover = null
-      const typed = gone(editing) ? trackOf(editing!.lane) : undefined
-      if (typed) editing = null
+      // A field or a dialog that closes with the lane held the keyboard, outside of the rows: it goes to the same name.
+      const closed = [editing, ramping].find(gone)
+      const typed = closed ? trackOf(closed.lane) : undefined
+      if (gone(editing)) editing = null
       if (gone(ramping)) ramping = null
       if (gone(focusPoint)) focusPoint = null
       if (gesture && 'lane' in gesture && gone(gesture)) cancel()
       const active = document.activeElement
-      if (!(active instanceof HTMLElement) || !(stage?.contains(active) || heads?.contains(active))) return
+      if (!(active instanceof HTMLElement) || !(typed || stage?.contains(active) || heads?.contains(active))) return
       const lane = active.dataset.pointLane ?? active.closest<HTMLElement>('[data-lane]')?.dataset.lane
       const owner = typed ?? (lane !== undefined ? trackOf(lane) : active.closest<HTMLElement>('[data-track]')?.dataset.track)
       if (!owner || !folded.has(owner)) return
+      const back = () => {
+        // Only when the keyboard is nowhere: on the page, or in a dialog that closed.
+        const now = document.activeElement
+        if (now && now !== document.body && !now.closest('dialog:not([open])')) return
+        heads?.querySelector<HTMLElement>(`[data-testid="track-header"][data-track="${CSS.escape(owner)}"] [data-testid="arr-track"]`)?.focus()
+      }
       void tick().then(() => {
-        if (!active.isConnected)
-          heads?.querySelector<HTMLElement>(`[data-testid="track-header"][data-track="${CSS.escape(owner)}"] [data-testid="arr-track"]`)?.focus()
+        back()
+        // A dialog is closed by its own effect: its focus is let go with the next frame.
+        requestAnimationFrame(back)
       })
     })
   })
@@ -3927,6 +3936,9 @@
   .back {
     flex: none;
     align-self: center;
+    /* Inside the row at every height, the folded one included (#198). */
+    height: 18px;
+    line-height: 1;
     margin-right: var(--fk-space-1);
     padding: 0 var(--fk-space-1);
     border-color: var(--fk-text);

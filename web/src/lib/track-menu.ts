@@ -32,8 +32,9 @@ export function setHeight({ project, dispatcher }: TrackStores, entry: TrackEntr
 }
 
 /**
- * Gives every track a height by name, as one history entry, all or nothing: with another author's group open (an agent's
- * turn) the refusal shows and nothing is sent. The folded tracks stay folded. False when nothing was done.
+ * Gives every track a height by name, as one history entry, all or nothing: when several tracks change and another author's
+ * group is open (`history.begin_group` of an agent), the refusal shows and nothing is sent. The folded tracks stay folded.
+ * False when nothing was done.
  */
 export function setAllHeights({ project, ui, dispatcher }: TrackStores, preset: HeightPreset): boolean {
   const height = presetHeight(preset)

@@ -50,8 +50,8 @@ domain! {
     /// history, not saved with the project but found again on reopening; it changes nothing
     /// to the sound nor to the track's height (`track.set_height`). The output lists the
     /// tracks whose state changed (none when they already were so); `track.list`
-    /// says which are folded. Refused with `not_found` for a track that does not exist,
-    /// except to unfold a track deleted since.
+    /// says which are folded. Refused with `not_found` for a track that does not exist
+    /// (deleting a track clears its fold).
     "view.fold_track" (kind = "live", undo = "none", destructive = false)
     FoldTrack {
         /// Required: `null` is every track, a missing field is an error.

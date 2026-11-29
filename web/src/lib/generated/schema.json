@@ -18664,7 +18664,7 @@
         "undo": "none"
       },
       {
-        "description": "Fold a track to one line in the arrangement (name, colour, mute, solo), its automation\nlanes out of sight, or unfold it, which gives back its height and the lanes as they\nwere shown; `track: null` is every track. Session state: not undoable, not in the\nhistory, not saved with the project but found again on reopening; it changes nothing\nto the sound nor to the track's height (`track.set_height`). The output lists the\ntracks whose state changed (none when they already were so); `track.list`\nsays which are folded. Refused with `not_found` for a track that does not exist,\nexcept to unfold a track deleted since.",
+        "description": "Fold a track to one line in the arrangement (name, colour, mute, solo), its automation\nlanes out of sight, or unfold it, which gives back its height and the lanes as they\nwere shown; `track: null` is every track. Session state: not undoable, not in the\nhistory, not saved with the project but found again on reopening; it changes nothing\nto the sound nor to the track's height (`track.set_height`). The output lists the\ntracks whose state changed (none when they already were so); `track.list`\nsays which are folded. Refused with `not_found` for a track that does not exist\n(deleting a track clears its fold).",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -25775,7 +25775,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Fold a track to one line in the arrangement (name, colour, mute, solo), its automation\nlanes out of sight, or unfold it, which gives back its height and the lanes as they\nwere shown; `track: null` is every track. Session state: not undoable, not in the\nhistory, not saved with the project but found again on reopening; it changes nothing\nto the sound nor to the track's height (`track.set_height`). The output lists the\ntracks whose state changed (none when they already were so); `track.list`\nsays which are folded. Refused with `not_found` for a track that does not exist,\nexcept to unfold a track deleted since.",
+              "description": "Fold a track to one line in the arrangement (name, colour, mute, solo), its automation\nlanes out of sight, or unfold it, which gives back its height and the lanes as they\nwere shown; `track: null` is every track. Session state: not undoable, not in the\nhistory, not saved with the project but found again on reopening; it changes nothing\nto the sound nor to the track's height (`track.set_height`). The output lists the\ntracks whose state changed (none when they already were so); `track.list`\nsays which are folded. Refused with `not_found` for a track that does not exist\n(deleting a track clears its fold).",
               "properties": {
                 "folded": {
                   "description": "Folded, or unfolded.",
@@ -37848,7 +37848,7 @@
               "uniqueItems": true
             },
             "folded": {
-              "description": "The tracks folded to one line in the arrangement (#198): what a producer is not\nworking on. The screen's, so never in the project nor the history. Not written when\nno track is folded, so that a build from before it reads the file.",
+              "description": "The tracks folded to one line in the arrangement (#198): what a producer is not\nworking on. The screen's, so never in the project nor the history. Not written when\nno track is folded, so that a build from before it reads the file; with one, that build\ntakes the file for unreadable and uses the default session, as for every field added.",
               "items": {
                 "$ref": "#/$defs/TrackId"
               },

@@ -16,9 +16,9 @@
   import { trackMenuItems } from '../../lib/track-menu'
   import { armTrack, foldTrack, renameTrack, selectTrack, setMute, setSolo, setTrackHeight, setVolume } from '../../lib/track-commands'
   import { parseGainEntry } from '../../lib/value-entry'
-  import { CLIP_ROW_MAX, CLIP_ROW_MIN, clampClipRow } from './automation/layout'
+  import { CLIP_ROW_MAX, CLIP_ROW_MIN } from './automation/layout'
   import { heightKey, volumeKey } from './lane-keys'
-  import { atDetent } from './track-heights'
+  import { draggedHeight } from './track-heights'
 
   let {
     entry,
@@ -192,7 +192,7 @@
   // While the pointer moves the row follows locally (header and timeline); the release sends one command (#490).
   function onHandleMove(event: PointerEvent) {
     if (!resize || event.pointerId !== resize.id) return
-    ui.laneHeightPreview = { track: entry.id, height: atDetent(clampClipRow(resize.from + event.clientY - resize.y), base) }
+    ui.laneHeightPreview = { track: entry.id, height: draggedHeight(resize.from, event.clientY - resize.y, base) }
   }
   function onHandleUp(event: PointerEvent) {
     if (!resize || event.pointerId !== resize.id) return

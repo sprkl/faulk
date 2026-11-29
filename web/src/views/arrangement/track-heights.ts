@@ -38,6 +38,12 @@ export function stepPreset(height: number | null, base: number, direction: 1 | -
   return found[0] ?? null
 }
 
+/**
+ * The height a drag of the handle by `dy` pixels gives a row of height `from`. A press that barely moves leaves it as it is,
+ * also near a preset (#198): a jitter writes no height.
+ */
+export const draggedHeight = (from: number, dy: number, base: number): number => (Math.abs(dy) < DETENT_PX ? from : atDetent(clampClipRow(from + dy), base))
+
 /** A dragged height, held on a preset within `DETENT_PX`. */
 export const atDetent = (height: number, base: number): number =>
   [base, ...PRESETS.map((preset) => shownHeight(preset, base))].find((stop) => Math.abs(stop - height) <= DETENT_PX) ?? height

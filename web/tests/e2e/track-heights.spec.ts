@@ -323,9 +323,43 @@ test('heights by name: the keys, the menu, the handle that holds, and all tracks
   await page.getByTestId('arr-more').click()
   await page.getByTestId('ctx-more-heights').click()
   await page.getByTestId('ctx-height-all-large').click()
-  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(page.getByTestId('refusal-toast')).toBeVisible()
   expect(await heights(page)).toEqual([44, 22, 44, 44])
   await core(page).run({ type: 'history.end_group' })
+  expect(errors).toEqual([])
+})
+
+test('a track the launch grid holds keeps its way back on its one line', async ({ page }) => {
+  const { errors } = watch(page)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const [a, b] = await start(page, 2)
+  await core(page).run({ type: 'clip.create', track: a, at: { at: 'arrangement', start: 0 }, length: 4 * BAR })
+  await core(page).run({ type: 'scene.create' })
+  const scene = await page.evaluate(
+    () => Object.keys((window as unknown as { __faulkView(): { project: { scenes: object } } }).__faulkView().project.scenes)[0]!,
+  )
+  await core(page).run({ type: 'clip.create', track: a, at: { at: 'slot', scene } })
+  await core(page).run({ type: 'launch.scene', scene })
+  const back = row(page, 0).getByTestId('arr-back-track')
+  await expect(back).toBeVisible({ timeout: 15_000 })
+  for (const [track, folded] of [
+    [a, true],
+    [a, false],
+    [b, true],
+  ] as const) {
+    await core(page).run({ type: 'view.fold_track', track, folded })
+    await level(page)
+    await expect(back).toBeVisible()
+  }
+  await core(page).run({ type: 'view.fold_track', track: a, folded: true })
+  await core(page).run({ type: 'track.arm', track: a, armed: true })
+  await level(page)
+  await core(page).run({ type: 'view.fold_track', track: a, folded: false })
+  await core(page).run({ type: 'track.set_height', track: a, height: 28 })
+  await level(page)
+  await core(page).run({ type: 'view.fold_track', track: a, folded: true })
+  await back.click()
+  await expect(back).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
@@ -460,6 +494,7 @@ test('a track folded while its lane is in use lets go of it: points, value field
   await expect(page.locator('[aria-modal=true]')).toHaveCount(1)
   await fold(true)
   await expect(page.locator('[aria-modal=true]')).toHaveCount(0)
+  await expect(row(page, 0).getByTestId('arr-track')).toBeFocused()
   await fold(false)
   await expect(page.locator('[aria-modal=true]')).toHaveCount(0)
 

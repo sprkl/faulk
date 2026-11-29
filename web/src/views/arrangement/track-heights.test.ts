@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { blocksInBox, hitBlock, laneTop, rowAt, type Block } from './arrangement'
 import { ADD_ROW, CLIP_ROW_MAX, CLIP_ROW_MIN, FOLDED_ROW, LANE_ROW, layoutOf, rowIndexAt } from './automation/layout'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
-import { atDetent, LARGE_ROW, presetHeight, presetOf, PRESETS, stepPreset } from './track-heights'
+import { atDetent, draggedHeight, LARGE_ROW, presetHeight, presetOf, PRESETS, stepPreset } from './track-heights'
 
 // #198: the height presets, the detents of the handle, and the layout of folded tracks.
 
@@ -115,6 +115,13 @@ describe('the height presets', () => {
     expect(stepPreset(null, 28, -1)).toBeNull()
     expect(stepPreset(null, 28, 1)).toBe('large')
     expect(stepPreset(LARGE_ROW, 28, -1)).toBe('normal')
+  })
+  it('leave a row as it is for a press that barely moves, also near a preset, and within the bounds past it', () => {
+    for (const from of [98, 94, 45, 28, 176]) for (const dy of [0, 1, -2]) expect(draggedHeight(from, dy, 44)).toBe(from)
+    expect(draggedHeight(98, -3, 44)).toBe(LARGE_ROW)
+    expect(draggedHeight(98, 10, 44)).toBe(108)
+    expect(draggedHeight(44, -100, 44)).toBe(CLIP_ROW_MIN)
+    expect(draggedHeight(44, 500, 44)).toBe(CLIP_ROW_MAX)
   })
   it('hold the handle within 3 px, and nowhere else', () => {
     for (const base of [44, 28]) {
