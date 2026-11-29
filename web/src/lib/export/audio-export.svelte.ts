@@ -254,8 +254,9 @@ export class AudioExport {
 
   /**
    * `project.export_audio` ran and the project accepted it. Run by the Export button
-   * (`start`) it begins the render; run by anyone else (an agent), it opens the dialog with its
-   * settings, because the file dialog of a browser needs the click of a user.
+   * (`start`) it begins the render; run by anyone else (the palette, the project menu), it opens the dialog with its
+   * settings, because the file dialog of a browser needs the click of a user. An agent's call never gets here: it is
+   * answered `unavailable` (`NEEDS_A_CLICK`).
    */
   request(request: ExportRequest) {
     if (this.confirming) {
