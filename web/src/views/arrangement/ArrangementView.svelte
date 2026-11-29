@@ -59,7 +59,7 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap } from '../piano-roll/roll'
-  import { MAX_GOTO_BAR, PPQ, barTicks, beatTicks } from '../transport/time'
+  import { MAX_GOTO_BAR, barTicks, beatTicks } from '../transport/time'
   import {
     cursorJumpKey,
     itemAt,
@@ -2327,7 +2327,7 @@
     const entry = cursorPos ? entries[cursorPos.row] : undefined
     if (!cursorPos || !entry) return ''
     const into = cursorPos.tick % bar
-    const vars = { track: trackLabel(entry, t), bar: Math.floor(cursorPos.tick / bar) + 1, beat: Number((into / PPQ + 1).toFixed(2)) }
+    const vars = { track: trackLabel(entry, t), ...barBeat(cursorPos.tick) }
     return into === 0 ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
   })
 
