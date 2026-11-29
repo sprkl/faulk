@@ -238,7 +238,10 @@ pub struct LanePoints {
 pub struct LoopState {
     /// The loop region, `null` for none.
     pub loop_region: Option<TickLoop>,
-    /// Whether the transport loops; only with a region.
+    /// Whether the transport loops; only with a region. Written only when the loop has no
+    /// region at that moment (an edit emptied it and turned it off), and off when the region
+    /// is removed; over a region the
+    /// switch stays as the user left it (#1041).
     pub loop_enabled: bool,
 }
 
@@ -626,7 +629,7 @@ domain! {
     /// placements as `arrangement.restore` does (`edits`, may be empty here), replace the
     /// points of the named automation lanes by exactly those given (`lanes`, a value kept as
     /// it is, within the parameter's range), put the loop settings back (`transport`,
-    /// absent: untouched), the section markers at their ticks (`markers`), the starting key
+    /// absent: untouched; the loop switch stays as the user left it over a region; it is written only when the loop has no region (the undo of an emptying edit turns it back on) or when the region is removed (off), #1041), the section markers at their ticks (`markers`), the starting key
     /// and the key changes (`keys`, whole, absent: untouched) and the time signatures
     /// (`meter`, whole, the starting one first at tick 0, empty: untouched), in one history
     /// entry and all or nothing. The changes are written as given: whether each starts a bar is
@@ -1578,8 +1581,16 @@ fn commit_time(
         }
     }
     let current = &project.transport;
-    let loop_inverse = extra
-        .transport
+    // The loop switch is a setting outside the history (#473): an edit of the region, an
+    // undo and a redo leave it as the user set it. Only a loop without a region has to be
+    // given its switch back (the edit emptied it and turned it off), and none without a
+    // region is off (#1041).
+    let transport = extra.transport.map(|(region, enabled)| match region {
+        None => (None, false),
+        Some(_) if current.loop_region.is_some() => (region, current.loop_enabled),
+        Some(_) => (region, enabled),
+    });
+    let loop_inverse = transport
         .filter(|new| *new != (current.loop_region, current.loop_enabled))
         .map(|_| LoopState {
             loop_region: as_tick_loop(current.loop_region),
@@ -1648,7 +1659,7 @@ fn commit_time(
             lane: id,
         });
     }
-    if let (Some((region, enabled)), Some(_)) = (extra.transport, &loop_inverse) {
+    if let (Some((region, enabled)), Some(_)) = (transport, &loop_inverse) {
         state.project.transport.loop_region = region;
         state.project.transport.loop_enabled = enabled;
         events.push(ProjectEvent::LoopChanged {
