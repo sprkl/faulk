@@ -805,6 +805,7 @@ fn a_scene_sent_to_the_arrangement_refuses_an_occupied_place() {
         start: Tick(1000),
         linked: false,
         if_occupied: how,
+        length: None,
     };
     refused_when_it_carves(
         &state,
@@ -831,6 +832,7 @@ fn a_scene_sent_to_the_arrangement_refuses_an_occupied_place() {
         start: Tick(40_000),
         linked: false,
         if_occupied: arrangement::IfOccupied::Refuse,
+        length: None,
     };
     run(&a(on_free_ground), &mut free, &mut fresh_context()).unwrap();
     assert_ne!(free, state);
@@ -870,6 +872,7 @@ fn only_a_move_to_another_track_can_skip() {
             start: Tick(40_000),
             linked: false,
             if_occupied: skip,
+            length: None,
         },
         arrangement::Command::Resize {
             placement: f.a.clone(),

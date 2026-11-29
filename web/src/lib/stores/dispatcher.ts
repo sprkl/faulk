@@ -841,6 +841,13 @@ export class Dispatcher {
     return ran.status === 'applied' || ran.status === 'started'
   }
 
+  /** `run` that hands back the command's output when it was applied (its ids, its length), `null` when it was refused. */
+  runWithOutput(command: Command, options: RunOptions = {}): unknown {
+    const ran = this.execute(command, options)
+    if (ran.status !== 'applied') return null
+    return ran.output ?? {}
+  }
+
   /**
    * Runs an agent's command (AG-1) through the same path as a user's (`run`): the history records it as
    * `author`, its refusals go back to the agent (no toast), its undo is the user's. The commands the page

@@ -17,6 +17,7 @@ mod agent_turn;
 mod arrangement;
 mod arrangement_audio;
 mod arrangement_grid;
+mod arrangement_section;
 mod arrangement_time;
 mod arrangement_tracks;
 mod audio_clip;

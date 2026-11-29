@@ -432,6 +432,19 @@
     return () => (ui.pickedPlacements = [])
   })
   const selectedIds = $derived(new Set(selection.map((b) => b.id)))
+  // The placements a scene just sent from the grid made (#987): selected as soon as the timeline holds them, the first brought
+  // into view. A request none of whose placements exist (an undo before the timeline opened) waits: identifiers are never reused.
+  $effect(() => {
+    const wanted = ui.pendingPick
+    if (!wanted) return
+    const found = blocks.filter((b) => wanted.includes(b.id))
+    // Kept until some of them show: the project may be read a moment after the send, and identifiers are never reused.
+    if (found.length === 0) return
+    ui.pendingPick = null
+    picked = new Set(found.map((b) => b.id))
+    const first = [...found].sort((x, y) => x.start - y.start || x.row - y.row)[0]
+    if (first) void focusItem(first.id)
+  })
   /** The selected points, kept to the points the lane still has, earliest first. */
   const autoSel = $derived.by(() => {
     const pick = autoPick
@@ -1513,7 +1526,7 @@
         { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), separator: true, run: () => duplicate(false) },
         { id: 'duplicate-linked', label: t('arrangement.duplicateLinked'), shortcut: mod(['Shift', 'D']), run: () => duplicate(true) },
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
-        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size !== 1, run: openLengthen },
+        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size === 0, run: openLengthen },
         { id: 'split', label: t('arrangement.split'), shortcut: mod(['E']), disabled: cuts.length === 0, run: () => splitSelected() },
         {
           id: 'move-up',
@@ -1657,13 +1670,19 @@
   }
   // --- lengthen to (#915) -----------------------------------------------------------------------------------------
   /** The clip being lengthened, and the first bar the field accepts (the one after the clip's end): the rule of "Repeat until". */
-  let lengthening = $state<{ id: string; min: number } | null>(null)
+  let lengthening = $state<{ id: string; ids: string[]; min: number } | null>(null)
+  /**
+   * Opens the field for the clip the keyboard focus is on when it is not selected (#805), else for the whole selection (#987:
+   * a section sent from the grid is selected whole, and lengthens whole). The first bar it accepts is the one after the end of
+   * the clip that ends last, so that no clip is asked to shrink.
+   */
   function openLengthen() {
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.block
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
-    const block = focused ?? (selection.length === 1 ? selection[0] : undefined)
-    if (!block) return announce(t('arrangement.saidLengthenOne'))
-    lengthening = { id: block.id, min: Math.floor(block.end / bar) + 1 }
+    const targets = focused ? [focused] : [...selection]
+    if (targets.length === 0) return announce(t('arrangement.saidLengthenOne'))
+    const min = Math.max(...targets.map((b) => Math.floor(b.end / bar) + 1))
+    lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min }
   }
   /** The end of the clip goes to the end of the bar, in one `arrangement.resize`: its content repeats, no other clip is carved. */
   function lengthenTo(barNumber: number) {
@@ -1674,6 +1693,7 @@
     const source = blocks.find((b) => b.id === target.id)
     if (!source) return
     const to = barNumber * bar
+    if (target.ids.length > 1) return lengthenMany(target.ids, barNumber)
     // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end stops at its clip's
     // last frame, so the page cannot tell where it lands: the core decides (refusal toast).
     const inTheWay = source.audio ? null : repeatCovers(source, to, blocks)
@@ -1685,6 +1705,29 @@
     if (!now || now.end === source.end) return announce(t('arrangement.saidCannotResize'))
     // The bar actually reached: an audio clip stops at its file's last frame.
     announce(t(withClip ? 'arrangement.saidLengthenedWithClip' : 'arrangement.saidLengthened', { bar: barsOf(now).to }))
+  }
+  /**
+   * "Lengthen to" for several clips (#987): one `arrangement.resize` each, in one history entry, all or nothing. Nothing is
+   * sent when a clip of the selection would run over another clip that is not part of it (#863), the one in the way is named.
+   */
+  function lengthenMany(ids: string[], barNumber: number) {
+    const to = barNumber * bar
+    const sources = ids.map((id) => blocks.find((b) => b.id === id)).filter((b): b is Block => !!b)
+    if (sources.length === 0) return
+    const rest = blocks.filter((b) => !ids.includes(b.id))
+    for (const source of sources) {
+      const inTheWay = source.audio ? null : repeatCovers(source, to, rest)
+      if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
+    }
+    const done = inGroup(sources.map((b) => resizePlacement(b.id, 'end', to, 'refuse')))
+    if (!done.ok) return
+    // An audio clip stops at the end of its file: only the clips that reached the bar are counted.
+    const reached = sources.filter((b) => (current(b.id)?.end ?? 0) >= to).length
+    announce(
+      reached === sources.length
+        ? t('arrangement.saidLengthenedMany', { n: reached, bar: barNumber })
+        : t('arrangement.saidLengthenedSome', { n: reached, total: sources.length, bar: barNumber }),
+    )
   }
   /**
    * The "More" menu of the toolbar (#575): the actions that are not needed at every step of making a track, with their
@@ -1719,7 +1762,7 @@
           id: 'more-lengthen',
           label: t('arrangement.lengthenUntil'),
           shortcut: mod(['Shift', 'L']),
-          disabled: selection.length !== 1,
+          disabled: selection.length === 0,
           run: () => {
             returnFocus = button
             openLengthen()
@@ -3394,7 +3437,9 @@
   open={lengthening !== null}
   name="lengthen"
   title={t('arrangement.lengthenTitle')}
-  label={t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
+  label={lengthening && lengthening.ids.length > 1
+    ? t('arrangement.lengthenLabelMany', { n: lengthening.ids.length, min: lengthening.min })
+    : t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
   invalid={t('arrangement.lengthenInvalid', { min: lengthening?.min ?? 1, max: MAX_GOTO_BAR })}
   go={t('arrangement.lengthenGo')}
   cancel={t('arrangement.repeatCancel')}
