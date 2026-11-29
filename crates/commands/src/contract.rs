@@ -330,7 +330,9 @@ impl Meta {
 pub enum Undo<C> {
     /// Applying this command restores the state as it was before the command, with
     /// its own events for the interface. Exact because a state is always valid: the
-    /// previous value passes the command's checks again.
+    /// previous value passes the command's checks again. Where a state may hold what the
+    /// commands refuse to put (a time-signature change inside a bar, from a merged file), the
+    /// inverse is one that does not check it (#999).
     Inverse(Box<C>),
     /// Nothing to undo.
     None,

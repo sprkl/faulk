@@ -105,6 +105,7 @@ fn an_edit_that_would_leave_a_later_change_inside_a_bar_names_its_bar() {
     let start = Command::Transport(transport::Command::SetTimeSignature {
         numerator: 5,
         denominator: 4,
+        restore: false,
     });
     let err = run(&start, &mut s, &mut ctx).unwrap_err();
     assert!(message(&err).contains("at bar 5 "), "{}", message(&err));
@@ -113,6 +114,7 @@ fn an_edit_that_would_leave_a_later_change_inside_a_bar_names_its_bar() {
     let start = Command::Transport(transport::Command::SetTimeSignature {
         numerator: 2,
         denominator: 4,
+        restore: false,
     });
     run(&start, &mut s, &mut ctx).unwrap();
     assert_eq!(
@@ -156,6 +158,7 @@ fn key_changes_stay_at_their_ticks_and_do_not_block_an_edit() {
     let three = Command::Transport(transport::Command::SetTimeSignature {
         numerator: 3,
         denominator: 4,
+        restore: false,
     });
     run(&three, &mut s, &mut ctx).unwrap();
     run(
@@ -181,6 +184,7 @@ fn a_change_already_off_a_bar_line_does_not_block_other_edits() {
     let start = Command::Transport(transport::Command::SetTimeSignature {
         numerator: 3,
         denominator: 4,
+        restore: false,
     });
     run(&start, &mut s, &mut ctx).unwrap();
     run(
