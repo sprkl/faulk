@@ -24,7 +24,7 @@ use project::file::{DirEntry, FileSystem, FsError, MemFs};
 
 mod pack;
 mod save;
-use project::{IdGenerator, Project, ProjectId};
+use project::{IdGenerator, Project, ProjectId, TrackId};
 pub use save::{Mode, Saver};
 use serde::Serialize;
 
@@ -199,7 +199,9 @@ impl Core {
     /// of its own, one after the other. Changes nothing in the project nor in the page's
     /// engine stream.
     pub fn export_job(&self, json: &[u8]) -> (ExportReport, Vec<u8>) {
-        use commands::export::{ExportBitDepth, ExportError, ExportRegion, ExportSettings, job};
+        use commands::export::{
+            ExportBitDepth, ExportError, ExportRegion, ExportSettings, job_muting,
+        };
         #[derive(serde::Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Request {
@@ -217,6 +219,17 @@ impl Core {
             /// are read, and the range is bounded by `MAX_ANALYZE_SECS`.
             #[serde(default)]
             analysis: bool,
+            /// A render of `project.measure_audio` (#1005): `from_bar` and `to_bar` (both
+            /// required) and `without` are read, and the range is bounded as the command
+            /// bounds it. The other export fields are refused.
+            #[serde(default)]
+            measure: bool,
+            /// The tracks `project.measure_audio` mutes in its second render.
+            #[serde(default)]
+            without: Vec<TrackId>,
+            /// With `measure`: this job is the second render, the tracks of `without` muted.
+            #[serde(default)]
+            muted: bool,
         }
         let refused = |error| (ExportReport::Refused { error }, Vec::new());
         let request = match serde_json::from_slice::<Request>(json) {
@@ -229,7 +242,44 @@ impl Core {
             }
         };
         let state = &self.synced.state;
-        let settings = if request.analysis {
+        let invalid = |field: &str, message: &str| {
+            refused(commands::CommandError::Invalid {
+                field: field.into(),
+                message: message.into(),
+            })
+        };
+        let mut muted = Vec::new();
+        if !request.measure && (request.muted || !request.without.is_empty()) {
+            return invalid("measure", "without and muted go with a measure only");
+        }
+        let settings = if request.measure {
+            let given = request.region.is_some()
+                || request.bit_depth.is_some()
+                || request.sample_rate.is_some()
+                || request.analysis;
+            if given {
+                return invalid(
+                    "measure",
+                    "a measure takes only from_bar, to_bar, without and muted",
+                );
+            }
+            let (Some(from_bar), Some(to_bar)) = (request.from_bar, request.to_bar) else {
+                return invalid("from_bar", "a measure needs from_bar and to_bar");
+            };
+            match commands::export::measure_plan(&state.project, from_bar, to_bar, &request.without)
+            {
+                Ok((plan, without)) => {
+                    if request.muted {
+                        if without.is_empty() {
+                            return invalid("muted", "a second render needs tracks to mute");
+                        }
+                        muted = without;
+                    }
+                    plan.settings
+                }
+                Err(error) => return refused(error),
+            }
+        } else if request.analysis {
             let given = request.region.is_some()
                 || request.bit_depth.is_some()
                 || request.sample_rate.is_some();
@@ -257,7 +307,7 @@ impl Core {
                 Err(error) => return refused(error),
             }
         };
-        match job(&state.project, &state.session, settings) {
+        match job_muting(&state.project, &state.session, settings, &muted) {
             Ok(job) => {
                 let setup_len = job.setup.len() as u32;
                 let start_len = job.start.len() as u32;
@@ -375,6 +425,16 @@ impl Core {
         let stage: Option<commands::levels::AnalysisStage> =
             serde_json::from_slice(json).map_err(|_| StoredJsonError)?;
         self.synced.ctx.analysis = stage;
+        Ok(())
+    }
+
+    /// Stages the measures of the offline renders for the next `project.measure_audio`
+    /// (#1005), as the JSON of a [`commands::levels::MeasureStage`], replacing one staged
+    /// before. `None` (JSON `null`) clears it. Nothing is staged when the JSON is not that.
+    pub fn stage_measure(&mut self, json: &[u8]) -> Result<(), StoredJsonError> {
+        let stage: Option<commands::levels::MeasureStage> =
+            serde_json::from_slice(json).map_err(|_| StoredJsonError)?;
+        self.synced.ctx.measure = stage;
         Ok(())
     }
 
@@ -1011,6 +1071,25 @@ pub unsafe extern "C" fn pw_stage_analysis(core: *mut Core, len: u32) -> i32 {
     unsafe {
         with_core(core, |core| {
             match with_inbox(len, |json| core.stage_analysis(json)) {
+                Ok(()) => 0,
+                Err(StoredJsonError) => ERR_BAD_INPUT,
+            }
+        })
+    }
+}
+
+/// [`Core::stage_measure`] with the JSON in the first `len` bytes of the inbox: 0, or
+/// [`ERR_BAD_INPUT`] (nothing staged). The measures are taken by running
+/// `project.measure_audio`.
+///
+/// # Safety
+/// `core` must be null or a live pointer from [`pw_new`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn pw_stage_measure(core: *mut Core, len: u32) -> i32 {
+    // SAFETY: forwarded from this function's contract.
+    unsafe {
+        with_core(core, |core| {
+            match with_inbox(len, |json| core.stage_measure(json)) {
                 Ok(()) => 0,
                 Err(StoredJsonError) => ERR_BAD_INPUT,
             }

@@ -349,3 +349,71 @@ describe('the export of audio clips (#647)', () => {
     expect(done.peak).toBe(0)
   })
 })
+
+describe('project.measure_audio through the shipped modules (#1005)', () => {
+  /** Renders a measure's job as the page's analyzer does and returns the levels the Worker posts. */
+  async function measured(core: ProjectCore, request: ExportRequest, folder: Dir) {
+    const job = core.exportJob(request)
+    if (job.status !== 'ready') throw new Error(`not ready: ${JSON.stringify(job)}`)
+    const messages: FromExport[] = []
+    await renderExport(
+      {
+        type: 'start',
+        module: engine.slice(0),
+        sampleRate: job.plan.settings.sample_rate,
+        bits: 24,
+        bodyFrames: job.plan.body_frames,
+        setup: job.setup.slice().buffer,
+        start: job.start.slice().buffer,
+        stop: job.stop.slice().buffer,
+        folder: folder as unknown as FileSystemDirectoryHandle,
+        analysis: true,
+      },
+      (message) => messages.push(message),
+    )
+    const done = messages.find((m) => m.type === 'done')
+    if (done?.type !== 'done' || !done.levels) throw new Error(`no levels: ${JSON.stringify(messages.at(-1))}`)
+    return { job, levels: done.levels }
+  }
+
+  it('renders twice, the second with a track muted, and the core answers the levels and the gap', async () => {
+    // Two audio tracks playing the same half-scale tone: together full scale, one muted 6 dB down.
+    const core = audioSong()
+    const created = core.run({ type: 'track.create', kind: 'audio' })
+    if (created.report.status !== 'applied' || created.report.output.type !== 'track.create') throw new Error(JSON.stringify(created.report))
+    const second = created.report.output.track
+    const placed = core.run({ type: 'clip.import_audio', track: second, media: MEDIA, at: { at: 'arrangement', start: 0 } })
+    if (placed.report.status !== 'applied') throw new Error(JSON.stringify(placed.report))
+    const before = JSON.stringify(core.project())
+    const history = JSON.stringify(core.history())
+    const folder = folderWith(toneWav())
+    const fields = { from_bar: 1, to_bar: 1, without: [second] }
+    const mix = await measured(core, { ...fields, measure: true }, folder)
+    const muted = await measured(core, { ...fields, measure: true, muted: true }, folder)
+    expect(muted.job.tracks).toEqual(mix.job.tracks)
+    core.stageMeasure({
+      start_tick: mix.job.plan.start_tick,
+      end_tick: mix.job.plan.end_tick,
+      slots: mix.job.tracks,
+      without: fields.without,
+      mix: { master: mix.levels.master, silenced_frames: mix.levels.silenced, reduction: mix.levels.reduction },
+      without_mix: { master: muted.levels.master, silenced_frames: muted.levels.silenced, reduction: muted.levels.reduction },
+    })
+    const { report } = core.run({ type: 'project.measure_audio', ...fields })
+    if (report.status !== 'applied' || report.output.type !== 'project.measure_audio') throw new Error(JSON.stringify(report))
+    const out = report.output
+    expect(out.duration_secs).toBeCloseTo(2, 9)
+    // Before the output protection: the full-scale sum reads 0 dBFS, and the protection says it engaged.
+    expect(out.mix.peak_db).toBeCloseTo(0, 1)
+    expect(out.mix.rms_db).toBeCloseTo(20 * Math.log10(1 / Math.SQRT2), 1)
+    expect(out.mix.limiter_reduction_db).toBeGreaterThan(0)
+    expect(out.without_mix?.rms_db).toBeCloseTo(20 * Math.log10(0.5 / Math.SQRT2), 1)
+    expect(out.without_mix?.limiter_reduction_db).toBe(0)
+    expect(out.rms_gap_db).toBeCloseTo(20 * Math.log10(2), 1)
+    expect(out.without).toEqual([second])
+    // Nothing of the project, its session or its history moved; the measure is taken once.
+    expect(JSON.stringify(core.project())).toBe(before)
+    expect(JSON.stringify(core.history())).toBe(history)
+    expect(core.run({ type: 'project.measure_audio', ...fields }).report.status).toBe('refused')
+  })
+})

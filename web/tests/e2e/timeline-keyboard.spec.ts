@@ -16,13 +16,17 @@ const run = (page: Page, command: object) => page.evaluate((c) => (window as unk
 const hooks = (page: Page) => page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)
 /** How many entries the history holds (done, not undone): one key, one entry. */
 const done = (page: Page) => page.evaluate(() => (window as unknown as { __faulkHistory(): { undo: unknown[] } }).__faulkHistory().undo.length)
-const blocks = async (page: Page): Promise<{ id: string; row: number; start: number; clip: string }[]> =>
+const blocks = async (page: Page): Promise<{ id: string; row: number; start: number; clip: string; length: number }[]> =>
   JSON.parse((await page.getByTestId('arrangement').getAttribute('data-blocks')) ?? '[]')
 
-async function start(page: Page) {
+async function start(page: Page, lang: 'en' | 'fr' = 'en') {
+  await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/app')
-  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
+  await page
+    .getByTestId('engine-state')
+    .getByRole('button', { name: /Start audio|Démarrer l/ })
+    .click()
   await engineUp(page, 'Web')
   for (let i = 0; i < 2; i++) {
     await page.getByTestId('add-track').click()
@@ -529,3 +533,114 @@ test('a lone clip is selected from the keyboard by Shift+arrow, then Ctrl+D copi
   await expect(arr).toHaveAttribute('data-block-count', '1')
   expect(errors).toEqual([])
 })
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`Ctrl+G from the free cursor keeps its track and its focus, whichever track is selected (#973, ${lang})`, async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page, lang)
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-zoom-out').click()
+    await clipAt(page, 1, 0)
+    const arr = page.getByTestId('arrangement')
+    await expect(arr).toHaveAttribute('data-block-count', '1')
+    // The selected track (row 2) is not the cursor's track (row 1).
+    await page.getByTestId('arr-track').nth(2).click()
+    await expect(page.getByTestId('arr-track').nth(2)).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('arr-item').first().focus()
+    await page.keyboard.press('Escape')
+    const cursor = page.getByTestId('arr-cursor')
+    await expect(cursor).toBeFocused()
+    await expect(cursor).toHaveAttribute('data-row', '1')
+    await page.keyboard.press('Control+g')
+    await page.keyboard.type('9')
+    await page.keyboard.press('Enter')
+    await expect(cursor).toHaveAttribute('data-tick', String(8 * 3840))
+    await expect(cursor).toHaveAttribute('data-row', '1')
+    await expect(cursor).toBeFocused()
+    // The arrows act without a click.
+    await page.keyboard.press('ArrowRight')
+    await expect(cursor).toHaveAttribute('data-tick', String(9 * 3840))
+    await page.keyboard.press('ArrowLeft')
+    await expect(cursor).toHaveAttribute('data-tick', String(8 * 3840))
+    await page.keyboard.press('ArrowUp')
+    await expect(cursor).toHaveAttribute('data-row', '0')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(cursor).toHaveAttribute('data-row', '2')
+    await expect(cursor).toBeFocused()
+    // From the ruler row too: the cursor stays on the ruler.
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    await page.keyboard.press('ArrowUp')
+    await expect(cursor).toHaveAttribute('data-row', '-1')
+    await page.keyboard.press('Control+g')
+    await page.keyboard.type('3')
+    await page.keyboard.press('Enter')
+    await expect(cursor).toHaveAttribute('data-tick', String(2 * 3840))
+    await expect(cursor).toHaveAttribute('data-row', '-1')
+    await expect(cursor).toBeFocused()
+    expect(errors).toEqual([])
+  })
+
+  test(`Alt+Shift+Left never shrinks a placement below one snap step: alone, in a selection, off the grid (#973, ${lang})`, async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page, lang)
+    test.skip((await hooks(page)) !== 'function', 'the history is counted through the hook of the dev server')
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-snap').selectOption('bar')
+    await clipAt(page, 0, 0)
+    await clipAt(page, 1, 2)
+    const arr = page.getByTestId('arrangement')
+    await expect(arr).toHaveAttribute('data-block-count', '2')
+    const lengths = async () => (await blocks(page)).map((b) => b.length)
+    const said = page.getByTestId('arr-said')
+    const refused =
+      lang === 'en'
+        ? /^Not resized: .*, bars 1 to 1, cannot be shorter than one snap step/
+        : /^Non redimensionné : .*, mesures 1 à 1, ne peut pas être plus court/
+    const refusedAny = lang === 'en' ? /^Not resized: .*cannot be shorter than one snap step/ : /^Non redimensionné : .*ne peut pas être plus court/
+    expect(await lengths()).toEqual([3840, 3840])
+    const before = await done(page)
+    // Alone: refused and said, nothing sent.
+    await page.getByTestId('arr-item').first().focus()
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    await expect(said).toHaveText(refused)
+    expect(await lengths()).toEqual([3840, 3840])
+    // In a selection of two one-bar placements: the same.
+    await page.keyboard.press('Control+a')
+    await expect(arr).toHaveAttribute('data-selected-count', '2')
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    expect(await lengths()).toEqual([3840, 3840])
+    expect(await done(page)).toBe(before)
+    // A mixed selection is all or nothing (#867): the placement of two bars does not shrink alone.
+    const [long] = await blocks(page)
+    await run(page, { type: 'arrangement.resize', placement: long!.id, edge: 'end', to: 3840 * 2 })
+    await expect.poll(lengths).toEqual([3840 * 2, 3840])
+    const mixed = await done(page)
+    await page.keyboard.press('Control+a')
+    await expect(arr).toHaveAttribute('data-selected-count', '2')
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    await expect(said).toHaveText(refusedAny)
+    expect(await lengths()).toEqual([3840 * 2, 3840])
+    expect(await done(page)).toBe(mixed)
+    // A placement of two bars alone still shrinks to one.
+    await clearSelection(page)
+    await expect(arr).toHaveAttribute('data-selected-count', '0')
+    await page.getByTestId('arr-item').first().focus()
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    await expect.poll(lengths).toEqual([3840, 3840])
+    // Off the grid: a placement from tick 3839 to the bar after the next one is not shortened to a tick.
+    const track = await page.evaluate(
+      () => Object.keys((window as unknown as { __faulkView(): { project: { tracks: Record<string, unknown> } } }).__faulkView().project.tracks)[2]!,
+    )
+    await run(page, { type: 'clip.create', track, at: { at: 'arrangement', start: 3839 }, length: 3841 })
+    await expect(arr).toHaveAttribute('data-block-count', '3')
+    const off = (await blocks(page)).find((b) => b.start === 3839)!
+    await page.locator(`[data-testid=arr-item][data-block="${off.id}"]`).focus()
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    await expect(said).toHaveText(refusedAny)
+    expect((await blocks(page)).find((b) => b.start === 3839)!.length).toBe(3841)
+    expect(errors).toEqual([])
+  })
+}
