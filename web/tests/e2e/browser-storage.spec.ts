@@ -516,6 +516,11 @@ test.describe('the project of last time would not reopen (#504)', () => {
     await expect(notice).toContainText('open in another tab', BOOT)
 
     await page.close()
+    // A closed tab gives its Web Lock back a little after `close()` returns (150 closes measured under load: held at the first
+    // look 84 times, up to 4.7 s), and Retry before that is rightly refused again: wait for the lock to be free (#1025).
+    await expect
+      .poll(() => reloaded.evaluate(async () => ((await navigator.locks.query()).held ?? []).some((lock) => (lock.name ?? '').startsWith('faulk.project.'))))
+      .toBe(false)
     await reloaded.getByTestId('notice-retry').click()
     await expect(tracks(reloaded)).toHaveCount(2, BOOT)
     await expect(notice).toHaveCount(0)
