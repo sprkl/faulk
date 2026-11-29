@@ -30,6 +30,7 @@ interface CoreExports {
   pw_stage_stored(core: number, len: number): number
   pw_stage_levels(core: number, len: number): number
   pw_stage_analysis(core: number, len: number): number
+  pw_stage_measure(core: number, len: number): number
   pw_stage_library(core: number, len: number): number
   pw_preset_file(core: number, location: number, len: number): number
   pw_stage_media(core: number, len: number): number
@@ -91,6 +92,28 @@ export interface AnalysisStage {
   silenced_frames: number
   /** The output protection's peak gain reduction, linear in [0, 1]. */
   reduction: number
+}
+
+/** What one offline render of `project.measure_audio` measured of the output (`MeasureReading`, #1005). */
+export interface MeasureReading {
+  /** After the master, before the output protection. */
+  master: MeterReading
+  silenced_frames: number
+  /** The output protection's peak gain reduction, linear in [0, 1]. */
+  reduction: number
+}
+
+/** The measures `project.measure_audio` answers with (`MeasureStage`, #1005). */
+export interface MeasureStage {
+  start_tick: number
+  end_tick: number
+  /** The tracks by engine slot of the render, as the job named them. */
+  slots: string[]
+  /** The tracks the second render muted, as its job was asked for them (the core reads them each once, in display order). */
+  without: string[]
+  mix: MeasureReading
+  /** The second render; `null` when nothing was muted. */
+  without_mix: MeasureReading | null
 }
 
 /** What staging the preset library did (`LibraryReport` in `crates/commands/src/host.rs`, #191). */
@@ -292,6 +315,12 @@ export interface ExportRequest {
   to_bar?: number
   /** The render of `project.analyze_render`: only `from_bar` and `to_bar` go with it; the range is bounded (10 minutes). */
   analysis?: boolean
+  /** A render of `project.measure_audio` (#1005): only `from_bar`, `to_bar` (both required), `without` and `muted` go with it. */
+  measure?: boolean
+  /** The tracks the measure mutes in its second render. */
+  without?: string[]
+  /** With `measure`: this job is the second render, the tracks of `without` muted. */
+  muted?: boolean
 }
 
 /** An export the core prepared: its plan and the two streams of the engine that renders it. */
@@ -690,6 +719,13 @@ export class ProjectCore {
     const len = this.input(JSON.stringify(stage))
     const code = this.exports.pw_stage_analysis(this.live(), len)
     if (code !== 0) throw new CoreError('stage_analysis', code)
+  }
+
+  /** Stages the measures of the offline renders for the next `project.measure_audio` to answer with (once); `null` clears them. */
+  stageMeasure(stage: MeasureStage | null) {
+    const len = this.input(JSON.stringify(stage))
+    const code = this.exports.pw_stage_measure(this.live(), len)
+    if (code !== 0) throw new CoreError('stage_measure', code)
   }
 
   /**
