@@ -1666,6 +1666,7 @@ fn every_field_a_command_takes_as_null_is_nullable_in_its_schema() {
     for expected in [
         ("view.select_track", "track"),
         ("track.set_color", "color"),
+        ("arrangement.marker.set_color", "color"),
         ("mixer.set_volume", "gain_db"),
         ("mixer.set_master_volume", "gain_db"),
     ] {

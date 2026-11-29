@@ -145,6 +145,7 @@ export const paletteCommands = defineFeature(
     'palette.sum.arrangement.marker.add': 'Add a section marker at a position.',
     'palette.sum.arrangement.marker.rename': 'Give a marker another name.',
     'palette.sum.arrangement.marker.move': 'Move a marker to another position.',
+    'palette.sum.arrangement.marker.set_color': 'Change the colour of a marker, or remove it.',
     'palette.sum.arrangement.marker.delete': 'Remove a marker.',
     'palette.sum.automation.lane.create': 'Add a lane that moves a control over time.',
     'palette.sum.automation.lane.delete': 'Remove an automation lane and its points.',
@@ -309,6 +310,7 @@ export const paletteCommands = defineFeature(
 
     'palette.sum.arrangement.marker.rename': 'Donner un autre nom à un marqueur.',
     'palette.sum.arrangement.marker.move': 'Déplacer un marqueur à une autre position.',
+    'palette.sum.arrangement.marker.set_color': 'Changer la couleur d’un marqueur, ou la retirer.',
     'palette.sum.arrangement.marker.delete': 'Retirer un marqueur.',
     'palette.sum.automation.lane.create': 'Ajouter une courbe qui fait bouger un réglage dans le temps.',
     'palette.sum.automation.lane.delete': 'Retirer une courbe d’automation et ses points.',

@@ -104,8 +104,8 @@ use project::limits::{
 };
 use project::{
     AutomationPoint, Clip, ClipContent, ClipId, IdGenerator, KeyChange, LaneId, LoopRegion,
-    MarkerId, MeterPoint, Note, Placement, PlacementId, Project, SampleRate, Scale, SceneId, Span,
-    Tempo, Tick, TickLoop, Track, TrackId,
+    MarkerId, MeterPoint, Note, Placement, PlacementId, Project, Rgb, SampleRate, Scale, SceneId,
+    Span, Tempo, Tick, TickLoop, Track, TrackId,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -693,12 +693,15 @@ domain! {
     /// 2^40). `name` is optional (trimmed, at most 200 characters): left out, empty or only
     /// spaces, the marker is called "Section n", n the first number no marker has (a blank
     /// name means "no name", unlike `arrangement.marker.rename`, which refuses it because it
-    /// has no default to fall back on). Refused with `limit` past 1 024 markers. Undo: `arrangement.marker.delete`.
+    /// has no default to fall back on). `color` is optional (`#rrggbb`; left out or `null`, the
+    /// marker has no colour). Refused with `limit` past 1 024 markers. Undo: `arrangement.marker.delete`.
     "arrangement.marker.add" (kind = "edit", undo = "inverse", destructive = false)
     AddMarker {
         tick: Tick,
         #[serde(default)]
         name: Option<String>,
+        #[serde(default)]
+        color: Option<Rgb>,
     } => {
         /// The marker added.
         marker: MarkerId,
@@ -710,6 +713,23 @@ domain! {
     RenameMarker { marker: MarkerId, name: String } => {
         /// The name before the command.
         previous: String,
+    };
+
+    /// Set a marker's colour (`#rrggbb`, the same colours as a track's; the ruler shows it) or
+    /// remove it with `null`: `color` is required, `null` meaning "no colour". A marker keeps its
+    /// colour when it is renamed, moved, deleted and restored, and when time is inserted or deleted.
+    /// A colour the marker already has changes nothing: no history entry. Undo: set the previous
+    /// colour back.
+    "arrangement.marker.set_color" (kind = "edit", undo = "inverse", destructive = false)
+    SetMarkerColor {
+        marker: MarkerId,
+        /// Required: `null` removes the colour, a missing field is an error.
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[schemars(required, transform = crate::contract::allow_null)]
+        color: Option<Rgb>,
+    } => {
+        /// The colour before the command, `null` for none.
+        previous: Option<Rgb>,
     };
 
     /// Move a marker to the timeline tick `tick` (0 to 2^40). Undo: move it back.
@@ -727,16 +747,26 @@ domain! {
         tick: Tick,
         /// Its name.
         name: String,
+        /// Its colour, `null` for none.
+        color: Option<Rgb>,
     };
 
     /// Bring back a deleted marker with its identifier: the inverse of `arrangement.marker.delete`.
     /// Refused when the identifier is already in use in the project, or for a tick or a name
-    /// `arrangement.marker.add` would refuse. Undo: `arrangement.marker.delete`.
+    /// `arrangement.marker.add` would refuse. `color` is optional: left out, the marker has none.
+    /// Undo: `arrangement.marker.delete`.
     "arrangement.marker.restore" (kind = "edit", undo = "inverse", destructive = false)
-    RestoreMarker { marker: MarkerId, tick: Tick, name: String } => {};
+    RestoreMarker {
+        marker: MarkerId,
+        tick: Tick,
+        name: String,
+        #[serde(default)]
+        color: Option<Rgb>,
+    } => {};
 
     /// List the section markers of the arrangement in timeline order (tick, then
-    /// identifier): each with its identifier, its tick (960 per quarter note) and its name.
+    /// identifier): each with its identifier, its tick (960 per quarter note), its name and its
+    /// colour (`#rrggbb`, `null` for none: the way to read a marker's colour).
     /// A query: changes nothing and never enters the history.
     "arrangement.marker.list" (kind = "query", undo = "none", destructive = false)
     ListMarkers {} => {

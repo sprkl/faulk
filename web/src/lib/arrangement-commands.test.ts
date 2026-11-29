@@ -1,5 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { barStart, duplicatePlacements, movePlacements, moveToTrack, placeFromSlot, placeScene, repeatPlacement, resizePlacement } from './arrangement-commands'
+import {
+  barStart,
+  duplicatePlacements,
+  movePlacements,
+  moveToTrack,
+  placeFromSlot,
+  placeScene,
+  repeatPlacement,
+  resizePlacement,
+  setMarkerColor,
+} from './arrangement-commands'
+
+describe('the colour of a marker (#194)', () => {
+  it('sets a colour or clears it with null, the field always present', () => {
+    expect(setMarkerColor('m', '#4ac495')).toEqual({ type: 'arrangement.marker.set_color', marker: 'm', color: '#4ac495' })
+    expect(setMarkerColor('m', null)).toEqual({ type: 'arrangement.marker.set_color', marker: 'm', color: null })
+  })
+})
 
 describe('sending the grid to the arrangement', () => {
   it('puts a clip on the bar the play position is in', () => {

@@ -54,6 +54,9 @@ const LISTS: Readonly<Record<string, (t: T, x: ChoiceContext) => ClosedChoices>>
   // The inspector's sixteen named colours; the hexadecimal stays reachable behind "Other".
   'track.create.color': (t) => ({ choices: ofColors(t), other: true }),
   'track.set_color.color': (t) => ({ choices: [{ value: NONE, label: t('palette.noColor') }, ...ofColors(t)], other: true }),
+  // The same sixteen colours for a section marker (#194), "No colour" first when it is changed.
+  'arrangement.marker.add.color': (t) => ({ choices: ofColors(t), other: true }),
+  'arrangement.marker.set_color.color': (t) => ({ choices: [{ value: NONE, label: t('palette.noColor') }, ...ofColors(t)], other: true }),
   // The knobs of the device the form is about, named as its panel names them.
   'device.set_param.param': (_t, x) => {
     const d = DEVICES.find((k) => k.kind === x.deviceKind)

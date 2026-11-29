@@ -355,7 +355,7 @@ fn a_project_on_its_bar_lines_keeps_its_plain_inverses() {
 
 /// Every edit that writes the markers, the key changes (the starting key included) or the time
 /// signatures: the random chain below runs each of them.
-const WRITERS: [&str; 16] = [
+const WRITERS: [&str; 17] = [
     "arrangement.delete_time",
     "arrangement.insert_time",
     "arrangement.key_change.move",
@@ -365,6 +365,7 @@ const WRITERS: [&str; 16] = [
     "arrangement.marker.delete",
     "arrangement.marker.move",
     "arrangement.marker.rename",
+    "arrangement.marker.set_color",
     "arrangement.marker.restore",
     "arrangement.restore_time",
     "arrangement.time_signature_change.move",
@@ -508,7 +509,11 @@ impl Rng {
             "arrangement.key_change.move" => A::MoveKeyChange { from_tick, to_tick },
             "arrangement.key_change.remove" => A::RemoveKeyChange { tick: from_tick },
             "arrangement.key_change.set" => A::SetKeyChange { tick, root, mode },
-            "arrangement.marker.add" => A::AddMarker { tick, name: None },
+            "arrangement.marker.add" => A::AddMarker {
+                tick,
+                name: None,
+                color: None,
+            },
             "arrangement.marker.delete" => A::DeleteMarker { marker },
             "arrangement.marker.move" => A::MoveMarker { marker, tick },
             "arrangement.marker.rename" => A::RenameMarker { marker, name: part },
@@ -516,6 +521,11 @@ impl Rng {
                 marker: MarkerId::generate(ids),
                 tick,
                 name: part,
+                color: Some(::project::Rgb::new(0x4a, 0xc4, 0x95)),
+            },
+            "arrangement.marker.set_color" => A::SetMarkerColor {
+                marker,
+                color: [None, Some(::project::Rgb::new(0xf0, 0x80, 0x98))][usize::from(b % 2 == 0)],
             },
             "arrangement.restore_time" => A::RestoreTime {
                 edits: vec![],
@@ -566,7 +576,14 @@ fn every_accepted_edit_of_these_lists_is_undone_and_redone_exactly() {
             let tick = Tick(rng.below(20_000));
             let name = format!("M{n}");
             let id = MarkerId::generate(&mut ids);
-            s.project.markers.insert(id, Marker { tick, name });
+            s.project.markers.insert(
+                id,
+                Marker {
+                    tick,
+                    name,
+                    color: None,
+                },
+            );
         }
         s.project.validate().unwrap();
         let first = s.history.undo.len();

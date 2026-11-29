@@ -49,7 +49,7 @@
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import { arrangementShortcut, isTextTarget, lengthenShortcut, repeatShortcut } from '../../lib/keyboard'
   import { ARRANGEMENT_GESTURES } from '../../lib/palette-gestures'
-  import { MASTER_COLOR, MIN_GAIN_DB, isMidi, trackColor, trackLabel, type DragHooks } from '../../lib/project/tracks'
+  import { MASTER_COLOR, MIN_GAIN_DB, TRACK_COLORS, hueKey, isMidi, trackColor, trackLabel, type DragHooks } from '../../lib/project/tracks'
   import { offTimeline } from '../../lib/off-timeline'
   import { backTrackToArrangement } from '../../lib/scene-commands'
   import { useStores } from '../../lib/stores'
@@ -80,7 +80,16 @@
   import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
   import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
-  import { addMarker, deleteMarker, moveKeyChange, moveMarker, removeKeyChange, renameMarker, setKeyChange } from '../../lib/arrangement-commands'
+  import {
+    addMarker,
+    deleteMarker,
+    moveKeyChange,
+    moveMarker,
+    removeKeyChange,
+    renameMarker,
+    setKeyChange,
+    setMarkerColor,
+  } from '../../lib/arrangement-commands'
   import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
   import {
     blocksOf,
@@ -278,7 +287,7 @@
   /** The section markers (#473), in timeline order. */
   const markers = $derived<MarkerView[]>(
     Object.entries(project.view?.project.markers ?? {})
-      .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name }] : []))
+      .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name, color: m.color ?? null }] : []))
       .sort((a, b) => a.tick - b.tick || (a.id < b.id ? -1 : 1)),
   )
   /** The key changes (#953), in timeline order, each with its short key name ("Dm", "F"). */
@@ -765,11 +774,37 @@
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
     markerDrag = null
+    const { clientX, clientY } = event
+    // The sixteen hues of the tracks and "No colour": the current one ticked. Read again from the project at each opening.
+    const hues = (): MenuItem[] => [
+      {
+        id: 'marker-color-none',
+        label: t('palette.noColor'),
+        detail: marker.color === null ? '✓' : undefined,
+        run: () => run(setMarkerColor(marker.id, null)),
+      },
+      ...TRACK_COLORS.map((color) => {
+        const key = hueKey(color)
+        return {
+          id: `marker-color-${color.slice(1)}`,
+          label: key ? t(key) : color,
+          swatch: color,
+          detail: color === marker.color?.toLowerCase() ? '✓' : undefined,
+          run: () => run(setMarkerColor(marker.id, color)),
+        }
+      }),
+    ]
     ui.openMenu(
       event,
       [
         { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarker(marker) },
         { id: 'marker-rename', label: t('arrangement.markerEdit'), shortcut: chordText(['F2']), run: () => (renaming = { id: marker.id, text: marker.name }) },
+        {
+          id: 'marker-color',
+          label: t('tracks.menu.color'),
+          swatch: marker.color ?? undefined,
+          run: () => ui.openMenuAt(clientX, clientY, hues(), t('arrangement.markerColorTitle')),
+        },
         { id: 'marker-earlier', label: t('arrangement.markerEarlier'), shortcut: chordText(['Alt', '←']), separator: true, run: () => nudgeMarker(marker, -1) },
         { id: 'marker-later', label: t('arrangement.markerLater'), shortcut: chordText(['Alt', '→']), run: () => nudgeMarker(marker, 1) },
         {
@@ -853,6 +888,7 @@
       id: `marker-go-${m.id}`,
       testid: 'ctx-marker-go',
       label: m.name,
+      swatch: m.color ?? undefined,
       detail: positionText(t, meter, m.tick),
       run: () => {
         goToMarker(m)
@@ -3592,8 +3628,10 @@
               <button
                 class="marker"
                 class:dragging={dragged && markerDrag?.moved}
+                class:colored={marker.color}
                 type="button"
                 style:left="{x}px"
+                style:--marker-color={marker.color}
                 title={t('arrangement.markerHint')}
                 aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
@@ -4287,6 +4325,12 @@
     pointer-events: auto;
     cursor: pointer;
     touch-action: none;
+  }
+  /* A coloured marker (#194): a 3 px edge in its colour and a light wash of it behind the name, which keeps the theme's ink (readable on both). */
+  .marker.colored {
+    border-left: 3px solid var(--marker-color);
+    padding-left: 3px;
+    background: color-mix(in srgb, var(--marker-color) 24%, var(--fk-surface-2, var(--fk-bg)));
   }
   .marker.dragging {
     cursor: grabbing;

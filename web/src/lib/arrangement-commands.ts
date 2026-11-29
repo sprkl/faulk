@@ -74,6 +74,7 @@ export const addMarker = (tick: Tick, name?: string): Command =>
   name === undefined ? { type: 'arrangement.marker.add', tick } : { type: 'arrangement.marker.add', tick, name }
 export const renameMarker = (marker: string, name: string): Command => ({ type: 'arrangement.marker.rename', marker, name })
 export const moveMarker = (marker: string, tick: Tick): Command => ({ type: 'arrangement.marker.move', marker, tick })
+export const setMarkerColor = (marker: string, color: string | null): Command => ({ type: 'arrangement.marker.set_color', marker, color })
 export const deleteMarker = (marker: string): Command => ({ type: 'arrangement.marker.delete', marker })
 /** The start of the bar a tick lies in: where a clip sent from the grid is put. */
 export const barStart = (tick: number, bar: number): number => (bar > 0 ? Math.floor(Math.max(0, tick) / bar) * bar : 0)

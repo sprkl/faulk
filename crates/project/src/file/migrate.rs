@@ -51,7 +51,18 @@ pub const MIGRATIONS: &[Migration] = &[
         from: 8,
         apply: v8_to_v9,
     },
+    Migration {
+        from: 9,
+        apply: v9_to_v10,
+    },
 ];
+
+/// Format 10 (#194): a section marker may have a colour (`color`). Nothing in the files changes
+/// (a project of format 9 has none); the number does, so that a build of format 9, which would
+/// refuse the field as corrupt, reports the folder as made by a newer build.
+fn v9_to_v10(mem: &mut MemFs) -> Result<(), String> {
+    set_format(mem, 10)
+}
 
 /// Format 9 (#953): the project may hold key changes (`key_changes`). Nothing in the files
 /// changes (a project of format 8 has none); the number does, so that a build of format 8

@@ -7,6 +7,9 @@
 //! The contract of the marker commands, repeated in their descriptions for agents:
 //!
 //! - **Markers are `edit`s**: undoable and saved with the project (`project.json`).
+//! - A marker may have a colour (#194), optional and absent by default; the same `#rrggbb` as a
+//!   track's (`arrangement.marker.set_color`, or `color` when adding). Every rebuild of a
+//!   marker (delete then restore, which is the undo of a delete) carries it.
 //! - A tick is in `[0, 2^40]`; a name is trimmed, not empty, at most 200 characters. Two
 //!   markers may stand on the same tick.
 //! - A section marker is not the transport's cue (the point `transport.seek` sets and
@@ -19,7 +22,7 @@
 
 use crate::contract::{CommandError, Context, Outcome, ProjectEvent, State, Undo};
 use project::limits::{MAX_MARKERS, MAX_NAME_CHARS, MAX_TICK};
-use project::{Marker, MarkerId, Tick};
+use project::{Marker, MarkerId, Rgb, Tick};
 
 /// A section marker as `arrangement.marker.list` answers it.
 #[derive(
@@ -30,6 +33,8 @@ pub struct MarkerInfo {
     pub marker: MarkerId,
     pub tick: Tick,
     pub name: String,
+    /// Its colour, `null` for none.
+    pub color: Option<Rgb>,
 }
 
 /// The prefix of a marker's default name ("Section 3").
@@ -115,7 +120,13 @@ fn unchanged(output: Output) -> Out {
 }
 
 /// Puts a marker in, after the checks every way in shares.
-fn insert(state: &mut State, id: MarkerId, tick: Tick, name: &str) -> Result<(), CommandError> {
+fn insert(
+    state: &mut State,
+    id: MarkerId,
+    tick: Tick,
+    name: &str,
+    color: Option<Rgb>,
+) -> Result<(), CommandError> {
     check_tick(tick)?;
     let name = clean_name(name)?;
     if state.project.markers.len() >= MAX_MARKERS {
@@ -129,6 +140,7 @@ fn insert(state: &mut State, id: MarkerId, tick: Tick, name: &str) -> Result<(),
         Marker {
             tick,
             name: name.to_owned(),
+            color,
         },
     );
     Ok(())
@@ -144,6 +156,7 @@ pub(crate) fn apply(
         command,
         Command::AddMarker { .. }
             | Command::RenameMarker { .. }
+            | Command::SetMarkerColor { .. }
             | Command::MoveMarker { .. }
             | Command::DeleteMarker { .. }
             | Command::RestoreMarker { .. }
@@ -158,13 +171,13 @@ fn run_marker(
     ctx: &mut Context,
 ) -> Result<Out, CommandError> {
     match command {
-        Command::AddMarker { tick, name } => {
+        Command::AddMarker { tick, name, color } => {
             let name = match name.as_deref().map(str::trim) {
                 Some(n) if !n.is_empty() => n.to_owned(),
                 _ => default_name(state),
             };
             let id = MarkerId::generate(&mut ctx.ids);
-            insert(state, id.clone(), *tick, &name)?;
+            insert(state, id.clone(), *tick, &name, *color)?;
             Ok(edited(
                 Output::AddMarker { marker: id.clone() },
                 Command::DeleteMarker { marker: id },
@@ -190,6 +203,26 @@ fn run_marker(
                 Command::RenameMarker {
                     marker: marker.clone(),
                     name: previous,
+                },
+            ))
+        }
+        Command::SetMarkerColor { marker, color } => {
+            let m = state
+                .project
+                .markers
+                .get_mut(marker)
+                .ok_or_else(|| not_found(marker))?;
+            let previous = m.color;
+            let output = Output::SetMarkerColor { previous };
+            if previous == *color {
+                return Ok(unchanged(output));
+            }
+            m.color = *color;
+            Ok(edited(
+                output,
+                Command::SetMarkerColor {
+                    marker: marker.clone(),
+                    color: previous,
                 },
             ))
         }
@@ -224,22 +257,29 @@ fn run_marker(
                 Output::DeleteMarker {
                     tick: m.tick,
                     name: m.name.clone(),
+                    color: m.color,
                 },
                 Command::RestoreMarker {
                     marker: marker.clone(),
                     tick: m.tick,
                     name: m.name,
+                    color: m.color,
                 },
             ))
         }
-        Command::RestoreMarker { marker, tick, name } => {
+        Command::RestoreMarker {
+            marker,
+            tick,
+            name,
+            color,
+        } => {
             if state.project.contains_id(&marker.0) {
                 return Err(invalid(
                     "marker",
                     format!("the identifier {marker} is already in use"),
                 ));
             }
-            insert(state, marker.clone(), *tick, name)?;
+            insert(state, marker.clone(), *tick, name, *color)?;
             Ok(edited(
                 Output::RestoreMarker {},
                 Command::DeleteMarker {
@@ -256,6 +296,7 @@ fn run_marker(
                     marker: id.clone(),
                     tick: m.tick,
                     name: m.name.clone(),
+                    color: m.color,
                 })
                 .collect(),
         })),
