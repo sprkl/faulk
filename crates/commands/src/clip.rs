@@ -308,7 +308,7 @@ domain! {
     /// identifier or a placement's already exists in the project, when the slot is taken
     /// or its scene is gone, or when the snapshot breaks a rule of the project (a range
     /// outside the file, a loop outside the range, a gain that is not a number, a
-    /// placement ending past the clip: `offset + length` at most the clip's frames, or
+    /// placement ending past a clip without a loop: `offset + length` at most the clip's frames, or
     /// overlapping another placement of the track or of the snapshot). Undo:
     /// `clip.delete`.
     "clip.restore_audio" (kind = "edit", undo = "inverse", destructive = false)
@@ -1884,7 +1884,17 @@ fn audio_set_range(
         Some(list) => explicit_frames(tempo, old.rate, track, clip_id, list)?,
         None => following_frames(tempo, old.rate, track, clip_id, old.frames, frames),
     };
-    check_audio_placements(tempo, track, clip_id, old.frames, frames, &follow)?;
+    check_audio_placements(
+        tempo,
+        track,
+        clip_id,
+        (
+            old.frames,
+            frames,
+            old.looping.is_some() && explicit.is_some(),
+        ),
+        &follow,
+    )?;
     let output = Output::AudioSetRange {
         previous_start: old.start,
         previous_frames: old.frames,
@@ -1926,8 +1936,7 @@ fn check_audio_placements(
     tempo: Tempo,
     track: &Track,
     clip_id: &ClipId,
-    old_frames: Frame,
-    frames: Frame,
+    (old_frames, frames, looped): (Frame, Frame, bool),
     follow: &[(PlacementId, Frame, Frame)],
 ) -> Result<(), CommandError> {
     let new_length = |id: &PlacementId, length: Frame| {
@@ -1944,7 +1953,12 @@ fn check_audio_placements(
             continue;
         }
         let end = offset.get().saturating_add(new_length(id, length).get());
-        if end > frames.get() && offset.get().saturating_add(length.get()) <= old_frames.get() {
+        // An undo gives back lengths a state of the project held, a looped placement's past its
+        // clip included (#996).
+        if !looped
+            && end > frames.get()
+            && offset.get().saturating_add(length.get()) <= old_frames.get()
+        {
             return Err(invalid(
                 "frames",
                 format!(
@@ -2324,10 +2338,11 @@ fn restore_audio(
         if p.offset >= snap.frames {
             return Err(invalid(field, "a placement's offset is inside the clip"));
         }
-        if p.offset.saturating_add(p.length) > snap.frames {
+        // A clip with a loop plays on round it: its placement may be longer (#996).
+        if snap.looping.is_none() && p.offset.saturating_add(p.length) > snap.frames {
             return Err(invalid(
                 field,
-                "a placement ends inside the clip: `offset + length` is at most the clip's frames",
+                "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
             ));
         }
     }

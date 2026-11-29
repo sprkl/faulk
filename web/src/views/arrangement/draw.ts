@@ -173,13 +173,17 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
     }
     // The repeat boundaries (#473): a line where each pass after the first starts, so the clip's length reads
     // as the distance between them and the block's as the block.
-    const passes = block.audio ? [] : passesOf(block, 256, Math.max(block.start, view.scrollTick))
-    if (!block.audio && passCount(block) > 1 && w > 6) {
+    // An audio block (#996) restarts its loop where `audioPasses` says: the intro once, then a mark at each return to the loop.
+    const audio = block.audio
+    const passes = audio
+      ? audioPasses(audio).map((pass) => ({ at: block.start + pass.at / audio.framesPerTick }))
+      : passesOf(block, 256, Math.max(block.start, view.scrollTick))
+    if ((audio ? passes.length > 1 : passCount(block) > 1) && w > 6) {
       ctx.save()
       ctx.globalAlpha = (ghost ? 0.5 : 0.75) * k
       ctx.fillStyle = ink
       for (const { at } of passes) {
-        if (at === block.start) continue
+        if (at <= block.start) continue
         const bx = Math.round(tickToX(at, view))
         if (bx <= x0 + 1 || bx >= x0 + w - 1) continue
         ctx.fillRect(bx, y + 1, 1, h - 2)

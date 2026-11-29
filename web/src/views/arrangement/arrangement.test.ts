@@ -138,6 +138,20 @@ describe('audio blocks (AU-6)', () => {
     expect(resized(b!, 'start', 4320).audio).toMatchObject({ offset: 22050, frames: 11025 })
   })
 
+  it('lets the end of a looped audio placement go past the clip, round its loop (#996)', () => {
+    const [b] = blocksOf([audioEntry({ start: 4410, end: 22050 })], 120)
+    // The clip ends 1440 ticks after the placement's start without a loop; with one, nothing stops the end.
+    expect(resizeTo(b!, 'end', 3840 + 10_000, null)).toBe(3840 + 10_000)
+    // The preview plays that many frames: 10 000 ticks of 22.97 frames, more than the clip holds.
+    const frames = resized(b!, 'end', 3840 + 10_000).audio!.frames
+    expect(frames).toBeGreaterThan(44100)
+    // The passes show where the loop starts again: the intro once, then each return to the loop.
+    const passes = audioPasses(resized(b!, 'end', 3840 + 10_000).audio!)
+    expect(passes[0]).toEqual({ at: 0, from: 11025, frames: 11025 })
+    expect(passes[1]).toEqual({ at: 11025, from: 4410, frames: 17640 })
+    expect(passes[2]!.from).toBe(4410)
+  })
+
   it('moves an audio clip to an audio track only, a MIDI clip to a MIDI track only', () => {
     const blocksBoth = blocksOf([entry('m', 0, { c: midi() }, { p: place('c', 0, 3840) }), { ...audioEntry(), id: 'a', index: 1 }], 120)
     const tracks = [

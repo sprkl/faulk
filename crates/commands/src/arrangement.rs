@@ -345,8 +345,10 @@ domain! {
     /// the left shows earlier content and is refused beyond the clip's start (offset 0).
     /// An audio placement is resized in whole frames and stays inside its clip: its end
     /// stops at the clip's last frame and its start at the clip's first (offset 0) instead
-    /// of being refused; its end is kept when its start moves (at most a tick earlier, the
-    /// frames being whole). The resized placement wins on overlap (the others it now covers are carved,
+    /// of being refused, unless the clip has a loop (`clip.audio.set_loop`): then the end
+    /// goes where it is asked and the placement plays on round the loop, the start of the
+    /// clip once and then the loop, as the launch grid plays it (#996); its end is kept
+    /// when its start moves (at most a tick earlier, the frames being whole). The resized placement wins on overlap (the others it now covers are carved,
     /// `overwritten` counts them); with `if_occupied: "refuse"` (default `replace`) the
     /// command is refused, and nothing changes, when it would carve another (`skip` is
     /// refused). Moving the edge where it is changes nothing, except that an empty clip
@@ -494,9 +496,12 @@ domain! {
     /// whole; an audio clip by its frames at the project's tempo). A MIDI clip becomes one
     /// placement of that length, as a placement lengthened with `arrangement.resize`: its
     /// content plays again round its loop and stops at the end, so a clip whose length does
-    /// not divide the common length is cut there. An audio clip, which a resize never
-    /// extends past its last frame, is placed again end to end (new placements of the same
-    /// clip, as `arrangement.repeat` does), the last one cut at the end. The unlinked variant
+    /// not divide the common length is cut there. An audio clip with a loop
+    /// (`clip.audio.set_loop`) is one placement of that length too, as the launch grid plays
+    /// it: its start once, then its loop, to the end of the section. An audio clip without a
+    /// loop, which a resize never extends past its last frame, is placed again end to end
+    /// (new placements of the same clip, as `arrangement.repeat` does), the last one cut at
+    /// the end. The unlinked variant
     /// uses one independent copy per clip for all its placements. Empty slots place nothing.
     /// Refused when the scene has no clip, when `length` is below 1 or when the section
     /// would leave the timeline or pass a limit of placements. The output's `length` is the
@@ -2064,6 +2069,35 @@ fn section_pieces(
             ..first
         }]);
     }
+    // An audio clip with a loop is one placement that plays its start once, then its loop,
+    // to the end of the section: the grid's rule, and what `arrangement.resize` makes of it.
+    if work
+        .audio
+        .get(&first.clip)
+        .is_some_and(|g| g.looping.is_some())
+        && let Span::Frames { offset, .. } = first.span
+    {
+        let g = work.audio[&first.clip];
+        let frames = frames_within(
+            work.tempo,
+            g.rate,
+            until - start,
+            i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX),
+        );
+        if frames < 1 {
+            return Err(invalid(
+                "length",
+                "the section is too short to hold a frame of a clip",
+            ));
+        }
+        return Ok(vec![Placement {
+            span: Span::Frames {
+                length: frame_of(frames),
+                offset,
+            },
+            ..first
+        }]);
+    }
     let mut pieces = Vec::new();
     let mut at = start;
     while at < until {
@@ -2146,7 +2180,11 @@ fn send_from_grid(
             .ok_or_else(|| not_found("track", &track_id))?;
         let (s, e) = work.checked_span(&whole(id, clip, start), "start")?;
         // A section: an audio clip is placed again end to end, so count its placements first.
-        if matches!(fill, Fill::Common(_)) && matches!(clip.content, ClipContent::Audio { .. }) {
+        let loops = AudioGeo::of(&clip.content).is_some_and(|g| g.looping.is_some());
+        if matches!(fill, Fill::Common(_))
+            && !loops
+            && matches!(clip.content, ClipContent::Audio { .. })
+        {
             let count = (common + (e - s) - 1) / (e - s);
             check_total(
                 "placements per track",
@@ -2695,7 +2733,13 @@ fn resize_audio(
             if to <= s {
                 return Err(invalid("to", "the end must stay after the start"));
             }
-            let kept = frames_before(work.tempo, g.rate, to - s, g.frames - o);
+            // A clip with a loop plays on round it: only the project's limit stops the end.
+            let cap = if g.looping.is_some() {
+                i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX)
+            } else {
+                g.frames - o
+            };
+            let kept = frames_before(work.tempo, g.rate, to - s, cap);
             if kept < 1 {
                 return Err(invalid(
                     "to",
@@ -3265,7 +3309,8 @@ fn restore_works(project: &Project, edits: &[TrackEdit]) -> Result<Works, Comman
 
 /// The audio placement a restore record describes, checked like `clip.restore_audio`
 /// checks one: an audio clip of the track (`clip`, one it keeps or one the restore brings
-/// back), a span of at least one frame that ends on the timeline, inside the clip.
+/// back), a span of at least one frame that ends on the timeline, inside the clip (past it when the
+/// clip has a loop).
 fn audio_placement(
     project: &Project,
     clip: Option<&Clip>,
@@ -3278,7 +3323,13 @@ fn audio_placement(
             "an audio track holds audio placements: give `frames`",
         ));
     };
-    let Some(ClipContent::Audio { media, frames, .. }) = clip.map(|c| &c.content) else {
+    let Some(ClipContent::Audio {
+        media,
+        frames,
+        looping,
+        ..
+    }) = clip.map(|c| &c.content)
+    else {
         return Err(invalid(
             format!("{field}.clip"),
             format!("clip {} is not an audio clip of the track", rec.clip),
@@ -3304,10 +3355,11 @@ fn audio_placement(
     if span.offset >= frames.get() {
         return Err(invalid(field, "a placement's offset is inside the clip"));
     }
-    if span.offset.saturating_add(span.length) > frames.get() {
+    // A clip with a loop plays on round it: its placement may be longer than the clip (#996).
+    if looping.is_none() && span.offset.saturating_add(span.length) > frames.get() {
         return Err(invalid(
             field,
-            "a placement ends inside the clip: `offset + length` is at most the clip's frames",
+            "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
         ));
     }
     Ok(Placement {
