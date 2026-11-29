@@ -20,6 +20,7 @@ pub mod clip_start;
 pub mod clips;
 pub mod export;
 pub mod import_wasm;
+pub mod measure;
 pub mod reference;
 
 pub use render::{
