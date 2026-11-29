@@ -394,6 +394,8 @@ pub enum ProjectEvent {
     ArmChanged { track: TrackId, armed: bool },
     /// A track's monitoring was switched on or off (session state).
     MonitorChanged { track: TrackId, monitor: bool },
+    /// A track was folded to one line in the arrangement, or unfolded (session state).
+    TrackFolded { track: TrackId, folded: bool },
     /// A control change (CC) came in on the live input: `controller` 0 to 127, `value`
     /// 0 to 127, channels merged. For the automation (AM-5); it changes no state.
     ControlChange { controller: u8, value: u8 },
@@ -540,6 +542,7 @@ impl ProjectEvent {
                 | ProjectEvent::ArmChanged { .. }
                 | ProjectEvent::MonitorChanged { .. }
                 | ProjectEvent::TrackSelected { .. }
+                | ProjectEvent::TrackFolded { .. }
                 | ProjectEvent::MidiInputSelected { .. }
                 | ProjectEvent::ControlChange { .. }
                 | ProjectEvent::PresetChanged {

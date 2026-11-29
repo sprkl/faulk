@@ -52,6 +52,7 @@ export const palette = defineFeature(
     'palette.cmd.track.arm': 'Arm a track for recording',
     'palette.cmd.view.set_theme': 'Set the theme',
     'palette.cmd.view.select_track': 'Select a track',
+    'palette.cmd.view.fold_track': 'Fold a track',
   },
   {
     'palette.title': 'Commandes',
@@ -98,5 +99,6 @@ export const palette = defineFeature(
     'palette.cmd.track.arm': 'Armer une piste pour l’enregistrement',
     'palette.cmd.view.set_theme': 'Choisir le thème',
     'palette.cmd.view.select_track': 'Sélectionner une piste',
+    'palette.cmd.view.fold_track': 'Replier une piste',
   },
 )

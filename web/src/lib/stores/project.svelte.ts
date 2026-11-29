@@ -49,6 +49,8 @@ export class ProjectStore {
   }
   /** The armed tracks (session state): live input reaches them besides the selected track. */
   armed = $derived(this.view?.session.armed ?? [])
+  /** The tracks folded to one line in the arrangement (session state, #198). */
+  folded = $derived(this.view?.session.folded ?? [])
   /** The tracks that monitor their live input (session state). */
   monitored = $derived(this.view?.session.monitor ?? [])
 

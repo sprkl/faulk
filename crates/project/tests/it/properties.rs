@@ -38,6 +38,7 @@ proptest! {
             selected_track: all.first().cloned(),
             armed: all.iter().step_by(2).cloned().collect(),
             monitor: all.iter().skip(1).step_by(2).cloned().collect(),
+            folded: all.iter().step_by(3).cloned().collect(),
             solo: all.into_iter().collect(),
             midi_input: input,
             record: Default::default(),

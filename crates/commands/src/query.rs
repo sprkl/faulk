@@ -119,6 +119,8 @@ pub struct TrackSummary {
     pub solo: bool,
     /// Whether the track is armed for recording (session state).
     pub armed: bool,
+    /// Whether the track is folded to one line in the arrangement (session state).
+    pub folded: bool,
     /// How many devices its chain holds.
     pub device_count: u32,
     /// How many clips it holds.
@@ -407,6 +409,7 @@ fn track_summary(state: &State, id: &TrackId, track: &Track) -> TrackSummary {
         mixer: track.mixer,
         solo: state.session.solo.contains(id),
         armed: state.session.armed.contains(id),
+        folded: state.session.folded.contains(id),
         device_count: count(track.devices.len()),
         clip_count: count(track.clips.len()),
     }
