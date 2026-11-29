@@ -33,8 +33,8 @@ async function start(page: Page) {
 }
 
 for (const [locale, theme, words] of [
-  ['en-US', 'light', { title: 'Marker colour', none: 'No colour', green: 'Mint', history: 'Change the colour of marker Verse' }],
-  ['fr-FR', 'dark', { title: 'Couleur du marqueur', none: 'Aucune couleur', green: 'Menthe', history: 'Changer la couleur du marqueur Verse' }],
+  ['en-US', 'light', { title: 'Marker colour', none: 'No colour', green: 'Mint', history: 'Change the colour of marker Chorus' }],
+  ['fr-FR', 'dark', { title: 'Couleur du marqueur', none: 'Aucune couleur', green: 'Menthe', history: 'Changer la couleur du marqueur Chorus' }],
 ] as const) {
   test.describe(`${locale}, ${theme}`, () => {
     test.use({ locale })
@@ -100,11 +100,15 @@ for (const [locale, theme, words] of [
       await expect(marker(page, 'Verse')).not.toHaveClass(/colored/)
 
       // "No colour" removes it, and the history names the change.
-      await run(page, { type: 'arrangement.marker.set_color', marker: Object.keys((await view(page)).project.markers!)[0], color: PINK })
+      const chorus = Object.entries((await view(page)).project.markers!).find(([, m]) => m.name === 'Chorus')![0]
+      await run(page, { type: 'arrangement.marker.set_color', marker: chorus, color: PINK })
+      await expect.poll(() => colors(page)).toEqual(['Verse:-', `Chorus:${PINK}`])
       await marker(page, 'Chorus').click({ button: 'right' })
       await page.getByTestId('ctx-marker-color').click()
+      await expect(page.getByTestId('ctx-marker-color-f08098')).toContainText('✓')
       await page.getByTestId('ctx-marker-color-none').click()
-      await expect.poll(async () => (await colors(page)).filter((c) => c.endsWith(':-')).length).toBeGreaterThan(0)
+      await expect.poll(() => colors(page)).toEqual(['Verse:-', 'Chorus:-'])
+      await expect(marker(page, 'Chorus')).not.toHaveClass(/colored/)
       await page.getByTestId('panel-history').click()
       await expect(page.getByTestId('history-entry').filter({ hasText: words.history })).not.toHaveCount(0)
       expect(errors).toEqual([])
@@ -117,7 +121,12 @@ test('an agent’s colours are validated: a bad one is refused and changes nothi
   await start(page)
   await run(page, { type: 'arrangement.marker.add', tick: BAR, name: 'Verse', color: GREEN })
   await expect.poll(() => colors(page)).toEqual([`Verse:${GREEN}`])
-  await run(page, { type: 'arrangement.marker.set_color', marker: Object.keys((await view(page)).project.markers!)[0], color: 'red' })
-  expect(await colors(page)).toEqual([`Verse:${GREEN}`])
-  void errors
+  const id = Object.keys((await view(page)).project.markers!)[0]
+  await run(page, { type: 'arrangement.marker.set_color', marker: id, color: 'red' })
+  // Commands run in order: a valid one sent after the refused one is applied, and the refused one changed nothing.
+  await run(page, { type: 'arrangement.marker.set_color', marker: id, color: PINK })
+  await expect.poll(() => colors(page)).toEqual([`Verse:${PINK}`])
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => colors(page)).toEqual([`Verse:${GREEN}`])
+  expect(errors).toEqual([])
 })

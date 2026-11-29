@@ -765,7 +765,8 @@ domain! {
     } => {};
 
     /// List the section markers of the arrangement in timeline order (tick, then
-    /// identifier): each with its identifier, its tick (960 per quarter note) and its name.
+    /// identifier): each with its identifier, its tick (960 per quarter note), its name and its
+    /// colour (`#rrggbb`, `null` for none: the way to read a marker's colour).
     /// A query: changes nothing and never enters the history.
     "arrangement.marker.list" (kind = "query", undo = "none", destructive = false)
     ListMarkers {} => {

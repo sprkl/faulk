@@ -14378,7 +14378,7 @@
         "undo": "inverse"
       },
       {
-        "description": "List the section markers of the arrangement in timeline order (tick, then\nidentifier): each with its identifier, its tick (960 per quarter note) and its name.\nA query: changes nothing and never enters the history.",
+        "description": "List the section markers of the arrangement in timeline order (tick, then\nidentifier): each with its identifier, its tick (960 per quarter note), its name and its\ncolour (`#rrggbb`, `null` for none: the way to read a marker's colour).\nA query: changes nothing and never enters the history.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
@@ -19777,7 +19777,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "List the section markers of the arrangement in timeline order (tick, then\nidentifier): each with its identifier, its tick (960 per quarter note) and its name.\nA query: changes nothing and never enters the history.",
+              "description": "List the section markers of the arrangement in timeline order (tick, then\nidentifier): each with its identifier, its tick (960 per quarter note), its name and its\ncolour (`#rrggbb`, `null` for none: the way to read a marker's colour).\nA query: changes nothing and never enters the history.",
               "properties": {
                 "type": {
                   "const": "arrangement.marker.list",
