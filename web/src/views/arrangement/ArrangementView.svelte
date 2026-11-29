@@ -2317,6 +2317,8 @@
       if (event.shiftKey) {
         const ends = chosen.flatMap((b) => {
           const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
+          // A placement never gets shorter than one step of the snap (#973): the end stops there, and a gesture that would go under is refused.
+          if (sign < 0 && wanted < keyTargetAt(meter, snap, shown.pxPerTick, b.start, 1)) return []
           const to = resizeTo(b, 'end', wanted, null)
           return to === null ? [] : [{ id: b.id, to }]
         })

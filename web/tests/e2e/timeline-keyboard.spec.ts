@@ -16,13 +16,17 @@ const run = (page: Page, command: object) => page.evaluate((c) => (window as unk
 const hooks = (page: Page) => page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)
 /** How many entries the history holds (done, not undone): one key, one entry. */
 const done = (page: Page) => page.evaluate(() => (window as unknown as { __faulkHistory(): { undo: unknown[] } }).__faulkHistory().undo.length)
-const blocks = async (page: Page): Promise<{ id: string; row: number; start: number; clip: string }[]> =>
+const blocks = async (page: Page): Promise<{ id: string; row: number; start: number; clip: string; length: number }[]> =>
   JSON.parse((await page.getByTestId('arrangement').getAttribute('data-blocks')) ?? '[]')
 
-async function start(page: Page) {
+async function start(page: Page, lang: 'en' | 'fr' = 'en') {
+  await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/app')
-  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
+  await page
+    .getByTestId('engine-state')
+    .getByRole('button', { name: /Start audio|Démarrer l/ })
+    .click()
   await engineUp(page, 'Web')
   for (let i = 0; i < 2; i++) {
     await page.getByTestId('add-track').click()
@@ -529,3 +533,59 @@ test('a lone clip is selected from the keyboard by Shift+arrow, then Ctrl+D copi
   await expect(arr).toHaveAttribute('data-block-count', '1')
   expect(errors).toEqual([])
 })
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`Ctrl+G from the free cursor keeps its track and its focus, whichever track is selected (#973, ${lang})`, async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page, lang)
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-zoom-out').click()
+    await clipAt(page, 1, 0)
+    const arr = page.getByTestId('arrangement')
+    await expect(arr).toHaveAttribute('data-block-count', '1')
+    // The selected track (row 2) is not the cursor's track (row 1).
+    await page.getByTestId('track-header').nth(2).click()
+    await page.getByTestId('arr-item').first().focus()
+    await page.keyboard.press('Escape')
+    const cursor = page.getByTestId('arr-cursor')
+    await expect(cursor).toBeFocused()
+    await expect(cursor).toHaveAttribute('data-row', '1')
+    await page.keyboard.press('Control+g')
+    await page.keyboard.type('9')
+    await page.keyboard.press('Enter')
+    await expect(cursor).toHaveAttribute('data-tick', String(8 * 3840))
+    await expect(cursor).toHaveAttribute('data-row', '1')
+    await expect(cursor).toBeFocused()
+    // The arrows act without a click.
+    await page.keyboard.press('ArrowDown')
+    await expect(cursor).toHaveAttribute('data-row', '2')
+    await expect(cursor).toBeFocused()
+    expect(errors).toEqual([])
+  })
+
+  test(`Alt+Shift+Left never shrinks a placement below one snap step, alone or in a selection (#973, ${lang})`, async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page, lang)
+    test.skip((await hooks(page)) !== 'function', 'the history is counted through the hook of the dev server')
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-snap').selectOption('bar')
+    await clipAt(page, 0, 0)
+    await clipAt(page, 1, 2)
+    const arr = page.getByTestId('arrangement')
+    await expect(arr).toHaveAttribute('data-block-count', '2')
+    const lengths = async () => (await blocks(page)).map((b) => b.length)
+    expect(await lengths()).toEqual([3840, 3840])
+    const before = await done(page)
+    await page.getByTestId('arr-item').first().focus()
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    await expect(page.getByTestId('arr-said')).toContainText(lang === 'en' ? 'Cannot resize further' : 'Impossible de redimensionner davantage')
+    expect(await lengths()).toEqual([3840, 3840])
+    // The same inside a selection: nothing changes, nothing enters the history.
+    await page.keyboard.press('Control+a')
+    await page.keyboard.press('Alt+Shift+ArrowLeft')
+    expect(await lengths()).toEqual([3840, 3840])
+    expect(await done(page)).toBe(before)
+    expect(errors).toEqual([])
+  })
+}
