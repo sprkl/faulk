@@ -260,10 +260,35 @@ test('a text belongs to the notes it was typed for: another selection, an undo, 
   await page.mouse.move(g.x(960) + 6, g.y(64), { steps: 6 })
   await page.mouse.up()
   await expect(roll(page)).toHaveAttribute('data-note-count', '2')
-  expect((await notes(page)).find((x) => x.pitch === 64)!.velocity).toBe(55)
+  // The drag goes on with the note as edited: both are applied, each one entry.
+  expect((await notes(page)).find((x) => x.pitch === 64)).toMatchObject({ velocity: 55, start: 960 })
+  await field(page, 'velocity').fill('56')
+  const lane = (await page.getByTestId('roll-lane').boundingBox())!
+  await page.mouse.move(g.x(960) + 1, lane.y + 30)
+  await page.mouse.down()
+  await page.mouse.move(g.x(960) + 1, lane.y + 6, { steps: 6 })
+  await page.mouse.up()
+  expect((await notes(page)).find((x) => x.pitch === 64)!.velocity).toBeGreaterThan(90)
+  // Shift-click takes one note out of the selection: the other stays selected, with the entry.
+  await selectAll(page)
+  await field(page, 'velocity').fill('70')
+  const held = await spot(page)
+  await page.keyboard.down('Shift')
+  await page.mouse.click(held.x(960) + 6, held.y(64))
+  await page.keyboard.up('Shift')
+  expect((await notes(page)).map((x) => x.velocity)).toEqual([70, 70])
+  expect((await selection(page)).map((x) => x.pitch)).toEqual([62])
+  // The window losing the focus applies nothing: the text is still there on the return.
+  const entries = await undoCount(page)
+  await field(page, 'velocity').fill('1')
+  await field(page, 'velocity').evaluate((el) => el.dispatchEvent(new FocusEvent('blur')))
+  expect(await undoCount(page)).toBe(entries)
+  await expect(field(page, 'velocity')).toHaveValue('1')
+  await field(page, 'velocity').press('Escape')
+  await clearSelection(page)
 
   // The track (and its clip) goes while the field is open: nothing breaks.
-  await clickNote(page, 0, 64)
+  await clickNote(page, 960, 64)
   await field(page, 'pitch').fill('+1')
   await run(page, { type: 'clip.delete', clip: id })
   await expect(roll(page)).toHaveCount(0)
@@ -297,6 +322,27 @@ test('positions and lengths count in the signature in force where the clip is pl
   // A seventh beat is no place in 6/8.
   await enter(page, 'start', '1.7')
   await expect(field(page, 'start')).toHaveAttribute('aria-invalid', 'true')
+  expect(seen.errors).toEqual([])
+})
+
+test('on a drum kit the pitch is the sound, read and typed by its name, and it fits', async ({ page }) => {
+  const { seen } = await open(page)
+  await page.getByTestId('add-track').click()
+  await page.getByTestId('add-track-menu').getByRole('menuitem', { name: 'Drums', exact: true }).click()
+  await page.getByTestId('panel-piano-roll').click()
+  await page.getByTestId('roll-create-clip').click()
+  const clip = (await roll(page).getAttribute('data-clip'))!
+  const names = JSON.parse((await roll(page).getAttribute('data-key-names'))!) as Record<string, string>
+  expect(Object.values(names)).toContain('Closed Hat')
+  await run(page, { type: 'clip.notes.add', clip, notes: [n(0, 36)] })
+  await expect(roll(page)).toHaveAttribute('data-note-count', '1')
+  for (const [key, name] of Object.entries(names)) {
+    await selectAll(page)
+    await enter(page, 'pitch', name.toLowerCase())
+    expect((await notes(page))[0]!.pitch).toBe(Number(key))
+    await expect(field(page, 'pitch')).toHaveValue(name)
+    expect(await field(page, 'pitch').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+  }
   expect(seen.errors).toEqual([])
 })
 

@@ -6,7 +6,7 @@
    * is a click that selects other notes. Enter applies and goes back to the notes (undo is a text edit inside a field), Escape
    * drops the text and goes back too. The field sends nothing itself: `apply` makes one command of an entry, so one undo.
    */
-  import { onDestroy } from 'svelte'
+  import { onDestroy, onMount } from 'svelte'
   import type { Note } from '../../lib/generated/protocol'
   import { useStores } from '../../lib/stores'
   import type { Signature } from '../transport/time'
@@ -128,13 +128,28 @@
     }
   }
 
-  function onBlur() {
+  function onBlur(event: FocusEvent) {
+    // The window lost the focus, not the field: a half-typed text waits for the return.
+    if (document.activeElement === event.currentTarget) return
     invalid = null
     commit(false)
   }
+
+  // A press elsewhere applies the text before anything else sees the press: the blur comes after it, when a gesture on the
+  // notes has already taken them as they were (the edit would cancel the drag).
+  let group: HTMLElement | undefined = $state()
+  onMount(() => {
+    const press = (event: PointerEvent) => {
+      if (!draft || group?.contains(event.target as Node | null)) return
+      invalid = null
+      commit(false)
+    }
+    window.addEventListener('pointerdown', press, true)
+    return () => window.removeEventListener('pointerdown', press, true)
+  })
 </script>
 
-<div class="inspector" role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector">
+<div class="inspector" bind:this={group} role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector">
   <span class="title">{t('pianoRoll.inspectorTitle')}</span>
   {#each NOTE_FIELDS as field (field)}
     {@const typing = draft?.field === field}
@@ -195,9 +210,12 @@
   .start {
     width: 84px;
   }
-  .length,
+  .length {
+    width: 68px;
+  }
+  /* A drum kit's longest sound name. */
   .pitch {
-    width: 60px;
+    width: 88px;
   }
   .velocity {
     width: 40px;
