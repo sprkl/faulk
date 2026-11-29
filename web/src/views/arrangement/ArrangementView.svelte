@@ -36,6 +36,8 @@
     snapBy,
     snapIn,
     snapStep,
+    keyStepAt,
+    keyTargetAt,
     type Snap,
     tickToX,
     totalTicksOf,
@@ -149,20 +151,7 @@
   import { putItem } from '../../lib/browser/put'
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
-  import {
-    CURVE_CODE,
-    POINT_CODE,
-    RAMP_CODE,
-    entryIndex,
-    goIndex,
-    laneKey,
-    nextShape,
-    nudgedTick,
-    pointKey,
-    rampPlan,
-    shapeAt,
-    stepValue,
-  } from './automation/keys'
+  import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
   import { SHAPE_NAMES } from './automation/shapes'
   import {
     lanesOf,
@@ -756,7 +745,7 @@
   }
   /** Moves a marker by the snap step, earlier or later (Alt+Left and Alt+Right, #554, and the marker's menu), so a section can be placed without the mouse. */
   function nudgeMarker(marker: MarkerView, direction: 1 | -1) {
-    const to = Math.max(0, marker.tick + direction * nudge)
+    const to = Math.max(0, marker.tick + direction * nudgeAt(marker.tick, direction))
     if (to === marker.tick) return announce(t('arrangement.saidCannotMove'))
     run(moveMarker(marker.id, to))
     // Out of sight, the view follows it: the button would be removed with the focus on it.
@@ -2253,8 +2242,8 @@
     itemsEl?.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus()
   }
 
-  /** The step of a keyboard move: the snap step, else a bar (the snap off moves by a bar, as a nudge). */
-  const nudge = $derived(step ?? bar)
+  /** The step of a keyboard move from `tick` (#1000): the snap step, else a bar, of the signature in force where the move goes. */
+  const nudgeAt = (tick: number, direction: 1 | -1) => keyStepAt(meter, snap, shown.pxPerTick, tick, direction)
 
   function onItemKey(event: KeyboardEvent) {
     const id = (event.target as HTMLElement).dataset.block
@@ -2338,7 +2327,7 @@
       // Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap off).
       if (event.shiftKey) {
         const ends = chosen.flatMap((b) => {
-          const wanted = sign > 0 ? (Math.floor(b.end / nudge) + 1) * nudge : (Math.ceil(b.end / nudge) - 1) * nudge
+          const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
           const to = resizeTo(b, 'end', wanted, null)
           return to === null ? [] : [{ id: b.id, to }]
         })
@@ -2362,13 +2351,13 @@
         // The length of the focused clip when it moved, else of the first that did.
         const said = blocks.find((b) => b.id === (ends.some((e) => e.id === current.id) ? current.id : ends[0]!.id))
         if (said) {
-          const length = lengthText(t, signature, said.length)
+          const length = lengthText(t, signatureAt(meter, said.start), said.length)
           announce(wasEmpty ? t('arrangement.saidLengthWithClip', { length }) : length)
         }
         void focusItem(current.id)
         return
       }
-      const delta = moveDelta(chosen, current, current.start + sign * nudge, current.start, null)
+      const delta = moveDelta(chosen, current, current.start + sign * nudgeAt(current.start, sign), current.start, null)
       if (delta === 0) return announce(t('arrangement.saidCannotMove'))
       // A move from the keyboard never carves a clip (#805): it says which one is in the way and changes nothing.
       const ids = new Set(chosen.map((b) => b.id))
@@ -2796,7 +2785,8 @@
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
-    const to = nudgedTick(at, action.direction, nudge)
+    const target = keyTargetAt(meter, snap, shown.pxPerTick, at, action.direction)
+    const to = target === at || target > MAX_TICK ? null : target
     if (to === null) return announce(t('automation.saidCannotMove'))
     // A key never removes a point it was not on: another point on the target tick stops the move (a pointer drag replaces it, as seen).
     if (hasPoint(lane, to)) return announce(t('automation.saidOccupied', { at: atText(to) }))
