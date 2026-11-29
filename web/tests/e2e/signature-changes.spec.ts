@@ -163,3 +163,58 @@ test('Alt+arrows step a bar of the signature in force: a clip and a marker at a 
   await expect.poll(markerTicks).toEqual([2 * BAR + BAR_6_8])
   expect(errors).toEqual([])
 })
+
+test('the free cursor steps, is wide and is said by the signature in force at it, across a 6/8 change (#1003)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await page.getByTestId('arr-snap').selectOption('bar')
+  // The cursor starts on the selected track (the first), at bar 1.
+  const cursor = page.getByTestId('arr-cursor')
+  await cursor.focus()
+  await expect(cursor).toBeFocused()
+  const at = (tick: number) => expect(cursor).toHaveAttribute('data-tick', String(tick))
+  await at(0)
+  const width = async () => (await cursor.boundingBox())!.width
+  const w44 = await width()
+  // Right goes by 4/4 bars up to the change, then by 6/8 bars (2880), counted from the change.
+  await page.keyboard.press('ArrowRight')
+  await at(BAR)
+  await page.keyboard.press('ArrowRight')
+  await at(2 * BAR)
+  await expect(cursor).toHaveAccessibleName(/, bar 3$/)
+  // Its cell is one 6/8 bar wide: 2880 of the 3840 ticks of a 4/4 bar.
+  expect((await width()) / w44).toBeCloseTo(BAR_6_8 / BAR, 2)
+  await page.keyboard.press('ArrowRight')
+  await at(2 * BAR + BAR_6_8)
+  await expect(cursor).toHaveAccessibleName(/, bar 4$/)
+  await page.keyboard.press('ArrowRight')
+  await at(2 * BAR + 2 * BAR_6_8)
+  // The steps are symmetrical, and a bar (Shift) is a bar of the signature in force.
+  await page.keyboard.press('ArrowLeft')
+  await at(2 * BAR + BAR_6_8)
+  await page.keyboard.press('Shift+ArrowLeft')
+  await at(2 * BAR)
+  await page.keyboard.press('Shift+ArrowRight')
+  await at(2 * BAR + BAR_6_8)
+  // On beats, a beat of 6/8 is an eighth (480), said as a beat of bar 4, never as a bar.
+  await page.getByTestId('arr-snap').selectOption('beat')
+  await cursor.focus()
+  await page.keyboard.press('ArrowRight')
+  await at(2 * BAR + BAR_6_8 + 480)
+  await expect(cursor).toHaveAccessibleName(/, bar 4 beat 2$/)
+  // Shift is a bar of the signature in force whatever the snap: from beat 2 of bar 4 it goes to the line of bar 5, and back.
+  await page.keyboard.press('Shift+ArrowRight')
+  await at(2 * BAR + 2 * BAR_6_8)
+  await page.keyboard.press('Shift+ArrowLeft')
+  await at(2 * BAR + BAR_6_8)
+  // The ruler row: the same bar names and the same cell, a 6/8 bar wide.
+  await page.keyboard.press('ArrowUp')
+  await expect(cursor).toHaveAttribute('data-row', '-1')
+  await expect(cursor).toHaveAccessibleName(/^Ruler, bar 4\./)
+  expect((await width()) / w44).toBeCloseTo(BAR_6_8 / BAR, 2)
+  await page.keyboard.press('ArrowRight')
+  await at(2 * BAR + BAR_6_8 + 480)
+  await expect(cursor).toHaveAccessibleName(/^Ruler, bar 4 beat 2\./)
+  expect(errors).toEqual([])
+})

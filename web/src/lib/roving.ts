@@ -126,14 +126,6 @@ export function moveCursor(cursor: Cursor, direction: Direction, steps: { tick: 
   return from + step > last ? cursor : { row: cursor.row, tick: from + step }
 }
 
-/**
- * The step of the timeline's cursor along time (#494): the snap step, never finer than a beat (a fine snap would take dozens
- * of presses per bar), and a bar with the snap off.
- */
-export function timelineCursorStep(snap: number | null, beat: number, bar: number): number {
-  return Math.max(snap ?? bar, beat)
-}
-
 /** A jump of the free cursor along time (#771): to the start or the end of the clip, or one bar earlier or later. */
 export type CursorJump = 'start' | 'end' | 'barBack' | 'barForward'
 

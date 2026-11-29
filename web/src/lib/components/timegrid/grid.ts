@@ -192,11 +192,13 @@ export function snapIn(tick: number, setting: SnapSetting, m: Meterish, pxPerTic
  * move goes through, a bar of it with the snap off. Going later that is the section `tick` is in; going earlier, the
  * section of the tick before (a position on a change steps back over the bar that ends there).
  */
-export function keyStepAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1): number {
+export function keyStepAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1, beatFloor = false): number {
   const at = direction > 0 ? tick : tick - 1
   const sig = sectionAt(m, Math.max(0, finiteOr(at, 0))).signature
   const step = snapStep(setting, sig, pxPerTick)
-  return step !== null && step > 0 ? step : barTicks(sig)
+  const whole = step !== null && step > 0 ? step : barTicks(sig)
+  // `beatFloor` (the free cursor, #1003): never finer than a beat of the signature in force, so a fine snap does not take dozens of presses per bar.
+  return beatFloor ? Math.max(whole, beatTicks(sig)) : whole
 }
 
 /**
@@ -204,10 +206,10 @@ export function keyStepAt(m: Meterish, setting: SnapSetting, pxPerTick: number, 
  * section's change, as `snapIn` does, and stopping at a change (a line of the grid itself). Going earlier from the first
  * line of the timeline gives 0 again.
  */
-export function keyTargetAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1): number {
+export function keyTargetAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1, beatFloor = false): number {
   const safe = Math.max(0, finiteOr(tick, 0))
   const s = sectionAt(m, direction > 0 ? safe : safe - 1)
-  const step = keyStepAt(m, setting, pxPerTick, safe, direction)
+  const step = keyStepAt(m, setting, pxPerTick, safe, direction, beatFloor)
   if (direction > 0) {
     const next = s.start + (Math.floor((safe - s.start) / step) + 1) * step
     return s.end === null ? next : Math.min(next, s.end)
