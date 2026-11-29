@@ -161,4 +161,20 @@ describe('a device choice group', () => {
     expect(host.querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBeTruthy()
     await unmount(m)
   })
+
+  it('puts the automation mark on the buttons, not on the name above them', async () => {
+    const cascade = all.find(({ d, p }) => d.kind === 'faulk.cascade' && p.key === 'latch')!
+    ui = new UiStore('arrangement', 'devices')
+    const stores = { ui, dispatcher: {} } as unknown as Stores
+    const m = mount(ParamControl as never, {
+      target: host,
+      props: { device: cascade.d, param: cascade.p, value: cascade.p.default, automated: 'Automated', onchange: () => {} },
+      context: storesContext(stores),
+    })
+    flushSync()
+    const glyph = host.querySelector('[data-testid="automated-glyph"]')!
+    expect(glyph.parentElement!.querySelector('[role="radiogroup"]')).not.toBeNull()
+    expect(glyph.parentElement!.querySelector('.label')).toBeNull()
+    await unmount(m)
+  })
 })
