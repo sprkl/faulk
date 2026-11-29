@@ -188,12 +188,24 @@ async fn open_folder(ws: &mut Ws, project: &str, nonce: &str) {
         },
     )
     .await;
-    match next(ws).await {
-        ServerMessage::FolderState {
-            state: FolderStatus::Open { .. },
-            ..
-        } => {}
-        other => panic!("expected the folder open, got {other:?}"),
+    // The state of an older place can still be on its way: the helper drops the open folder the
+    // moment another place is named (so a running export ends at once), and tells the state of
+    // the new place only once its folder is found, which may come after that export's end. Such
+    // a state is for another project (an older place whose state came after the new one was
+    // named is never told): skipped, or the next export would start before this folder is open
+    // and get `export.no_folder` (#972).
+    loop {
+        match next(ws).await {
+            ServerMessage::FolderState {
+                project: Some(told),
+                ..
+            } if told != project => {}
+            ServerMessage::FolderState {
+                state: FolderStatus::Open { .. },
+                ..
+            } => return,
+            other => panic!("expected the folder open, got {other:?}"),
+        }
     }
 }
 

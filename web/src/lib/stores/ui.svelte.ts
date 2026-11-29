@@ -406,6 +406,28 @@ export class UiStore {
    */
   placedRequest = $state<string[] | null>(null)
 
+  /**
+   * The clip last picked in the grid, the timeline or the Clips panel (#1008), for the command palette's audio clip commands:
+   * an audio clip is open in no editor. It may be a MIDI clip, or one the project no longer has: the reader checks.
+   */
+  pickedAudioClip = $state.raw<string | null>(null)
+  /** A one-shot request that the Clips panel bring the row of a clip into view and give it the focus (#1008). */
+  audioClipRequest = $state.raw<string | null>(null)
+
+  /** Shows an audio clip where its gain and its loop are set: its row of the Clips panel (its track is the selected one). */
+  showAudioClip(clip: string) {
+    this.pickedAudioClip = clip
+    this.audioClipRequest = clip
+    this.showPanel('clips')
+  }
+
+  /** Reads and clears the pending clip request: its id, or `null` when none was pending. */
+  takeAudioClipRequest(): string | null {
+    const clip = this.audioClipRequest
+    this.audioClipRequest = null
+    return clip
+  }
+
   /** Asks the arrangement to select and focus these placements, once. */
   showPlaced(ids: string[]) {
     this.placedRequest = ids.length > 0 ? ids : null
