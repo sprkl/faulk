@@ -26,7 +26,7 @@ export const signature = defineFeature(
   {
     'signature.group': 'Changements de signature rythmique',
     'signature.title': 'Signature {sig} à partir de la mesure {bar}',
-    'signature.hint': 'Cliquez pour y placer la tête de lecture. Alt+Gauche et Alt+Droite le déplacent d’une mesure, Suppr le retire.',
+    'signature.hint': 'Clique pour y placer la tête de lecture. Alt+Gauche et Alt+Droite le déplacent d’une mesure, Suppr le retire.',
     'signature.menu': 'Changement de signature {sig}',
     'signature.jump': 'Placer la tête de lecture ici',
     'signature.earlier': 'Une mesure plus tôt',
@@ -41,6 +41,6 @@ export const signature = defineFeature(
     'signature.saidFirstBar': 'Un changement de signature se pose après la première mesure : la signature de la mesure 1 est celle de départ.',
     'signature.saidThere': 'Il y a déjà un changement de signature à cette mesure.',
     'signature.saidCannotMove': 'Le changement de signature ne peut pas aller là.',
-    'signature.saidBlocked': 'Pas fait : le changement de signature de la mesure {bar} ne commencerait plus une mesure. Déplacez-le ou retirez-le d’abord.',
+    'signature.saidBlocked': 'Pas fait : le changement de signature de la mesure {bar} ne commencerait plus une mesure. Déplace-le ou retire-le d’abord.',
   },
 )

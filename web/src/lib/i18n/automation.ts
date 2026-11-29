@@ -150,7 +150,7 @@ export const automation = defineFeature(
     'automation.saidMovedPoint': 'Point déplacé {at}',
     'automation.saidRamp': 'Rampe : {from} {fromAt} jusqu’à {to} {toAt}, courbe {curve}',
     'automation.saidReplaced': 'Points remplacés entre les deux : {n}',
-    'automation.saidRampLane': 'Mettez d’abord le focus sur une courbe d’automation, puis demandez la rampe.',
+    'automation.saidRampLane': 'Mets d’abord le focus sur une courbe d’automation, puis demande la rampe.',
     'automation.saidNoPoint': 'Aucun point dans ce couloir : {point} en pose un à la tête de lecture.',
     'automation.saidCannotMove': 'Le point ne peut pas aller plus loin.',
     'automation.saidOccupied': 'Un autre point est déjà {at} : le point reste.',

@@ -38,7 +38,7 @@ export const audio = defineFeature(
     'audio.clipAudio': 'clip audio',
     'audio.saidNotAudioTrack': '{track} n’est pas une piste audio : un clip audio ne va que sur une piste audio',
     'audio.gain': 'Gain',
-    'audio.gainHint': 'Gain du clip en dB, de −96 à +6. Laissez vide pour le silence.',
+    'audio.gainHint': 'Gain du clip en dB, de −96 à +6. Laisse vide pour le silence.',
     'audio.gainOf': 'Gain de {name}, en dB',
     'audio.gainUnit': 'dB',
     'audio.gainSilent': '−∞',
