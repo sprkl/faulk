@@ -55,6 +55,10 @@ Idea: A never changes its material but borrows from each visit. Suits: upbeat, s
 1–12 S1: a chord loop over a slow pulse · 13–28 S2: the loop shrinks to a bass cell, a new melody enters · 29–48 S3: the melody becomes the harmony; the drums change feel (swing to straight) · 49–72 S4: the harmony moves; a third idea grows from S3's rhythm · 73–96 S5: only the third idea, with S1's rhythm returning as texture.
 Idea: each section grows from a fragment of the one before; there is no return. Suits: cinematic, drifting, dreamlike.
 
+### F12 Two peaks and a long valley, 96 bars
+1–16 climb: a fast rise, one part a bar or two · 17–28 first peak · 29–56 valley, a third of the track at about half the peak's energy: no kick, the pulse carried by something else (a synced filter, a pad) · 57–80 second peak, higher than the first because its harmony is richer and faster, not because it has more parts · 81–96 a slow way down.
+Idea: the valley makes the second peak; what comes back is the same height reached by a richer road. Suits: dark, warm, hypnotic, long-form.
+
 ### Add-ons for any form
 - **Half-time switch**: at a section boundary the drums keep their notes but read at half speed for 8 or 16 bars.
 - **Staircase of lengths**: sections of 16, 12, 8, 4, 2, 1 bars compress before a long release.
@@ -70,4 +74,4 @@ Apply these rules in this order; a later rule never overrides an earlier one:
 3. **The profile.** When a style profile is in use, prefer the forms it names, among those rule 2 leaves; if it names none that are left, take another and record the departure from the profile.
 4. **The mood.** When the brief states a mood, prefer the forms whose "Suits" line matches it.
 5. **Ration F0.** F0 at most once in five runs: if one of the four previous sheets is F0, skip it; skip it too when the brief says nothing about form.
-6. **Fallback.** If several forms remain, take the one whose idea serves the material best and say why in a line. If rules 3–5 leave nothing, drop rule 5, then rule 4, then rule 3, in that order; rules 1 and 2 are never dropped. With no history at all, take the form whose number is the day of the month modulo 12.
+6. **Fallback.** If several forms remain, take the one whose idea serves the material best and say why in a line. If rules 3–5 leave nothing, drop rule 5, then rule 4, then rule 3, in that order; rules 1 and 2 are never dropped. With no history at all, take the form whose number is the day of the month modulo 13.
