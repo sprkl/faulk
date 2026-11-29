@@ -104,6 +104,8 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(bands.nth(3).getByTestId('param-bell2_on')).toBeVisible()
     await expect(bands.nth(3).getByTestId('param-bell2_gain')).toBeVisible()
     await expect(bands.nth(3).getByTestId('param-bell3_gain')).toHaveCount(0)
+    // The legend names each band's switch: no second name above it (#974).
+    for (let i = 0; i < 7; i++) await expect(bands.nth(i).locator('.band-head [data-testid$="_on"] .label')).toHaveCount(0)
     await expect(bands.nth(3)).toHaveAccessibleName(new RegExp(expected[3]))
 
     // A click on a point (no move) gives it the focus; the arrows then set its value at once.
