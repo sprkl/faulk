@@ -19,6 +19,7 @@
     onbegin,
     onend,
     live,
+    named = true,
   }: {
     device: DeviceDescriptor
     param: ParamDescriptor
@@ -32,6 +33,8 @@
     onend?: () => void
     /** The value the engine moves the parameter to right now, in its unit (knobs only, #686): a dot on the knob. */
     live?: number
+    /** Show a choice's name above it (#974). False where a legend beside it already names it (a Contour band's switch). */
+    named?: boolean
   } = $props()
 
   const { ui } = useStores()
@@ -79,6 +82,8 @@
         data-testid="automated-glyph"><path d="M1 9 L4 4 L7 8 L11 2" /></svg
       >
     {/if}
+    <!-- The name, as a knob shows its own: the values alone ("No / Yes") do not say what they set (#974). -->
+    {#if named}<span class="label">{label}</span>{/if}
     <div role="radiogroup" aria-label={label} class="segmented">
       {#each choices(param) as choice (choice.value)}
         <button
@@ -139,6 +144,9 @@
   .choice {
     position: relative;
     display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--fk-space-1);
   }
   .auto-glyph {
     position: absolute;
