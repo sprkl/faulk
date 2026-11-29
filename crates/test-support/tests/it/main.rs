@@ -35,6 +35,7 @@ mod master_automation;
 mod master_chain;
 mod master_export;
 mod master_pan;
+mod measure;
 mod open;
 mod output_limiter;
 mod presets;
