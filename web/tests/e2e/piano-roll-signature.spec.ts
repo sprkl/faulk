@@ -3,7 +3,7 @@ import { engineUp, watch } from './support'
 
 // #981: the piano roll counts positions and lengths in the beat of the time signature, like the transport: in 6/8 a beat is an eighth note.
 
-test('piano roll: a note at tick 960 of 6/8 is on beat 3 and its length counts in eighth notes', async ({ page }) => {
+test('piano roll: a note of 6/8 is named in beats of an eighth note, like the transport', async ({ page }) => {
   const seen = watch(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/app')

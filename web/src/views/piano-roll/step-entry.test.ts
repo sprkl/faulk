@@ -198,6 +198,7 @@ describe('barBeat', () => {
     expect(barBeat(480, six8)).toEqual({ bar: 1, beat: 2 })
     expect(barBeat(2880, six8)).toEqual({ bar: 2, beat: 1 })
     expect(barBeat(2880 + 720, six8)).toEqual({ bar: 2, beat: 2.5 })
+    expect(barBeat(960 * 3 + 960, { numerator: 3, denominator: 4 })).toEqual({ bar: 2, beat: 2 })
     expect(barBeat(960, { numerator: 3, denominator: 2 })).toEqual({ bar: 1, beat: 1.5 })
   })
 })
