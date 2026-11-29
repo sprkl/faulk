@@ -26,6 +26,7 @@
   import { selectTrack } from '../../lib/track-commands'
   import { activeCells, activeSignature, cellClips, cellKey, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
   import Glyph from './Glyph.svelte'
+  import LoopMark from '../../lib/components/LoopMark.svelte'
   import LinkMark from '../../lib/components/LinkMark.svelte'
   import { CLIP_DRAG_TYPE, clipTrackType, gridCommand, poolOf } from '../../lib/clip-pool'
   import { dragsFiles } from '../../lib/browser/dnd'
@@ -162,6 +163,8 @@
     focusScene = cell.dataset.scene ?? null
     // The grid's target for recording (#470): the scene of the cell the user is on.
     ui.recordScene = focusScene
+    // What the palette's audio clip commands act on (#1008): the clip of the cell the user is on.
+    ui.pickedAudioClip = cell.dataset.clip ?? null
   }
 
   /**
@@ -235,7 +238,8 @@
   function open(track: string, clip: string, show: boolean) {
     select(track)
     if (homes.get(clip)?.cell.opens === false) {
-      if (show) ui.showPanel('clips')
+      ui.pickedAudioClip = clip
+      if (show) ui.showAudioClip(clip)
       return
     }
     ui.editClip(clip)
@@ -363,6 +367,12 @@
   function onSlotFocusOut(event: FocusEvent) {
     const next = event.relatedTarget as Node | null
     if (next && !(event.currentTarget as HTMLElement).contains(next)) cellMenu = null
+  }
+
+  /** An audio clip's row of the Clips panel, where its gain and its loop are set (#1008). */
+  function showFromMenu(track: string, id: string) {
+    cellMenu = null
+    open(track, id, true)
   }
 
   function duplicateFromMenu(id: string) {
@@ -950,6 +960,7 @@
             {@const here = tabCell === key}
             {#if cell}
               {@const clipName = nameOf(cell.clip)}
+              {@const looped = 'audio' in cell.clip.content && !!cell.clip.content.audio.looping}
               {@const reported = active.get(key)}
               {@const state = reported?.restarting ? 'restarting' : (reported?.state ?? 'idle')}
               <div
@@ -983,7 +994,9 @@
                   aria-label={(cell.opens
                     ? t('grid.cell', { track: label, scene: name, clip: clipName, state: stateText(state) })
                     : t('grid.cellAudio', { track: label, scene: name, clip: clipName, state: stateText(state) })) +
+                    (looped ? `, ${t('audio.looped')}` : '') +
                     (linked.has(cell.id) ? `, ${t('arrangement.clipLinked')}` : '')}
+                  data-looped={looped ? 'true' : undefined}
                   data-linked={linked.has(cell.id) ? 'true' : undefined}
                   title={cell.editable ? `${stateText(state)}. ${t('grid.clipHint')}` : stateText(state)}
                 >
@@ -996,6 +1009,7 @@
                   {/if}
                   <Glyph kind={state} />
                   <span class="cname">{clipName}</span>
+                  {#if looped}<span class="cmark"><LoopMark /></span>{/if}
                   {#if linked.has(cell.id)}<LinkMark />{/if}
                 </button>
                 {#if renamingClip === cell.id}
@@ -1038,6 +1052,11 @@
                   >
                   {#if cellMenu === cell.id}
                     <div class="pop cpop" role="menu" data-testid="clip-menu">
+                      {#if !cell.opens}
+                        <button role="menuitem" type="button" data-testid="clip-menu-show" onclick={() => showFromMenu(entry.id, cell.id)}
+                          >{t('audio.openInClips')}</button
+                        >
+                      {/if}
                       <button role="menuitem" type="button" data-testid="clip-menu-rename" onclick={() => startClipRename(cell.id)}>{t('grid.rename')}</button>
                       <button
                         role="menuitem"
@@ -1322,6 +1341,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  .cmark {
+    position: relative;
+    display: inline-flex;
+    flex: none;
+    color: var(--fk-text);
+  }
   .cell[data-state='empty'] {
     cursor: cell;
   }
@@ -1340,7 +1365,9 @@
     color: var(--fk-on-signal);
   }
   .cell[data-state='playing'] .cname,
-  .cell[data-state='restarting'] .cname {
+  .cell[data-state='restarting'] .cname,
+  .cell[data-state='playing'] .cmark,
+  .cell[data-state='restarting'] .cmark {
     color: var(--fk-on-signal);
   }
   .cell[data-state='queued'],

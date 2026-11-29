@@ -26,6 +26,20 @@ describe('the lanes request', () => {
   })
 })
 
+// #1008: the one-shot request from the grid or the timeline to show a clip's row of the Clips panel.
+describe('the audio clip request', () => {
+  it('shows the panel, picks the clip for the palette, and is consumed once, the last request winning', () => {
+    const ui = new UiStore('arrangement', 'devices')
+    ui.showAudioClip('c1')
+    ui.showAudioClip('c2')
+    expect(ui.panel).toBe('clips')
+    expect(ui.pickedAudioClip).toBe('c2')
+    expect(ui.takeAudioClipRequest()).toBe('c2')
+    expect(ui.takeAudioClipRequest()).toBeNull()
+    expect(ui.pickedAudioClip).toBe('c2')
+  })
+})
+
 // #624: the one-shot request from the Clips panel to select and focus the placements it just made.
 describe('the placed request', () => {
   it('is consumed once, and the last request wins', () => {
