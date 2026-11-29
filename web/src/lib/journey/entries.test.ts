@@ -80,14 +80,35 @@ describe('journey entries', () => {
     expect(sectionBeats({ ...first, beats: 7 })).toBe(7)
   })
 
-  it('states the length of the section of the bar of 2/4 of Crue: 62 beats, and no other section states one (#1012)', () => {
+  it('states the length of the section of the bar of 2/4 of Crue: 62 beats, and no other section but one of Apnée states one (#1012, #1019)', () => {
     const crue = ENTRIES.find((en) => en.date === '2026-11-29')!
     expect(crue.sections.map((s) => s.beats)).toEqual([undefined, undefined, undefined, undefined, 62, undefined, undefined, undefined])
     // Bars 49 to 64: fifteen bars of four beats and the bar of 2/4.
     expect(crue.sections[4].bars).toBe(16)
     expect(crue.sections[4].bars * 4 - 2).toBe(62)
-    // The earlier entries are untouched: none of their sections has a length of its own.
-    for (const entry of ENTRIES.filter((en) => en.date < '2026-11-29')) for (const s of entry.sections) expect(s.beats, folderOf(entry)).toBeUndefined()
+    // The earlier entries are untouched but Apnée's: none of their sections has a length of its own.
+    for (const entry of ENTRIES.filter((en) => en.date < '2026-11-29' && en.date !== '2026-11-12'))
+      for (const s of entry.sections) expect(s.beats, folderOf(entry)).toBeUndefined()
+  })
+
+  it('states the length of the outro of Apnée: 48 beats, the 12 bars its audio holds, not the 15 of its sheet (#1019)', () => {
+    const apnee = ENTRIES.find((en) => en.date === '2026-11-12')!
+    expect(apnee.sections.map((s) => s.beats)).toEqual([undefined, undefined, undefined, undefined, undefined, undefined, 48])
+    // Bars 1 to 57 are four beats each: the empty bars 25 and 50 sit where the audio has them (measured on the MP3).
+    expect(apnee.sections.slice(0, 6).reduce((n, s) => n + s.bars, 0)).toBe(57)
+    // 57 bars and 48 beats are 276 beats: 135.7 s at 122 bpm, and the MP3 lasts 137.7 s (2 s of tail).
+    const beats = apnee.sections.reduce((n, s) => n + sectionBeats(s), 0)
+    expect(beats).toBe(276)
+    expect((beats * 60) / apnee.bpm).toBeCloseTo(135.74, 2)
+  })
+
+  it('never states a form longer than its audio: the beats of the sections fit in the duration, to a beat (#1019)', () => {
+    // The player marks the section playing from the beats, from the start: a form that outlasts the audio drifts. The audio may
+    // be longer (the tail of the last note), never shorter than the form.
+    for (const entry of ENTRIES) {
+      const form = entry.sections.reduce((n, s) => n + sectionBeats(s), 0)
+      expect((entry.duration * entry.bpm) / 60, folderOf(entry)).toBeGreaterThanOrEqual(form - 1)
+    }
   })
 
   it('throws on a bad set: an invalid entry, or two entries on one day', () => {

@@ -63,6 +63,8 @@ export default {
     { name: { en: 'Verse 2', fr: 'Couplet 2' }, bars: 8, parts: 4 },
     { name: { en: 'Single note', fr: 'Note seule' }, bars: 1, parts: 1 },
     { name: { en: 'Drop 2', fr: 'Drop 2' }, bars: 7, parts: 3 },
-    { name: { en: 'Outro', fr: 'Sortie' }, bars: 15, parts: 2 },
+    // The sheet plans 15 bars (58 to 72) but its last three, the tail, are not in the project: the audio holds 12 (bars 58 to 69, 48 beats)
+    // and 2 s of tail after them. Measured on the raw files of sprkl/faulk-journey (#1019).
+    { name: { en: 'Outro', fr: 'Sortie' }, bars: 15, beats: 48, parts: 2 },
   ],
 } satisfies JourneyEntry
