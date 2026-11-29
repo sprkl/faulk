@@ -104,8 +104,8 @@ const readWav = (page: Page, name: string): Promise<Wav | null> =>
  * notes stay in bar 1: the other bars are silent).
  */
 async function makeSong(page: Page, bars = 1) {
-  // Tall enough for the roll to show the whole range of the notes below under the ruler, even with the toolbar on two lines.
-  await page.setViewportSize({ width: 1280, height: 1000 })
+  // Tall enough for the roll to show the whole range of the notes below under the ruler, even with the toolbar on several lines (the inspector's among them, #192).
+  await page.setViewportSize({ width: 1280, height: 1080 })
   await page.goto('/app')
   await startAudio(page)
   await engineUp(page)
