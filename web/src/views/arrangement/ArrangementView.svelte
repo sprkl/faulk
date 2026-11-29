@@ -77,18 +77,7 @@
     signatureAt,
   } from '../transport/time'
   import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
-  import {
-    cursorJumpKey,
-    itemAt,
-    moveCursor,
-    rovingKey,
-    step as stepItem,
-    timelineCursorStep,
-    zoomKey,
-    type Cursor,
-    type Direction,
-    type RovingKey,
-  } from '../../lib/roving'
+  import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
   import { addMarker, deleteMarker, moveKeyChange, moveMarker, removeKeyChange, renameMarker, setKeyChange } from '../../lib/arrangement-commands'
   import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
@@ -270,7 +259,7 @@
   /** The meter (#990): the starting signature and the changes after it; the ruler, the snap and every bar said follow it. */
   const meter = $derived(project.view?.project.meter ?? [])
   const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
-  /** The starting signature's bar: a step of the keyboard and of the view, not a place in the song. */
+  /** The starting signature's bar: a size for fitting the view, not a place in the song, nor a keyboard step (those follow the signature in force: `keyTargetAt`, `signatureAt`). */
   const bar = $derived(barTicks(signature))
   /** The tick of the last point of any lane: a lane may reach further than the clips (an agent, a fade-out), and must stay in reach. */
   const lastPoint = $derived.by(() => {
@@ -2429,24 +2418,25 @@
     const top = laneTop(layout, cursorPos.row, y0) + BLOCK_INSET
     const height = Math.max(4, laneHeight(layout, cursorPos.row) - 2 * BLOCK_INSET)
     const left = tickToX(cursorPos.tick, shown)
-    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left), height }
+    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left), height }
   })
   /** The ruler's cell (#554): the cursor's tick, over the ruler, one bar wide. */
   const rulerCell = $derived.by(() => {
     if (cursorPos?.row !== -1 || stageW === 0) return null
     const left = tickToX(cursorPos.tick, shown)
-    return { left, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left) }
+    return { left, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left) }
   })
+  /** Whether a tick is the first of a bar of the signatures in force (#1003), not of the starting signature's. */
+  const atBarStart = (tick: number) => barFloorOf(meter, tick) === tick
   const cursorText = $derived.by(() => {
     if (cursorPos?.row === -1) {
       const { bar: at, beat } = barBeat(cursorPos.tick)
-      return cursorPos.tick % bar === 0 ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
+      return atBarStart(cursorPos.tick) ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
     }
     const entry = cursorPos ? entries[cursorPos.row] : undefined
     if (!cursorPos || !entry) return ''
-    const into = cursorPos.tick % bar
     const vars = { track: trackLabel(entry, t), ...barBeat(cursorPos.tick) }
-    return into === 0 ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
+    return atBarStart(cursorPos.tick) ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
   })
 
   /** Brings the cursor into the window (time and rows), then gives it the focus. */
@@ -2538,13 +2528,17 @@
         return
       }
       if (at.row === -1 && (key.direction === 'up' || key.direction === 'down')) return
-      cursorAt = moveCursor(
-        at,
-        key.direction,
-        { tick: key.kind === 'extend' ? bar : timelineCursorStep(step, beatTicks(signature), bar), row: 1 },
-        entries.length,
-        totalTicks,
-      )
+      if (key.direction === 'up' || key.direction === 'down') {
+        cursorAt = moveCursor(at, key.direction, { tick: 1, row: 1 }, entries.length, totalTicks)
+      } else {
+        // Along time, by the signature in force at the cursor (#1003): the snap step, never finer than a beat (a bar with
+        // Shift), counted from the section's change.
+        const sign = key.direction === 'left' ? -1 : 1
+        const to =
+          key.kind === 'extend' ? keyTargetAt(meter, 'off', shown.pxPerTick, at.tick, sign) : keyTargetAt(meter, snap, shown.pxPerTick, at.tick, sign, true)
+        // The cursor stays inside the song: a target past its last tick leaves it where it is.
+        cursorAt = to > Math.max(0, totalTicks - 1) ? at : { row: at.row, tick: to }
+      }
       void focusCursor()
       return
     }
