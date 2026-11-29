@@ -368,7 +368,7 @@ test.describe('the palette for a musician (#926)', () => {
     await expect(form.locator('#palette-field-kind option', { hasText: 'Piste audio' })).toHaveCount(1)
     await expect(form.locator('#palette-field-instrument option', { hasText: 'Oscillator' })).toHaveCount(1)
     await expect(form.locator('#palette-field-color option', { hasText: 'Corail' })).toHaveCount(1)
-    await expect(form.getByText('Tapez null')).toHaveCount(0)
+    await expect(form.getByText('Tape null')).toHaveCount(0)
     await form.locator('#palette-field-kind').selectOption({ label: 'Piste MIDI' })
     await form.locator('#palette-field-color').selectOption({ label: 'Autre (#rrggbb)' })
     await form.locator('#palette-field-color-other').fill('#12ab34')

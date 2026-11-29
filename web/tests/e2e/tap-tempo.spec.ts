@@ -28,17 +28,19 @@ test('tapping the button sets the tempo from the second tap, and one undo takes 
   await setTempo(page, '90')
   const tap = page.getByTestId('transport-tap')
   await expect(tap).toBeEnabled()
+  // The page's clock is driven by the test (#1022): the pauses are exactly 500 ms of page time on any machine.
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(1000)
   await tap.click()
   // One tap measures nothing.
   await expect(page.getByTestId('transport-tempo')).toHaveValue('90')
   for (let i = 0; i < 4; i++) {
-    await page.waitForTimeout(500)
+    await page.clock.runFor(500)
     await tap.click()
   }
-  // About 120 BPM (500 ms apart, the browser's timers are loose), a multiple of 0.1, announced by the button's live region.
-  await expect.poll(() => tempoOf(page)).toBeGreaterThan(105)
-  expect(await tempoOf(page)).toBeLessThan(135)
-  await expect(page.getByTestId('transport-tapped')).toHaveText(`Tempo ${await tempoOf(page)} BPM`)
+  // Exactly 120 BPM (500 ms apart), announced by the button's live region.
+  await expect(page.getByTestId('transport-tempo')).toHaveValue('120')
+  await expect(page.getByTestId('transport-tapped')).toHaveText('Tempo 120 BPM')
   // One undo: the whole series, back to the typed tempo.
   await page.keyboard.press('Control+z')
   await expect(page.getByTestId('transport-tempo')).toHaveValue('90')
@@ -52,21 +54,25 @@ test('Alt+T taps, in French too, and a pause longer than 2 s starts a new series
   await start(page, 'fr')
   await setTempo(page, '90')
   await expect(page.getByTestId('transport-tap')).toHaveText('Tap')
+  // The page's clock is driven by the test (#1022): the pauses are exact on any machine.
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(1000)
   await page.keyboard.press('Alt+t')
-  await page.waitForTimeout(400)
+  await page.clock.runFor(400)
   await page.keyboard.press('Alt+t')
-  await expect.poll(() => tempoOf(page)).toBeGreaterThan(130)
+  // 400 ms apart: exactly 150 BPM.
+  await expect(page.getByTestId('transport-tempo')).toHaveValue('150')
   await expect(page.getByTestId('transport-tapped')).toContainText('Tempo ')
   // After more than 2 s the next tap is a first tap again: the tempo stays.
-  const kept = await tempoOf(page)
-  await page.waitForTimeout(2300)
+  const kept = 150
+  await page.clock.runFor(2300)
   await page.keyboard.press('Alt+t')
   await page.waitForTimeout(100)
   expect(await tempoOf(page)).toBe(kept)
-  // Two series are two undo entries.
-  await page.waitForTimeout(700)
+  // Two series are two undo entries: 700 ms after that first tap, 60 s over 700 ms.
+  await page.clock.runFor(700)
   await page.keyboard.press('Alt+t')
-  await expect.poll(() => tempoOf(page)).not.toBe(kept)
+  await expect(page.getByTestId('transport-tempo')).toHaveValue('85.7')
   await page.keyboard.press('Control+z')
   await expect(page.getByTestId('transport-tempo')).toHaveValue(String(kept))
   await page.keyboard.press('Control+z')
@@ -103,6 +109,10 @@ test('arrows step the tempo by 1 BPM, by 0.1 with Shift or Ctrl, and the wheel s
   await expect(tempo).toHaveValue('100')
   await tempo.blur()
 
+  // The page's clock is driven by the test (#1022): the notches belong to one series (a 600 ms timer of the page) whatever
+  // the machine's speed.
+  await page.clock.install({ time: 0 })
+  await page.clock.pauseAt(1000)
   await tempo.hover()
   await page.mouse.wheel(0, -100)
   await page.mouse.wheel(0, -100)
