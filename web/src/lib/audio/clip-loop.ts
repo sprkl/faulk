@@ -113,7 +113,10 @@ export function loopOfTexts(clip: AudioLoopClip, texts: LoopTexts<string | null>
   return { looping: { start, end } }
 }
 
-/** The earliest placement that plays past the end of the clip, round its loop: the one that keeps the loop from being removed. */
+/**
+ * The earliest placement that plays past the end of the clip, round its loop: the one that keeps the loop from being removed.
+ * One that ends on the clip's own tick does not: the command cuts it there (#1021, the rule of `clip::cut_at_clip_end`).
+ */
 export function loopBlocker(project: Source, id: string): { start: number; end: number } | null {
   const clip = audioClipOf(project, id)
   if (!clip) return null
@@ -122,7 +125,9 @@ export function loopBlocker(project: Source, id: string): { start: number; end: 
     if (!p || p.clip !== id || !('frames' in p.span)) continue
     const { length, offset } = p.span.frames
     if (offset + length <= clip.frames || (found && found.start <= p.start)) continue
-    found = { start: p.start, end: p.start + framesToTicks(length, clip.rate, clip.bpm) }
+    const ticks = framesToTicks(length, clip.rate, clip.bpm)
+    if (offset < clip.frames && ticks === framesToTicks(clip.frames - offset, clip.rate, clip.bpm)) continue
+    found = { start: p.start, end: p.start + ticks }
   }
   return found
 }

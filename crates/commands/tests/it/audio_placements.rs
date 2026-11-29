@@ -43,6 +43,7 @@ fn a_range_change_that_would_leave_a_placement_past_the_clip_is_refused() {
                 start: Frame::new(0),
                 end: Frame::new(1_000),
             }),
+            placements: None,
         }),
         &mut looped,
         &mut context(),
