@@ -218,3 +218,69 @@ test('the free cursor steps, is wide and is said by the signature in force at it
   await expect(cursor).toHaveAccessibleName(/^Ruler, bar 4 beat 2\./)
   expect(errors).toEqual([])
 })
+
+test('the ruler: a signature change keeps the focus through Alt+arrows and Delete, which hands it to the other change or the ruler (#964)', async ({
+  page,
+}) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR + 4 * BAR_6_8, numerator: 4, denominator: 4 })
+  await expect(changes(page)).toHaveCount(2)
+  const last = changes(page).last()
+  await last.click()
+  await expect(last).toBeFocused()
+  const tickOf = async () => Number(await last.getAttribute('data-tick'))
+  const from = await tickOf()
+  // Two Alt+Right in a row, no click between: the marker is recreated at each new bar and keeps the focus.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(tickOf).toBeGreaterThan(from)
+  await expect(last).toBeFocused()
+  const moved = await tickOf()
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(tickOf).toBeGreaterThan(moved)
+  await expect(last).toBeFocused()
+  // Delete hands the focus to the other change, then to the ruler.
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(1)
+  await expect(changes(page).first()).toBeFocused()
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(0)
+  await expect(page.getByTestId('timegrid').first()).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+test('a signature change refused at bar 1 keeps the focus; moved off the window the view follows it; the menu keeps the focus too (#964)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: BAR, numerator: 4, denominator: 4 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 3, denominator: 4 })
+  await expect(changes(page)).toHaveCount(2)
+  const at = (tick: number) => page.locator(`[data-testid=arr-signature-change][data-tick="${tick}"]`)
+  const said = page.getByTestId('arr-said')
+  // Bar 1 is the starting signature: Alt+Left at bar 2 is refused, said, and the focus stays.
+  await at(BAR).click()
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(said).not.toHaveText('')
+  await expect(at(BAR)).toBeFocused()
+  // Bar 3 holds the other change: Alt+Right is refused too, and the focus stays.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(BAR)).toBeFocused()
+  await expect(changes(page)).toHaveCount(2)
+  // The menu moves the last one a bar later and the focus follows it.
+  await at(2 * BAR).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /One bar later|Une mesure plus tard/ }).click()
+  await expect(at(3 * BAR)).toBeFocused()
+  // Zoomed in, a marker moved past the window scrolls the view and keeps the focus.
+  for (let i = 0; i < 2; i++) await page.getByTestId('arr-zoom-in').click()
+  await at(3 * BAR).focus()
+  const ppt = Number(await page.getByTestId('timegrid').first().getAttribute('data-px-per-tick'))
+  const width = (await page.getByTestId('arr-stage').boundingBox())!.width
+  const bars = Math.ceil(width / (ppt * BAR)) + 2
+  expect(bars).toBeLessThan(40)
+  for (let i = 1; i <= bars; i++) {
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(at((3 + i) * BAR)).toBeFocused()
+  }
+  expect(errors).toEqual([])
+})

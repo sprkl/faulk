@@ -124,6 +124,9 @@ pub struct Context {
     /// The measures of the offline render the host staged for `project.analyze_render`:
     /// taken by the command.
     pub analysis: Option<crate::levels::AnalysisStage>,
+    /// The measures of the offline renders the host staged for `project.measure_audio`
+    /// (#1005): taken by the command.
+    pub measure: Option<crate::levels::MeasureStage>,
     /// The audio files the host imported in this session (AU-1), by their SHA-256: the
     /// metadata it decoded from the file's bytes, which `clip.import_audio` writes into the
     /// clip. Kept for the session (a second clip of the same file, a redo), never taken.
@@ -234,6 +237,7 @@ impl Context {
             stored: None,
             levels: None,
             analysis: None,
+            measure: None,
             media: BTreeMap::new(),
             missing_media: BTreeSet::new(),
         }
