@@ -9,7 +9,6 @@ import {
   parseDrawLength,
   parseDrawVelocity,
   parseLastLength,
-  parseSnap,
   parseTool,
   clickGivesFocus,
   stepLengths,
@@ -559,19 +558,13 @@ describe('the keyboard resize (#623)', () => {
   })
 })
 
-describe('the tool and the snap kept across clips (#835)', () => {
+describe('the tool kept across clips (#835)', () => {
   it('reads the remembered tool, and falls back to draw on nothing or an unknown value', () => {
     expect(parseTool('select')).toBe('select')
     expect(parseTool('draw')).toBe('draw')
     expect(parseTool(undefined)).toBe('draw')
     expect(parseTool('erase')).toBe('draw')
     expect(parseTool(3)).toBe('draw')
-  })
-  it('reads the remembered snap, and falls back to auto on nothing or an unknown value', () => {
-    expect(parseSnap('beat')).toBe('beat')
-    expect(parseSnap('sixteenth-triplet')).toBe('sixteenth-triplet')
-    expect(parseSnap(undefined)).toBe('auto')
-    expect(parseSnap('bogus')).toBe('auto')
   })
   it('reads the remembered last drawn length, and follows the snap (null) on anything but a positive whole number', () => {
     expect(parseLastLength(960)).toBe(960)

@@ -1808,6 +1808,62 @@
               ],
               "type": "string"
             },
+            "SnapSetting": {
+              "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "half-bar",
+                    "beat",
+                    "half-beat",
+                    "quarter-beat"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "off",
+                  "description": "No snapping.",
+                  "type": "string"
+                },
+                {
+                  "const": "auto",
+                  "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+                  "type": "string"
+                },
+                {
+                  "const": "bar",
+                  "description": "A bar of the time signature in force, like the settings below.",
+                  "type": "string"
+                },
+                {
+                  "const": "eighth-triplet",
+                  "description": "A quarter note in three (the piano roll only).",
+                  "type": "string"
+                },
+                {
+                  "const": "sixteenth-triplet",
+                  "description": "A quarter note in six (the piano roll only).",
+                  "type": "string"
+                }
+              ]
+            },
+            "SnapSettings": {
+              "additionalProperties": false,
+              "description": "The snapping of the two views that draw in time, each its own.",
+              "properties": {
+                "arrangement": {
+                  "$ref": "#/$defs/SnapSetting",
+                  "default": "auto",
+                  "description": "The arrangement's: clips, automation points, markers, the loop. Never a triplet."
+                },
+                "piano_roll": {
+                  "$ref": "#/$defs/SnapSetting",
+                  "default": "auto",
+                  "description": "The piano roll's: notes and the clip's loop."
+                }
+              },
+              "type": "object"
+            },
             "TrackId": {
               "$ref": "#/$defs/Id",
               "description": "Identifier of a track."
@@ -1930,6 +1986,10 @@
               "minimum": 0,
               "type": "integer"
             },
+            "snap": {
+              "$ref": "#/$defs/SnapSettings",
+              "description": "How the user's gestures snap in each view (session state, `view.set_snap`)."
+            },
             "tempo_bpm": {
               "description": "The tempo in BPM.",
               "format": "double",
@@ -1961,6 +2021,7 @@
             "placement_count",
             "lane_count",
             "master_devices",
+            "snap",
             "can_undo",
             "can_redo"
           ],
@@ -18730,6 +18791,139 @@
         "undo": "none"
       },
       {
+        "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts.",
+        "destructive": false,
+        "input_schema": {
+          "$defs": {
+            "SnapSetting": {
+              "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "half-bar",
+                    "beat",
+                    "half-beat",
+                    "quarter-beat"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "off",
+                  "description": "No snapping.",
+                  "type": "string"
+                },
+                {
+                  "const": "auto",
+                  "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+                  "type": "string"
+                },
+                {
+                  "const": "bar",
+                  "description": "A bar of the time signature in force, like the settings below.",
+                  "type": "string"
+                },
+                {
+                  "const": "eighth-triplet",
+                  "description": "A quarter note in three (the piano roll only).",
+                  "type": "string"
+                },
+                {
+                  "const": "sixteenth-triplet",
+                  "description": "A quarter note in six (the piano roll only).",
+                  "type": "string"
+                }
+              ]
+            },
+            "SnapView": {
+              "description": "A view that snaps what is drawn or moved in it.",
+              "oneOf": [
+                {
+                  "const": "arrangement",
+                  "description": "Clips, automation points, section markers and the loop.",
+                  "type": "string"
+                },
+                {
+                  "const": "piano_roll",
+                  "description": "Notes and the clip's loop.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "snap": {
+              "$ref": "#/$defs/SnapSetting"
+            },
+            "view": {
+              "$ref": "#/$defs/SnapView"
+            }
+          },
+          "required": [
+            "view",
+            "snap"
+          ],
+          "type": "object"
+        },
+        "kind": "live",
+        "name": "view.set_snap",
+        "output_schema": {
+          "$defs": {
+            "SnapSetting": {
+              "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+              "oneOf": [
+                {
+                  "enum": [
+                    "half-bar",
+                    "beat",
+                    "half-beat",
+                    "quarter-beat"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "const": "off",
+                  "description": "No snapping.",
+                  "type": "string"
+                },
+                {
+                  "const": "auto",
+                  "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+                  "type": "string"
+                },
+                {
+                  "const": "bar",
+                  "description": "A bar of the time signature in force, like the settings below.",
+                  "type": "string"
+                },
+                {
+                  "const": "eighth-triplet",
+                  "description": "A quarter note in three (the piano roll only).",
+                  "type": "string"
+                },
+                {
+                  "const": "sixteenth-triplet",
+                  "description": "A quarter note in six (the piano roll only).",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "previous": {
+              "$ref": "#/$defs/SnapSetting",
+              "description": "The view's setting before the command."
+            }
+          },
+          "required": [
+            "previous"
+          ],
+          "type": "object"
+        },
+        "undo": "none"
+      },
+      {
         "description": "Set the theme of the interface: `dark` (the default), `light`, or `system`, which\nfollows the system's light or dark setting, also when it changes later. The user's\npreference, kept by the browser for every project: it changes nothing in the\nproject or its session, is not undoable and works before audio starts.",
         "destructive": false,
         "input_schema": {
@@ -24641,6 +24835,60 @@
           ],
           "type": "string"
         },
+        "SnapSetting": {
+          "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+          "oneOf": [
+            {
+              "enum": [
+                "half-bar",
+                "beat",
+                "half-beat",
+                "quarter-beat"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "description": "No snapping.",
+              "type": "string"
+            },
+            {
+              "const": "auto",
+              "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+              "type": "string"
+            },
+            {
+              "const": "bar",
+              "description": "A bar of the time signature in force, like the settings below.",
+              "type": "string"
+            },
+            {
+              "const": "eighth-triplet",
+              "description": "A quarter note in three (the piano roll only).",
+              "type": "string"
+            },
+            {
+              "const": "sixteenth-triplet",
+              "description": "A quarter note in six (the piano roll only).",
+              "type": "string"
+            }
+          ]
+        },
+        "SnapView": {
+          "description": "A view that snaps what is drawn or moved in it.",
+          "oneOf": [
+            {
+              "const": "arrangement",
+              "description": "Clips, automation points, section markers and the loop.",
+              "type": "string"
+            },
+            {
+              "const": "piano_roll",
+              "description": "Notes and the clip's loop.",
+              "type": "string"
+            }
+          ]
+        },
         "Span": {
           "description": "The extent of a placement: in ticks for a MIDI clip, in source frames for an audio\nclip.",
           "oneOf": [
@@ -25801,6 +26049,31 @@
                 "type",
                 "track",
                 "folded"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "live",
+              "x-undo": "none"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts.",
+              "properties": {
+                "snap": {
+                  "$ref": "#/$defs/SnapSetting"
+                },
+                "type": {
+                  "const": "view.set_snap",
+                  "type": "string"
+                },
+                "view": {
+                  "$ref": "#/$defs/SnapView"
+                }
+              },
+              "required": [
+                "type",
+                "view",
+                "snap"
               ],
               "type": "object",
               "x-destructive": false,
@@ -30188,6 +30461,10 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "snap": {
+                  "$ref": "#/$defs/SnapSettings",
+                  "description": "How the user's gestures snap in each view (session state, `view.set_snap`)."
+                },
                 "tempo_bpm": {
                   "description": "The tempo in BPM.",
                   "format": "double",
@@ -30224,6 +30501,7 @@
                 "placement_count",
                 "lane_count",
                 "master_devices",
+                "snap",
                 "can_undo",
                 "can_redo"
               ],
@@ -30737,6 +31015,62 @@
             "numerator",
             "denominator"
           ],
+          "type": "object"
+        },
+        "SnapSetting": {
+          "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+          "oneOf": [
+            {
+              "enum": [
+                "half-bar",
+                "beat",
+                "half-beat",
+                "quarter-beat"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "description": "No snapping.",
+              "type": "string"
+            },
+            {
+              "const": "auto",
+              "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+              "type": "string"
+            },
+            {
+              "const": "bar",
+              "description": "A bar of the time signature in force, like the settings below.",
+              "type": "string"
+            },
+            {
+              "const": "eighth-triplet",
+              "description": "A quarter note in three (the piano roll only).",
+              "type": "string"
+            },
+            {
+              "const": "sixteenth-triplet",
+              "description": "A quarter note in six (the piano roll only).",
+              "type": "string"
+            }
+          ]
+        },
+        "SnapSettings": {
+          "additionalProperties": false,
+          "description": "The snapping of the two views that draw in time, each its own.",
+          "properties": {
+            "arrangement": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The arrangement's: clips, automation points, markers, the loop. Never a triplet."
+            },
+            "piano_roll": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The piano roll's: notes and the clip's loop."
+            }
+          },
           "type": "object"
         },
         "Span": {
@@ -31693,6 +32027,24 @@
               "required": [
                 "type",
                 "changed"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "previous": {
+                  "$ref": "#/$defs/SnapSetting",
+                  "description": "The view's setting before the command."
+                },
+                "type": {
+                  "const": "view.set_snap",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "previous"
               ],
               "type": "object"
             },
@@ -37892,6 +38244,10 @@
               ],
               "description": "The selected track: where live MIDI goes. `None` when no track is selected."
             },
+            "snap": {
+              "$ref": "#/$defs/SnapSettings",
+              "description": "The snapping of each view that draws in time (#194): the screen's, so never in the\nproject nor the history. Not written at its default, so that a build from before it\nreads the file; with another value that build uses the default session, as for every\nfield added. Read leniently: an unknown value (a later build's, a hand edit) is the\ndefault of its view, and the rest of the session stays."
+            },
             "solo": {
               "description": "The soloed tracks. Solo is session state; mute is in the project.",
               "items": {
@@ -37916,6 +38272,62 @@
             "smooth"
           ],
           "type": "string"
+        },
+        "SnapSetting": {
+          "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+          "oneOf": [
+            {
+              "enum": [
+                "half-bar",
+                "beat",
+                "half-beat",
+                "quarter-beat"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "description": "No snapping.",
+              "type": "string"
+            },
+            {
+              "const": "auto",
+              "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+              "type": "string"
+            },
+            {
+              "const": "bar",
+              "description": "A bar of the time signature in force, like the settings below.",
+              "type": "string"
+            },
+            {
+              "const": "eighth-triplet",
+              "description": "A quarter note in three (the piano roll only).",
+              "type": "string"
+            },
+            {
+              "const": "sixteenth-triplet",
+              "description": "A quarter note in six (the piano roll only).",
+              "type": "string"
+            }
+          ]
+        },
+        "SnapSettings": {
+          "additionalProperties": false,
+          "description": "The snapping of the two views that draw in time, each its own.",
+          "properties": {
+            "arrangement": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The arrangement's: clips, automation points, markers, the loop. Never a triplet."
+            },
+            "piano_roll": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The piano roll's: notes and the clip's loop."
+            }
+          },
+          "type": "object"
         },
         "Span": {
           "description": "The extent of a placement: in ticks for a MIDI clip, in source frames for an audio\nclip.",
@@ -42662,6 +43074,28 @@
             },
             {
               "additionalProperties": false,
+              "description": "The snapping of a view changed (session state).",
+              "properties": {
+                "snap": {
+                  "$ref": "#/$defs/SnapSetting"
+                },
+                "type": {
+                  "const": "snap_changed",
+                  "type": "string"
+                },
+                "view": {
+                  "$ref": "#/$defs/SnapView"
+                }
+              },
+              "required": [
+                "type",
+                "view",
+                "snap"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
               "description": "A control change (CC) came in on the live input: `controller` 0 to 127, `value`\n0 to 127, channels merged. For the automation (AM-5); it changes no state.",
               "properties": {
                 "controller": {
@@ -43959,6 +44393,10 @@
                   "minimum": 0,
                   "type": "integer"
                 },
+                "snap": {
+                  "$ref": "#/$defs/SnapSettings",
+                  "description": "How the user's gestures snap in each view (session state, `view.set_snap`)."
+                },
                 "tempo_bpm": {
                   "description": "The tempo in BPM.",
                   "format": "double",
@@ -43995,6 +44433,7 @@
                 "placement_count",
                 "lane_count",
                 "master_devices",
+                "snap",
                 "can_undo",
                 "can_redo"
               ],
@@ -44525,6 +44964,77 @@
             "denominator"
           ],
           "type": "object"
+        },
+        "SnapSetting": {
+          "description": "How a gesture on a timeline snaps, in the arrangement or the piano roll.",
+          "oneOf": [
+            {
+              "enum": [
+                "half-bar",
+                "beat",
+                "half-beat",
+                "quarter-beat"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "off",
+              "description": "No snapping.",
+              "type": "string"
+            },
+            {
+              "const": "auto",
+              "description": "The finest line the ruler shows at this zoom: finer as the view zooms in.",
+              "type": "string"
+            },
+            {
+              "const": "bar",
+              "description": "A bar of the time signature in force, like the settings below.",
+              "type": "string"
+            },
+            {
+              "const": "eighth-triplet",
+              "description": "A quarter note in three (the piano roll only).",
+              "type": "string"
+            },
+            {
+              "const": "sixteenth-triplet",
+              "description": "A quarter note in six (the piano roll only).",
+              "type": "string"
+            }
+          ]
+        },
+        "SnapSettings": {
+          "additionalProperties": false,
+          "description": "The snapping of the two views that draw in time, each its own.",
+          "properties": {
+            "arrangement": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The arrangement's: clips, automation points, markers, the loop. Never a triplet."
+            },
+            "piano_roll": {
+              "$ref": "#/$defs/SnapSetting",
+              "default": "auto",
+              "description": "The piano roll's: notes and the clip's loop."
+            }
+          },
+          "type": "object"
+        },
+        "SnapView": {
+          "description": "A view that snaps what is drawn or moved in it.",
+          "oneOf": [
+            {
+              "const": "arrangement",
+              "description": "Clips, automation points, section markers and the loop.",
+              "type": "string"
+            },
+            {
+              "const": "piano_roll",
+              "description": "Notes and the clip's loop.",
+              "type": "string"
+            }
+          ]
         },
         "Span": {
           "description": "The extent of a placement: in ticks for a MIDI clip, in source frames for an audio\nclip.",
@@ -45533,6 +46043,24 @@
             {
               "additionalProperties": false,
               "properties": {
+                "previous": {
+                  "$ref": "#/$defs/SnapSetting",
+                  "description": "The view's setting before the command."
+                },
+                "type": {
+                  "const": "view.set_snap",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "previous"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
                 "type": {
                   "const": "view.set_theme",
                   "type": "string"
@@ -45668,7 +46196,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 67,
+  "protocol_version": 68,
   "scale_intervals": [
     {
       "intervals": [

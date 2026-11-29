@@ -5,7 +5,8 @@
    * provides them to every view.
    */
   import { goto } from '$app/navigation'
-  import { onMount } from 'svelte'
+  import { onMount, untrack } from 'svelte'
+  import { layoutSnapAdopter } from '../../lib/snap'
   import { watchLocalAccess } from '../../lib/engine/local-access'
   import { isMenuKey, menuPointOf, unhandledContextMenu } from '../../lib/context-menu'
   import { browserShortcut, gotoShortcut, historyShortcut, isTextTarget, layoutShortcut, paletteShortcut, saveShortcut } from '../../lib/keyboard'
@@ -47,6 +48,22 @@
   // Each project comes back with its layout (#473): the view, the zoom and scroll, the open lanes, the lane heights.
   const isMainView = (id: string): id is MainViewId => viewById(id)?.place === 'main'
   $effect(() => ui.useProject(project.view?.project.id ?? null, isMainView))
+  // The snapping the layout held before it was the session's (#194) becomes it. After the effect above: the layout is the project's.
+  const adoptSnaps = layoutSnapAdopter()
+  $effect(() => {
+    const id = project.view?.project.id
+    const snap = project.snap
+    if (id === undefined) return
+    untrack(() =>
+      adoptSnaps({
+        project: id,
+        snap,
+        recall: (key) => ui.recall(key),
+        forget: (key) => ui.forget(key),
+        run: (command) => dispatcher.run(command, { quiet: true }),
+      }),
+    )
+  })
 
   // The panel's row: folded to its tabs, or the height the user gave this view; else the stylesheet's default.
   let bodyHeight = $state(0)

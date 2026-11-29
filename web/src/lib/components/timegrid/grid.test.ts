@@ -16,6 +16,7 @@ import {
   minPxPerTick,
   rulerMarks,
   scrollBy,
+  snapIn,
   snapStep,
   snapTick,
   tickToX,
@@ -218,6 +219,51 @@ describe('snapping', () => {
       expect(snapStep('beat', sig, 0.1)).toBe(beatTicks(sig))
       expect(snapStep('half-beat', sig, 0.1)).toBe(beatTicks(sig) / 2)
       expect(snapStep('quarter-beat', sig, 0.1)).toBe(beatTicks(sig) / 4)
+    }
+  })
+
+  it('snaps to half a bar, whole in ticks, in every signature (#194)', () => {
+    for (const sig of SIGNATURES) {
+      const half = snapStep('half-bar', sig, 0.1) as number
+      expect(half, `${sig.numerator}/${sig.denominator}`).toBe(barTicks(sig) / 2)
+      expect(Number.isInteger(half)).toBe(true)
+      // Every bar line stays a snap point.
+      expect(snapTick(barTicks(sig) * 5 + 1, half)).toBe(barTicks(sig) * 5)
+    }
+    // Under changes of signature, counted from the change: 4/4 for two bars, then 3/4.
+    const changed = [
+      { tick: 0, signature: common },
+      { tick: 7680, signature: waltz },
+    ]
+    expect(snapIn(1900, 'half-bar', changed, 0.1)).toBe(1920)
+    expect(snapIn(7680 + 1300, 'half-bar', changed, 0.1)).toBe(7680 + 1440)
+    expect(snapIn(7680 + 2800, 'half-bar', changed, 0.1)).toBe(7680 + 2880)
+    expect(snapIn(7600, 'half-bar', changed, 0.1)).toBe(7680)
+  })
+
+  it('every mode holds at the project start, at the zoom limits and at the far end of a grid (#194)', () => {
+    for (const sig of SIGNATURES) {
+      const total = totalTicksOf(DEFAULT_TOTAL_BARS, sig)
+      const meter = [{ tick: 0, signature: sig }]
+      for (const px of [MIN_PX_PER_TICK, 0.02, 0.1, MAX_PX_PER_TICK]) {
+        for (const setting of SNAP_SETTINGS) {
+          const at = `${setting} ${sig.numerator}/${sig.denominator} ${px}`
+          for (const tick of [-1e9, -1, -0.4, 0, NaN]) expect(snapIn(tick, setting, meter, px), at).toBe(0)
+          const end = snapIn(total, setting, meter, px)
+          expect(Number.isInteger(end), at).toBe(true)
+          // The last bar line is a snap point of every mode, but for the bars by two, four... of a far zoom.
+          if (setting !== 'auto') expect(end, at).toBe(total)
+          const once = snapIn(1234.5, setting, meter, px)
+          expect(snapIn(once, setting, meter, px), at).toBe(once)
+        }
+        // Off moves by the tick, whatever the zoom; the fixed divisions do not follow it.
+        expect(snapIn(1234.4, 'off', meter, px)).toBe(1234)
+        expect(snapStep('beat', sig, px)).toBe(beatTicks(sig))
+      }
+      // Auto is finer at every step in, never coarser.
+      const steps = [MIN_PX_PER_TICK, 0.002, 0.005, 0.02, 0.05, 0.1, 0.5, MAX_PX_PER_TICK].map((px) => snapStep('auto', sig, px) as number)
+      for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeLessThanOrEqual(steps[i - 1]!)
+      expect(steps.at(-1)!).toBeLessThan(steps[0]!)
     }
   })
 

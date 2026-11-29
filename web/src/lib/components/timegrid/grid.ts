@@ -3,7 +3,7 @@
  * zoom, scroll, snapping and the ruler's marks. Pure functions, no DOM; `TimeGrid.svelte` only
  * draws what they return and forwards input to them. One tempo; the bars follow the signatures in force (`Meterish`: one
  * signature, or the project's meter with its changes, #990).
- * View state (zoom, scroll, snap) is local to the page: it is not project data and no command.
+ * View state (zoom, scroll) is local to the page: it is not project data and no command. The snap is session state (`lib/snap.ts`).
  */
 
 import {
@@ -115,7 +115,7 @@ export function gridStep(m: Meterish, pxPerTick: number, minPx: number = MIN_MAR
 }
 
 /** How the pointer snaps: not at all, to the ruler's step at this zoom, or to a fixed unit. The arrangement offers these. */
-export const SNAP_SETTINGS = ['off', 'auto', 'bar', 'beat', 'half-beat', 'quarter-beat'] as const
+export const SNAP_SETTINGS = ['off', 'auto', 'bar', 'half-bar', 'beat', 'half-beat', 'quarter-beat'] as const
 /**
  * The piano roll's snap (#711): the same, then the two triplets of the quantize grid (a quarter note in three and in six),
  * so that a note can be written and moved on a triplet position. The arrangement keeps `SNAP_SETTINGS`.
@@ -140,6 +140,8 @@ export function snapStep(setting: SnapSetting, m: Meterish, pxPerTick: number): 
       return gridStep(sig, pxPerTick)
     case 'bar':
       return barTicks(sig)
+    case 'half-bar':
+      return Math.max(1, barTicks(sig) / 2)
     case 'beat':
       return beatTicks(sig)
     case 'half-beat':

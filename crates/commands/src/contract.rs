@@ -396,6 +396,11 @@ pub enum ProjectEvent {
     MonitorChanged { track: TrackId, monitor: bool },
     /// A track was folded to one line in the arrangement, or unfolded (session state).
     TrackFolded { track: TrackId, folded: bool },
+    /// The snapping of a view changed (session state).
+    SnapChanged {
+        view: crate::view::SnapView,
+        snap: project::SnapSetting,
+    },
     /// A control change (CC) came in on the live input: `controller` 0 to 127, `value`
     /// 0 to 127, channels merged. For the automation (AM-5); it changes no state.
     ControlChange { controller: u8, value: u8 },
@@ -543,6 +548,7 @@ impl ProjectEvent {
                 | ProjectEvent::MonitorChanged { .. }
                 | ProjectEvent::TrackSelected { .. }
                 | ProjectEvent::TrackFolded { .. }
+                | ProjectEvent::SnapChanged { .. }
                 | ProjectEvent::MidiInputSelected { .. }
                 | ProjectEvent::ControlChange { .. }
                 | ProjectEvent::PresetChanged {

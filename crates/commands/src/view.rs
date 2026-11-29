@@ -5,13 +5,14 @@
 //! nothing from them. The selected track is a command, `live`, because it decides where
 //! live MIDI goes and an agent must be able to set it and read it. Folding a track (#198) is
 //! one too: it is kept in the session file, and an agent can tidy the arrangement like the
-//! user (`track.list` reads it back). The theme (#687) is a
+//! user (`track.list` reads it back). The snapping (#194) is one for the same reason: it
+//! is kept in the session file and `project.get` reads it back. The theme (#687) is a
 //! command so that an agent can set it like the user: it is the user's preference, kept by
 //! the browser for every project, so the page answers it and this crate only declares it.
 
 use crate::contract::{CommandError, Context, Outcome, ProjectEvent, State, Undo};
 use crate::macros::domain;
-use project::TrackId;
+use project::{SnapSetting, TrackId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -25,6 +26,16 @@ pub enum Theme {
     Dark,
     /// The light theme.
     Light,
+}
+
+/// A view that snaps what is drawn or moved in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SnapView {
+    /// Clips, automation points, section markers and the loop.
+    Arrangement,
+    /// Notes and the clip's loop.
+    PianoRoll,
 }
 
 domain! {
@@ -65,6 +76,23 @@ domain! {
         changed: Vec<TrackId>,
     };
 
+    /// Set how the user's gestures snap in the arrangement or in the piano roll (each has its
+    /// own): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms
+    /// in), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,
+    /// `half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and
+    /// `sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and
+    /// rounds no position a command gives: it is the grid of the pointer and of the keys.
+    /// Session state: not undoable, not in the history, not saved with the project but found
+    /// again on reopening; `project.get` reads it. Works before audio starts.
+    "view.set_snap" (kind = "live", undo = "none", destructive = false)
+    SetSnap {
+        view: SnapView,
+        snap: SnapSetting
+    } => {
+        /// The view's setting before the command.
+        previous: SnapSetting,
+    };
+
     /// Set the theme of the interface: `dark` (the default), `light`, or `system`, which
     /// follows the system's light or dark setting, also when it changes later. The user's
     /// preference, kept by the browser for every project: it changes nothing in the
@@ -102,6 +130,7 @@ pub fn apply(
             })
         }
         Command::FoldTrack { track, folded } => fold_track(state, track.as_ref(), *folded),
+        Command::SetSnap { view, snap } => set_snap(state, *view, *snap),
         // The page applies it (the browser keeps the choice); the project and its session stay.
         Command::SetTheme { .. } => Ok(Outcome {
             output: Output::SetTheme {},
@@ -110,6 +139,34 @@ pub fn apply(
             control: vec![],
         }),
     }
+}
+
+fn set_snap(
+    state: &mut State,
+    view: SnapView,
+    snap: SnapSetting,
+) -> Result<Outcome<Command, Output>, CommandError> {
+    if view == SnapView::Arrangement && snap.is_triplet() {
+        return Err(CommandError::Invalid {
+            field: "snap".into(),
+            message: "the arrangement has no triplet snap: only the piano roll has".into(),
+        });
+    }
+    let held = match view {
+        SnapView::Arrangement => &mut state.session.snap.arrangement,
+        SnapView::PianoRoll => &mut state.session.snap.piano_roll,
+    };
+    let previous = std::mem::replace(held, snap);
+    Ok(Outcome {
+        output: Output::SetSnap { previous },
+        undo: Undo::None,
+        events: if previous == snap {
+            vec![]
+        } else {
+            vec![ProjectEvent::SnapChanged { view, snap }]
+        },
+        control: vec![],
+    })
 }
 
 fn fold_track(

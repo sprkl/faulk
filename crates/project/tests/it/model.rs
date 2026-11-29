@@ -439,6 +439,13 @@ fn the_session_is_kept_apart_from_the_project() {
     assert!(text(&folded).contains("\"folded\""));
     assert!(folded.forget_missing_tracks(&other) && folded.folded.is_empty());
     assert!(!text(&folded).contains("\"folded\""));
+    // The snap is not written while both views are at their default (#194), one at a time.
+    assert!(!text(&SessionState::default()).contains("\"snap\""));
+    let mut snapped = SessionState::default();
+    snapped.snap.piano_roll = project::SnapSetting::Off;
+    assert!(text(&snapped).contains(r#""snap":{"arrangement":"auto","piano_roll":"off"}"#));
+    snapped.snap.piano_roll = project::SnapSetting::Auto;
+    assert!(!text(&snapped).contains("\"snap\""));
     // A session saved before arming existed still loads, with nothing armed.
     let old = r#"{"selected_track":null,"solo":[],"midi_input":null}"#;
     assert_eq!(

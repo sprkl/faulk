@@ -50,6 +50,13 @@ describe('gesture label text (#612)', () => {
     expect(snapText(tIn('fr'), sig, null, names)).toBe('Magnétisme : Libre')
   })
 
+  it('names half a bar where it is longer than a beat (#194)', () => {
+    const half = { ...names, halfBar: '1/2 bar' }
+    expect(snapText(en, sig, 2 * PPQ, half)).toBe('Snap: 1/2 bar')
+    expect(snapText(en, { numerator: 3, denominator: 4 }, 1.5 * PPQ, half)).toBe('Snap: 1/2 bar')
+    expect(snapText(en, { numerator: 2, denominator: 4 }, PPQ, half)).toBe('Snap: Beat')
+    expect(snapText(en, { numerator: 1, denominator: 4 }, PPQ / 2, half)).toBe('Snap: 1/8')
+  })
   it('names a triplet step as the piano roll names it (#711), and as a fraction without those names', () => {
     const roll = { ...names, eighthTriplet: '1/8 triplet', sixteenthTriplet: '1/16 triplet' }
     expect(snapText(en, sig, PPQ / 3, roll)).toBe('Snap: 1/8 triplet')
