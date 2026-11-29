@@ -29,8 +29,8 @@ export interface JourneySection {
   /** Length in bars. The sections add up to the entry's `bars`. */
   bars: number
   /**
-   * Length in beats, only when it is not `bars × 4`: a section that holds a bar of another time signature (a 2/4 bar
-   * in a 4/4 song makes `bars × 4 − 2`). The player marks the section playing by it; the visual stays drawn by `bars`.
+   * Length in beats (quarter notes, at `bpm`), only when it is not `bars × 4`: a section that holds a bar of another time signature (a 2/4 bar
+   * in a 4/4 song makes `bars × 4 − 2`; a 7/8 bar is 3.5 beats, a 6/8 bar 3). The player marks the section playing by it; the visual stays drawn by `bars`.
    */
   beats?: number
   /** Number of parts (patterns) playing in it: the arrangement's density. */

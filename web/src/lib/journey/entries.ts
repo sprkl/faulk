@@ -101,7 +101,7 @@ export function entryErrors(entry: JourneyEntry, stem: string): string[] {
   entry.sections?.forEach((s, i) => {
     e.push(...localizedErrors(s.name, `sections[${i}].name`))
     if (!(Number.isInteger(s.bars) && s.bars > 0)) e.push(`sections[${i}]: bars ${s.bars}`)
-    if (s.beats !== undefined && !(Number.isInteger(s.beats) && s.beats > 0)) e.push(`sections[${i}]: beats ${s.beats} is not a positive whole number`)
+    if (s.beats !== undefined && !(Number.isFinite(s.beats) && s.beats > 0)) e.push(`sections[${i}]: beats ${s.beats} is not a positive number`)
     if (!(Number.isInteger(s.parts) && s.parts > 0)) e.push(`sections[${i}]: parts ${s.parts}`)
   })
   const sum = entry.sections?.reduce((n, s) => n + s.bars, 0) ?? 0

@@ -68,12 +68,14 @@ describe('journey entries', () => {
     expect(broken({ sections: [{ name: { en: 'A', fr: 'A' }, bars: 3, parts: 1 }] })).toEqual([`sections: 3 bars, the entry says ${base.bars}`])
   })
 
-  it('takes a section length in beats as optional: a positive whole number, else bars × 4 (#1012)', () => {
+  it('takes a section length in beats as optional: a positive number of quarter notes, else bars × 4 (#1012)', () => {
     const [first, ...rest] = base.sections
     const withBeats = (beats: number | undefined) => broken({ sections: [{ ...first, beats }, ...rest] })
     expect(withBeats(undefined)).toEqual([])
     expect(withBeats(first.bars * 4 - 2)).toEqual([])
-    for (const beats of [0, -4, 2.5, NaN]) expect(withBeats(beats)[0], String(beats)).toMatch(/^sections\[0\]: beats/)
+    // A bar of 7/8 in a 4/4 song is 3.5 quarter notes.
+    expect(withBeats(first.bars * 4 - 0.5)).toEqual([])
+    for (const beats of [0, -4, NaN, Infinity]) expect(withBeats(beats)[0], String(beats)).toMatch(/^sections\[0\]: beats/)
     expect(sectionBeats({ ...first, beats: undefined })).toBe(first.bars * 4)
     expect(sectionBeats({ ...first, beats: 7 })).toBe(7)
   })
@@ -85,7 +87,7 @@ describe('journey entries', () => {
     expect(crue.sections[4].bars).toBe(16)
     expect(crue.sections[4].bars * 4 - 2).toBe(62)
     // The earlier entries are untouched: none of their sections has a length of its own.
-    for (const entry of ENTRIES.filter((en) => en.date !== '2026-11-29')) for (const s of entry.sections) expect(s.beats, folderOf(entry)).toBeUndefined()
+    for (const entry of ENTRIES.filter((en) => en.date < '2026-11-29')) for (const s of entry.sections) expect(s.beats, folderOf(entry)).toBeUndefined()
   })
 
   it('throws on a bad set: an invalid entry, or two entries on one day', () => {

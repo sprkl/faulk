@@ -327,17 +327,6 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOf(bars.length - 1) + 0.5)
   await expect(form.locator('li').nth(bars.length - 1)).toHaveAttribute('aria-current', 'true')
 
-  // The section after one that holds a bar of another time signature (Crue's bar of 2/4): its own beats, not four a bar (#1012).
-  const lengths = await form
-    .locator('li')
-    .evaluateAll((lis) => lis.map((li) => [Number((li as HTMLElement).dataset.bars), Number((li as HTMLElement).dataset.beats)]))
-  const odd = lengths.findIndex(([b, beats]) => beats !== b * 4)
-  if (odd >= 0 && odd < bars.length - 1) {
-    // Just after the end of the odd section, 0.2 s: with four beats a bar the mark would still be on the odd section.
-    await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOf(odd + 1) + 0.2)
-    await expect(form.locator('li').nth(odd + 1)).toHaveAttribute('aria-current', 'true')
-  }
-
   // Pause: the mark stays; a seek while paused still moves it.
   await first.locator('button[data-fk-play]').click()
   await expect(first).toHaveAttribute('data-state', 'paused')
@@ -356,6 +345,42 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   await audio.evaluate((a: HTMLAudioElement) => (a.currentTime = a.duration - 0.3))
   await expect(first).toHaveAttribute('data-state', 'idle')
   await expect(form.locator('li[aria-current]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("journey: Crue's section with the bar of 2/4 is 62 beats, and the mark moves on to the next one in time (#1012)", async ({ page }) => {
+  const { errors } = watch(page)
+  await fakeCdn(page)
+  // A track long enough to reach the end of the section: 112 bpm, 62 + 16 + ... beats; two minutes is plenty for the sections before it.
+  const long = tone(240, 8000)
+  await page.route('https://raw.githubusercontent.com/sprkl/faulk-journey/main/tracks/**/track.mp3', (route) => {
+    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '')
+    const headers = { 'content-type': 'audio/wav', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' }
+    if (!range) return route.fulfill({ status: 200, body: long, headers })
+    const from = Number(range[1])
+    const to = range[2] ? Math.min(Number(range[2]), long.length - 1) : long.length - 1
+    return route.fulfill({ status: 206, body: long.subarray(from, to + 1), headers: { ...headers, 'content-range': `bytes ${from}-${to}/${long.length}` } })
+  })
+  await page.goto('/en/journey')
+  await page.goto((await page.locator('a.permalink[href*="2026-11-29"]').first().getAttribute('href'))!)
+  const player = players(page).first()
+  const form = page.locator(`[data-fk-form="${await player.getAttribute('data-fk-stage-id')}"]`)
+  const items = form.locator('li')
+  const bpm = Number(await form.getAttribute('data-bpm'))
+  // The fifth section, bars 49 to 64, is 16 bars drawn and 62 beats played; the others are four a bar.
+  await expect(items.nth(4)).toHaveAttribute('data-bars', '16')
+  await expect(items.nth(4)).toHaveAttribute('data-beats', '62')
+  await expect(items.nth(3)).toHaveAttribute('data-beats', '64')
+  const startOfNext = (((8 + 8 + 16 + 16 + 16) * 4 - 2) * 60) / bpm
+  await player.locator('button[data-fk-play]').click()
+  await expect(player).toHaveAttribute('data-state', 'playing')
+  const audio = player.locator('audio')
+  // 0.2 s after the end of the fifth section: with four beats a bar the mark would still be on it for another second.
+  await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOfNext + 0.2)
+  await expect(items.nth(5)).toHaveAttribute('aria-current', 'true')
+  // 0.2 s before it, the fifth section is still the one marked.
+  await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOfNext - 0.2)
+  await expect(items.nth(4)).toHaveAttribute('aria-current', 'true')
   expect(errors).toEqual([])
 })
 
