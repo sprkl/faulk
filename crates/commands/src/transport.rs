@@ -395,16 +395,19 @@ fn set_tempo(
                     .values()
                     .find_map(|t| {
                         let p = t.placements.get(&item.placement)?;
-                        let project::ClipContent::Audio { frames, .. } =
-                            &t.clips.get(&p.clip)?.content
+                        let project::ClipContent::Audio {
+                            frames, looping, ..
+                        } = &t.clips.get(&p.clip)?.content
                         else {
                             return None;
                         };
                         match p.span {
-                            // The exact lengths stay inside the clip, as an undo's do.
+                            // The exact lengths stay inside the clip, as an undo's do (a clip
+                            // with a loop plays on round it: its placement may be longer, #996).
                             project::Span::Frames { length, offset }
-                                if offset.get().saturating_add(item.length.get())
-                                    <= frames.get() =>
+                                if looping.is_some()
+                                    || offset.get().saturating_add(item.length.get())
+                                        <= frames.get() =>
                             {
                                 Some(length)
                             }

@@ -100,6 +100,7 @@
     copyShift,
     landingOn,
     repeatCovers,
+    loops,
     freeRows,
     hitBlock,
     isFree,
@@ -1116,6 +1117,8 @@
     if (stage) {
       // The audio placements drawn with their waveform (AU-6).
       stage.dataset.waveforms = String(drawn.waveforms)
+      // The marks where a looped audio placement plays its loop again (#996).
+      stage.dataset.loopMarks = String(drawn.loopMarks)
       stage.dataset.lanePoints = String(stats.visible)
       stage.dataset.laneDense = String(stats.dense)
     }
@@ -1807,9 +1810,9 @@
     if (!source) return
     const to = barStartOf(meter, barNumber)
     if (target.ids.length > 1) return lengthenMany(target.ids, barNumber)
-    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end stops at its clip's
-    // last frame, so the page cannot tell where it lands: the core decides (refusal toast).
-    const inTheWay = source.audio ? null : repeatCovers(source, to, blocks)
+    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end without a loop stops at
+    // its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast). A looped one goes on.
+    const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, blocks)
     if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     // Whether an empty clip takes the length with its placement, decided before the resize (#898).
     const withClip = followsPlacement(source)
@@ -1829,12 +1832,12 @@
     if (sources.length === 0) return
     const rest = blocks.filter((b) => !ids.includes(b.id))
     for (const source of sources) {
-      const inTheWay = source.audio ? null : repeatCovers(source, to, rest)
+      const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, rest)
       if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     }
     const done = inGroup(sources.map((b) => resizePlacement(b.id, 'end', to, 'refuse')))
     if (!done.ok) return
-    // An audio clip stops at the end of its file: only the clips that reached the bar are counted.
+    // An audio clip without a loop stops at the end of its file: only the clips that reached the bar are counted.
     const reached = sources.filter((b) => (current(b.id)?.end ?? 0) >= to).length
     announce(
       reached === sources.length

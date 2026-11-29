@@ -104,7 +104,7 @@ fn with_second(f: &ArFx, start: i64) -> (State, PlacementId) {
     (state, id)
 }
 
-/// Every audio placement of the project ends inside its clip and no two placements of a
+/// Every audio placement of the project ends inside its clip (a looped clip's may go past) and no two placements of a
 /// track overlap in ticks.
 fn sound(state: &State) {
     let tempo = state.project.tempo();
@@ -112,9 +112,18 @@ fn sound(state: &State) {
         let mut spans = Vec::new();
         for p in track.placements.values() {
             match (p.span, &track.clips[&p.clip].content) {
-                (Span::Frames { length, offset }, ClipContent::Audio { frames, media, .. }) => {
+                (
+                    Span::Frames { length, offset },
+                    ClipContent::Audio {
+                        frames,
+                        media,
+                        looping,
+                        ..
+                    },
+                ) => {
+                    // A clip with a loop plays on round it (#996): its placement may be longer.
                     assert!(
-                        offset.get() + length.get() <= frames.get(),
+                        looping.is_some() || offset.get() + length.get() <= frames.get(),
                         "{track_id}: {p:?} ends past its clip"
                     );
                     let ticks = tempo

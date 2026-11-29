@@ -3,6 +3,7 @@
 mod all_sound_off;
 mod arrangement_commands;
 mod audio_arrangement;
+mod audio_loop_section;
 mod audio_replay;
 mod big_project;
 mod bloom;

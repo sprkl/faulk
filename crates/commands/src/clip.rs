@@ -248,8 +248,9 @@ domain! {
     /// the new length in the same command; a growing placement stops at the start of the
     /// next placement of its track; a placement that plays only part of the clip is left
     /// alone, and the command is refused when that would leave one ending past the new
-    /// length (an audio placement always ends inside its clip) or overlapping another
-    /// placement of the track: move or resize it first. Refused for a MIDI clip. Undo: set
+    /// length (this command keeps an audio placement inside its clip, a looped clip's too,
+    /// whose placement may play on past it after #996) or overlapping another placement of
+    /// the track: move or resize it first. Refused for a MIDI clip. Undo: set
     /// the range back, with the lengths of the placements.
     "clip.audio.set_range" (kind = "edit", undo = "inverse", destructive = false)
     AudioSetRange {
@@ -292,7 +293,9 @@ domain! {
     /// Set an audio clip's loop: `{"start": <frame>, "end": <frame>}` in frames from the
     /// clip's start (not from the file's), with `0 <= start < end <= frames` (the clip's
     /// length in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`
-    /// sets its loop in ticks). Undo: set the previous loop back.
+    /// sets its loop in ticks), and refused when clearing the loop of a clip that has a
+    /// placement ending past the clip (one the loop plays on, #996): resize it first. Undo:
+    /// set the previous loop back.
     "clip.audio.set_loop" (kind = "edit", undo = "inverse", destructive = false)
     AudioSetLoop {
         clip: ClipId,
@@ -308,7 +311,7 @@ domain! {
     /// identifier or a placement's already exists in the project, when the slot is taken
     /// or its scene is gone, or when the snapshot breaks a rule of the project (a range
     /// outside the file, a loop outside the range, a gain that is not a number, a
-    /// placement ending past the clip: `offset + length` at most the clip's frames, or
+    /// placement ending past a clip without a loop: `offset + length` at most the clip's frames, or
     /// overlapping another placement of the track or of the snapshot). Undo:
     /// `clip.delete`.
     "clip.restore_audio" (kind = "edit", undo = "inverse", destructive = false)
@@ -1884,7 +1887,17 @@ fn audio_set_range(
         Some(list) => explicit_frames(tempo, old.rate, track, clip_id, list)?,
         None => following_frames(tempo, old.rate, track, clip_id, old.frames, frames),
     };
-    check_audio_placements(tempo, track, clip_id, old.frames, frames, &follow)?;
+    check_audio_placements(
+        tempo,
+        track,
+        clip_id,
+        (
+            old.frames,
+            frames,
+            old.looping.is_some() && explicit.is_some(),
+        ),
+        &follow,
+    )?;
     let output = Output::AudioSetRange {
         previous_start: old.start,
         previous_frames: old.frames,
@@ -1926,8 +1939,7 @@ fn check_audio_placements(
     tempo: Tempo,
     track: &Track,
     clip_id: &ClipId,
-    old_frames: Frame,
-    frames: Frame,
+    (old_frames, frames, looped): (Frame, Frame, bool),
     follow: &[(PlacementId, Frame, Frame)],
 ) -> Result<(), CommandError> {
     let new_length = |id: &PlacementId, length: Frame| {
@@ -1944,7 +1956,12 @@ fn check_audio_placements(
             continue;
         }
         let end = offset.get().saturating_add(new_length(id, length).get());
-        if end > frames.get() && offset.get().saturating_add(length.get()) <= old_frames.get() {
+        // An undo gives back lengths a state of the project held, a looped placement's past its
+        // clip included (#996).
+        if !looped
+            && end > frames.get()
+            && offset.get().saturating_add(length.get()) <= old_frames.get()
+        {
             return Err(invalid(
                 "frames",
                 format!(
@@ -2150,6 +2167,22 @@ fn audio_set_loop(
     if previous == new {
         return Ok(unchanged(output));
     }
+    // A placement longer than its clip plays on round the loop (#996): without one it would repeat
+    // the whole clip, intro included, and no restore could bring it back.
+    if new.is_none()
+        && let Some((id, _)) = track.placements.iter().find(|(_, p)| {
+            p.clip == *clip_id
+                && matches!(p.span, Span::Frames { length, offset }
+                    if offset.get().saturating_add(length.get()) > parts.frames.get())
+        })
+    {
+        return Err(invalid(
+            "looping",
+            format!(
+                "placement {id} plays past the end of the clip, round its loop: resize it to end inside the clip before clearing the loop"
+            ),
+        ));
+    }
     *audio_content(track, clip_id)?.3 = new;
     Ok(edited(
         output,
@@ -2324,10 +2357,11 @@ fn restore_audio(
         if p.offset >= snap.frames {
             return Err(invalid(field, "a placement's offset is inside the clip"));
         }
-        if p.offset.saturating_add(p.length) > snap.frames {
+        // A clip with a loop plays on round it: its placement may be longer (#996).
+        if snap.looping.is_none() && p.offset.saturating_add(p.length) > snap.frames {
             return Err(invalid(
                 field,
-                "a placement ends inside the clip: `offset + length` is at most the clip's frames",
+                "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
             ));
         }
     }
