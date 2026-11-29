@@ -499,6 +499,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
                 marker(p, id).map(|n| Subject::one(Some(n), None).to(trimmed(name)))
             }
             ar::Command::MoveMarker { marker: id, .. }
+            | ar::Command::SetMarkerColor { marker: id, .. }
             | ar::Command::DeleteMarker { marker: id } => {
                 marker(p, id).map(|n| Subject::one(Some(n), None))
             }

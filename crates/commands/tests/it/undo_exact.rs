@@ -138,7 +138,14 @@ fn fx(bad: &[Bad]) -> Fx {
     // Something after every cut, so that each time edit changes the project.
     let (tick, name) = (Tick(20 * BAR), "End".into());
     let marker = MarkerId::generate(&mut g);
-    s.project.markers.insert(marker, Marker { tick, name });
+    s.project.markers.insert(
+        marker,
+        Marker {
+            tick,
+            name,
+            color: None,
+        },
+    );
     for kind in bad {
         match kind {
             Bad::Range => {

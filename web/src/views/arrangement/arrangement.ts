@@ -471,6 +471,8 @@ export interface MarkerView {
   id: string
   tick: number
   name: string
+  /** Its colour (`#rrggbb`), `null` for none (#194). */
+  color?: string | null
 }
 
 /**
