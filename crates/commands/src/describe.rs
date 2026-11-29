@@ -515,6 +515,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             tp::Command::SetTimeSignature {
                 numerator,
                 denominator,
+                ..
             } => Some(Subject::default().to(format!("{numerator}/{denominator}"))),
             _ => None,
         },
