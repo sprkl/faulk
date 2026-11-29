@@ -75,6 +75,8 @@ test('Stop returns to the marker, a second Stop to 1.1.000, and Play restarts fr
   await page.waitForTimeout(300)
   expect(await tick(page)).toBeLessThan(3000)
   await button(page, 'Stop').click()
+  // The transport first, so that a failure tells a Stop that did not take effect from a position that stayed (#1025).
+  await state(page, 'stopped')
   await expect.poll(() => tick(page)).toBe(0)
   expect(errors).toEqual([])
 })
