@@ -70,7 +70,7 @@ export default {
     { name: { en: 'The bass comes in', fr: 'La basse entre' }, bars: 8, parts: 3 },
     { name: { en: 'The kick drum and the song', fr: 'La grosse caisse et le chant' }, bars: 16, parts: 5 },
     { name: { en: 'In eighth notes, the pad behind', fr: 'En croches, la nappe derrière' }, bars: 16, parts: 6 },
-    { name: { en: 'In sixteenths, up to the bar of 2/4', fr: 'En doubles croches, jusqu’à la mesure de 2/4' }, bars: 16, parts: 6 },
+    { name: { en: 'In sixteenths, up to the bar of 2/4', fr: 'En doubles croches, jusqu’à la mesure de 2/4' }, bars: 16, beats: 62, parts: 6 },
     { name: { en: 'The plateau, on four chords', fr: 'Le plateau, sur quatre accords' }, bars: 20, parts: 6 },
     { name: { en: 'The chord that turns major', fr: 'L’accord qui passe en majeur' }, bars: 4, parts: 6 },
     { name: { en: 'The stop, on a held chord', fr: 'L’arrêt, sur un accord tenu' }, bars: 8, parts: 4 },
