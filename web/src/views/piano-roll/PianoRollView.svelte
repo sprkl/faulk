@@ -25,23 +25,14 @@
     transposeNotes,
     updateNotes,
   } from '../../lib/clip-commands'
+  import { parseSnap, setSnap } from '../../lib/snap'
   import { createDrag, DRAG_SLOP_PX, fineKey, type Drag } from '../../lib/continuous'
   import TimeGrid from '../../lib/components/timegrid/TimeGrid.svelte'
   import GestureLabel from '../../lib/components/GestureLabel.svelte'
   import { clipLengthText, lengthText as gestureLength, positionText, snapText } from '../../lib/gesture-label'
   import type { MenuItem } from '../../lib/context-menu'
   import { chordText, positionKey, stepKeyParams, withShortcut } from '../../lib/shortcuts'
-  import {
-    DEFAULT_PX_PER_TICK,
-    ROLL_SNAP_SETTINGS,
-    clampView,
-    snapStep,
-    snapTick,
-    xToTick,
-    zoomAt,
-    type SnapSetting,
-    type View,
-  } from '../../lib/components/timegrid/grid'
+  import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
   import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
@@ -108,7 +99,6 @@
     afterChanges,
     clickGivesFocus,
     parseLastLength,
-    parseSnap,
     parseTool,
     DEFAULT_QUANTIZE_GRID,
     DEFAULT_QUANTIZE_STRENGTH,
@@ -149,11 +139,11 @@
 
   type Tool = 'draw' | 'select'
   type Gesture =
-    | { kind: 'draw'; clip: string; pressTick: number; pitch: number; note: Note | null; dragged?: boolean }
+    | { kind: 'draw'; clip: string; pressTick: number; startX: number; pitch: number; note: Note | null; dragged?: boolean }
     | { kind: 'move' | 'resize'; clip: string; grabbed: Note; key: string; startX: number; startY: number; changes: Change[] }
     | { kind: 'velocity'; clip: string; grabbed: Note; key: string; startX: number; startY: number; moved: boolean; drag: Drag; changes: Change[] }
     | { kind: 'band'; clip: string; x0: number; y0: number; base: ReadonlySet<string>; rect: Rect }
-    | { kind: 'loop'; clip: string; from: number; to: number }
+    | { kind: 'loop'; clip: string; startX: number; from: number; to: number }
 
   // What is edited: the selected MIDI track's clip.
   const track = $derived(project.selected && isMidi(project.selected.track) ? project.selected : null)
@@ -249,13 +239,11 @@
   }
 
   // View state.
-  // The tool and the snap are kept for the session, across clips (#835): the view is built again for each clip, so they are recalled.
+  // The tool is kept for the session, across clips (#835): the view is built again for each clip, so it is recalled.
   let tool = $state<Tool>(untrack(() => parseTool(ui.recall<string>('piano-roll-tool'))))
-  let snap = $state<SnapSetting>(untrack(() => parseSnap(ui.recall<string>('piano-roll-snap'))))
-  $effect(() => {
-    ui.remember('piano-roll-tool', tool)
-    ui.remember('piano-roll-snap', snap)
-  })
+  // The snap is the project's session's (#194): it stays across clips and views, and an agent sets it like the user.
+  const snap = $derived(project.snap.piano_roll)
+  $effect(() => ui.remember('piano-roll-tool', tool))
   // Zoom and scroll of the clip come back when the panel returns to the roll (it is torn down when another tab is shown).
   const left = ui.recall<{ clip: string | null; view: View; scrollY: number }>('piano-roll')
   let view = $state<View>(left?.view ?? { pxPerTick: DEFAULT_PX_PER_TICK, scrollTick: 0 })
@@ -423,6 +411,7 @@
     if (!note) return null
     const names = {
       bar: t('pianoRoll.snap.bar'),
+      halfBar: t('pianoRoll.snap.half-bar'),
       beat: t('pianoRoll.snap.beat'),
       eighthTriplet: t('pianoRoll.snap.eighth-triplet'),
       sixteenthTriplet: t('pianoRoll.snap.sixteenth-triplet'),
@@ -542,8 +531,8 @@
     const givesFocus = clickGivesFocus(rollEl?.contains(document.activeElement) ?? false, !!document.activeElement && document.activeElement !== document.body)
     stage!.setPointerCapture(event.pointerId)
     if (y < RULER_HEIGHT) {
-      const tick = snapTick(xToTick(x, shown), step)
-      gesture = { kind: 'loop', clip: edited.id, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
+      const tick = snapTick(xToTick(x, shown), fineKey(event) ? null : step)
+      gesture = { kind: 'loop', clip: edited.id, startX: x, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
       return
     }
     const hit = hitNote(notes, x, y, shown, layout)
@@ -563,9 +552,10 @@
     if (tool === 'draw') {
       if (givesFocus) return
       const pitch = pitchAt(y, layout)
-      const note = drawnNote(xToTick(x, shown), null, pitch, drawVelocity, drawing, nextLength, clipLength)
+      // Ctrl (Cmd on a Mac) puts the snap aside here too (#194): the note starts where the pointer is.
+      const note = drawnNote(xToTick(x, shown), null, pitch, drawVelocity, fineKey(event) ? null : drawing, nextLength, clipLength)
       if (!note) return
-      gesture = { kind: 'draw', clip: edited.id, pressTick: xToTick(x, shown), pitch, note }
+      gesture = { kind: 'draw', clip: edited.id, pressTick: xToTick(x, shown), startX: x, pitch, note }
       sound(pitch)
     } else {
       const base = event.shiftKey ? picked : new Set<string>()
@@ -587,13 +577,19 @@
     }
     if (!edited || edited.id !== g.clip) return cancel()
     if (g.kind === 'loop') {
-      gesture = { ...g, to: Math.min(clipLength, snapTick(xToTick(x, shown), step)) }
+      // Free of the snap, a press that trembles sets no loop: past the drag threshold only (#194).
+      const free = fineKey(event)
+      const to = Math.min(clipLength, snapTick(xToTick(x, shown), free ? null : step))
+      gesture = { ...g, to: free && Math.abs(x - g.startX) < DRAG_SLOP_PX ? g.from : to }
     } else if (g.kind === 'draw') {
-      const end = snapTick(xToTick(x, shown), drawing)
+      const stepNow = fineKey(event) ? null : drawing
+      const end = snapTick(xToTick(x, shown), stepNow)
       const pitch = g.note?.pitch ?? g.pitch
       // Dragged as drawnNote counts it: at least one step past the pressed cell; a click keeps the chosen length.
-      const dragged = end - floorTick(g.pressTick, drawing) >= (drawing !== null && drawing > 0 ? drawing : 1)
-      gesture = { ...g, dragged, note: drawnNote(g.pressTick, end, pitch, drawVelocity, drawing, nextLength, clipLength) }
+      // Free of the snap, a press that trembles is still a click: past the drag threshold only (#194).
+      const far = stepNow !== null || Math.abs(x - g.startX) >= DRAG_SLOP_PX
+      const dragged = far && end - floorTick(g.pressTick, stepNow) >= (stepNow !== null && stepNow > 0 ? stepNow : 1)
+      gesture = { ...g, dragged, note: drawnNote(g.pressTick, far ? end : null, pitch, drawVelocity, stepNow, nextLength, clipLength) }
     } else if (g.kind === 'band') {
       const rect = rectBetween(g.x0, g.y0, x, y)
       picked = new Set([...g.base, ...notesInRect(notes, rect, shown, layout)])
@@ -2044,7 +2040,15 @@
       </div>
       <label class="field">
         <span>{t('pianoRoll.snap')}</span>
-        <select aria-label={t('pianoRoll.snap')} data-testid="roll-snap" bind:value={snap}>
+        <select
+          aria-label={t('pianoRoll.snap')}
+          data-testid="roll-snap"
+          value={snap}
+          onchange={(e) => {
+            // Refused, the field shows the setting in force again.
+            if (!run(setSnap('piano_roll', parseSnap('piano_roll', e.currentTarget.value)))) e.currentTarget.value = snap
+          }}
+        >
           {#each ROLL_SNAP_SETTINGS as setting (setting)}
             <option value={setting}>{t(`pianoRoll.snap.${setting}`)}</option>
           {/each}

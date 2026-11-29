@@ -694,6 +694,7 @@ fn compile_event(
         | ProjectEvent::ControlChange { .. }
         | ProjectEvent::TrackChanged { .. }
         | ProjectEvent::TrackFolded { .. }
+        | ProjectEvent::SnapChanged { .. }
         | ProjectEvent::SceneChanged { .. }
         | ProjectEvent::MidiInputSelected { .. }
         | ProjectEvent::HistoryChanged { .. }

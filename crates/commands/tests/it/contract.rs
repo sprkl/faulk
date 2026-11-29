@@ -247,6 +247,10 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
             track: None,
             folded: false,
         })),
+        on(Command::View(view::Command::SetSnap {
+            view: view::SnapView::PianoRoll,
+            snap: ::project::SnapSetting::EighthTriplet,
+        })),
     ]
     .into_iter()
     .chain(clip_examples::examples())
@@ -876,6 +880,106 @@ fn fold_track_is_session_only_and_reports_what_changed() {
     }
     let missing = json!({"type": "view.fold_track", "folded": true});
     assert!(serde_json::from_value::<Command>(missing).is_err());
+}
+
+/// `view.set_snap` (#194): session only, live, each view its own, the triplets refused in the
+/// arrangement, one event per change, and `project.get` reads it back.
+#[test]
+fn set_snap_is_session_only_and_each_view_has_its_own() {
+    use ::project::{SnapSetting, SnapSettings};
+    use serde_json::json;
+    use view::SnapView;
+    let set =
+        |view: SnapView, snap: SnapSetting| Command::View(view::Command::SetSnap { view, snap });
+    let previous = |output: &Output| match output {
+        Output::View(view::Output::SetSnap { previous }) => *previous,
+        other => panic!("{other:?}"),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let (project, history) = (s.project.clone(), s.history.clone());
+    assert_eq!(s.session.snap, SnapSettings::default());
+
+    let out = set(SnapView::Arrangement, SnapSetting::HalfBar)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    assert_eq!(previous(&out.output), SnapSetting::Auto);
+    assert_eq!(
+        out.events,
+        [ProjectEvent::SnapChanged {
+            view: SnapView::Arrangement,
+            snap: SnapSetting::HalfBar
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    // Again: nothing changes, nothing is said. The other view keeps its own.
+    let again = set(SnapView::Arrangement, SnapSetting::HalfBar)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    assert_eq!(previous(&again.output), SnapSetting::HalfBar);
+    assert!(again.events.is_empty());
+    set(SnapView::PianoRoll, SnapSetting::SixteenthTriplet)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let held = SnapSettings {
+        arrangement: SnapSetting::HalfBar,
+        piano_roll: SnapSetting::SixteenthTriplet,
+    };
+    assert_eq!(s.session.snap, held);
+
+    // A triplet in the arrangement is refused and changes nothing.
+    for triplet in [SnapSetting::EighthTriplet, SnapSetting::SixteenthTriplet] {
+        let error = set(SnapView::Arrangement, triplet)
+            .apply(&mut s, &mut c)
+            .unwrap_err();
+        assert!(
+            matches!(&error, commands::CommandError::Invalid { field, .. } if field == "snap"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(s.session.snap, held);
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    let got = serde_json::from_value::<Command>(json!({"type": "project.get"}))
+        .unwrap()
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let got = serde_json::to_value(&got.output).unwrap();
+    assert_eq!(
+        got["snap"],
+        json!({"arrangement": "half-bar", "piano_roll": "sixteenth-triplet"})
+    );
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.set_snap")
+        .expect("a tool for view.set_snap");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["auto", "half-bar", "eighth-triplet", "not undoable"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "view": "arrangement", "snap": "half-bar" })));
+    assert!(valid.is_valid(&json!({ "view": "piano_roll", "snap": "off" })));
+    for bad in [
+        json!({ "snap": "bar" }),
+        json!({ "view": "arrangement" }),
+        json!({ "view": "grid", "snap": "bar" }),
+        json!({ "view": "arrangement", "snap": "third" }),
+        json!({ "view": "arrangement", "snap": null }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+        let mut command = bad.clone();
+        command["type"] = json!("view.set_snap");
+        assert!(serde_json::from_value::<Command>(command).is_err(), "{bad}");
+    }
 }
 
 /// A deleted track leaves nothing in the session, and its undo brings it back unfolded.

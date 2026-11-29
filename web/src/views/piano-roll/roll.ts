@@ -5,7 +5,7 @@
  * identifier (CT-4): a note is addressed by its whole value, and `noteKey` is that value as a string.
  */
 
-import { ROLL_SNAP_SETTINGS, tickToX, type SnapSetting, type View } from '../../lib/components/timegrid/grid'
+import { tickToX, type View } from '../../lib/components/timegrid/grid'
 import type { Command, Note } from '../../lib/generated/protocol'
 import { runAll, type GroupRun, type RunAll } from '../../lib/history-group'
 import { PPQ } from '../transport/time'
@@ -523,9 +523,6 @@ export const parseTool = (value: unknown): RollTool => ROLL_TOOLS.find((t) => t 
 
 /** The remembered length of the last note drawn (#835): a positive whole number of ticks, else null (the snap step). */
 export const parseLastLength = (value: unknown): number | null => (typeof value === 'number' && Number.isInteger(value) && value > 0 ? value : null)
-
-/** The snap remembered by the page, `auto` when none or an unknown one. */
-export const parseSnap = (value: unknown): SnapSetting => ROLL_SNAP_SETTINGS.find((s) => s === value) ?? 'auto'
 
 /**
  * Whether a press on the notes' area only gives the roll the focus (#835): when the keyboard was on another element of the

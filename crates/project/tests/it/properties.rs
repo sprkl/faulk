@@ -41,6 +41,10 @@ proptest! {
             folded: all.iter().step_by(3).cloned().collect(),
             solo: all.into_iter().collect(),
             midi_input: input,
+            snap: project::SnapSettings {
+                arrangement: project::SnapSetting::Off,
+                piano_roll: project::SnapSetting::SixteenthTriplet,
+            },
             record: Default::default(),
         };
         let json = serde_json::to_string(&session).unwrap();

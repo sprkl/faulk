@@ -303,6 +303,11 @@ export class UiStore {
     this.keepSoon()
   }
 
+  /** Drops what was kept under `id`: it lives elsewhere now. */
+  forget(id: string) {
+    if (this.memory.delete(id)) this.keepSoon()
+  }
+
   // --- each project's layout (#473) -------------------------------------------------------------------
   /** The project whose layout the memory and the view are; `null` before one is known. */
   private project: string | null = null

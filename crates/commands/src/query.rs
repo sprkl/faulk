@@ -359,6 +359,7 @@ pub(crate) struct ProjectData {
     pub lane_count: u32,
     pub master_devices: Vec<DeviceSummary>,
     pub selected_track: Option<TrackId>,
+    pub snap: project::SnapSettings,
     pub can_undo: bool,
     pub can_redo: bool,
 }
@@ -394,6 +395,7 @@ pub(crate) fn project_data(state: &State) -> ProjectData {
             .map(|(id, d)| device_summary(id, d))
             .collect(),
         selected_track: state.session.selected_track.clone(),
+        snap: state.session.snap,
         can_undo: state.history.can_undo(),
         can_redo: state.history.can_redo(),
     }

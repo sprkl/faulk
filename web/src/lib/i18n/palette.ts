@@ -53,6 +53,7 @@ export const palette = defineFeature(
     'palette.cmd.view.set_theme': 'Set the theme',
     'palette.cmd.view.select_track': 'Select a track',
     'palette.cmd.view.fold_track': 'Fold a track',
+    'palette.cmd.view.set_snap': 'Set the snapping',
   },
   {
     'palette.title': 'Commandes',
@@ -100,5 +101,6 @@ export const palette = defineFeature(
     'palette.cmd.view.set_theme': 'Choisir le thème',
     'palette.cmd.view.select_track': 'Sélectionner une piste',
     'palette.cmd.view.fold_track': 'Replier une piste',
+    'palette.cmd.view.set_snap': 'Régler le magnétisme',
   },
 )

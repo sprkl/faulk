@@ -131,9 +131,9 @@ describe('the tool and the snap across clips (#835)', () => {
 
   it('opens a roll built again with the tool and the snap the previous one left', () => {
     const stores = createStores('arrangement', 'piano-roll')
-    stores.project.show(view('midi', { a: midiClip('A'), b: midiClip('B') }))
+    const shown = view('midi', { a: midiClip('A'), b: midiClip('B') })
+    stores.project.show({ ...shown, session: { ...shown.session, snap: { arrangement: 'bar', piano_roll: 'beat' } } })
     stores.ui.remember('piano-roll-tool', 'select')
-    stores.ui.remember('piano-roll-snap', 'beat')
     const html = render(PianoRollView, { context: storesContext(stores) }).body
     expect(checked(html, 'roll-tool-select')).toBe(true)
     expect(checked(html, 'roll-tool-draw')).toBe(false)

@@ -478,6 +478,8 @@ domain! {
         master_devices: Vec<DeviceSummary>,
         /// The selected track (session state); `null` when none.
         selected_track: Option<TrackId>,
+        /// How the user's gestures snap in each view (session state, `view.set_snap`).
+        snap: project::SnapSettings,
         /// Whether `history.undo` has an entry to undo.
         can_undo: bool,
         /// Whether `history.redo` has an entry to redo.
@@ -514,6 +516,7 @@ pub fn apply(
                 lane_count: p.lane_count,
                 master_devices: p.master_devices,
                 selected_track: p.selected_track,
+                snap: p.snap,
                 can_undo: p.can_undo,
                 can_redo: p.can_redo,
             }))

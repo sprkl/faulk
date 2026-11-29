@@ -44,7 +44,6 @@
     visibleRange,
     xToTick,
     zoomAt,
-    type SnapSetting,
     type View,
   } from '../../lib/components/timegrid/grid'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
@@ -62,7 +61,7 @@
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
-  import { parseSnap } from '../piano-roll/roll'
+  import { parseSnap, setSnap } from '../../lib/snap'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -292,10 +291,9 @@
   const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0, sigChanges.at(-1)?.tick ?? 0))
 
   // View state.
-  // The snap is kept for the session across every view change (#925): the view is built again when another view is shown,
-  // so it is recalled (the piano roll does the same, #835). It comes back with the project's layout, "Auto" for a new one.
-  let snap = $state<SnapSetting>(untrack(() => parseSnap(ui.recall<string>('arrangement-snap'))))
-  $effect(() => ui.remember('arrangement-snap', snap, layoutRev))
+  // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
+  // "Auto" for a new one; an agent sets it like the user.
+  const snap = $derived(project.snap.arrangement)
   // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
@@ -539,13 +537,12 @@
     if (g.kind === 'resize' && g.to !== null) return new Set([g.grabbed.id])
     return new Set()
   })
+  /** The names of the steps the labels near the pointer say. */
+  const snapNames = $derived({ bar: t('pianoRoll.snap.bar'), halfBar: t('pianoRoll.snap.half-bar'), beat: t('pianoRoll.snap.beat') })
   /** The label near the pointer during a move or a resize (#612): the position or the length, the snap, the key that frees it. */
   const gestureLines = $derived.by<string[] | null>(() => {
     const g = gesture
-    const names = {
-      bar: t('pianoRoll.snap.bar'),
-      beat: t('pianoRoll.snap.beat'),
-    }
+    const names = snapNames
     // A clip being drawn (#615): its length, the snap, the key that frees it.
     if (g?.kind === 'draw' && g.moved && pointer && drawnNow) {
       const here = signatureAt(meter, drawnNow.span.start)
@@ -767,6 +764,7 @@
   }
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
+    markerDrag = null
     ui.openMenu(
       event,
       [
@@ -785,7 +783,116 @@
       t('arrangement.markerMenu', { name: marker.name }),
     )
   }
+  // --- a marker dragged on the ruler (#194) ---
+  /**
+   * The marker under a press: the tick it stood on, the pointer's tick at the press, and where it would land (the arrangement's
+   * snap; Ctrl free). `moved` past the drag threshold: before it, the press is a click.
+   */
+  let markerDrag = $state.raw<{
+    id: string
+    tick: number
+    grab: number
+    startX: number
+    x: number
+    y: number
+    to: number
+    free: boolean
+    moved: boolean
+  } | null>(null)
+  /** The markers as drawn: the dragged one where it would land. */
+  const shownMarkers = $derived.by(() => {
+    const d = markerDrag
+    return d?.moved ? markers.map((m) => (m.id === d.id ? { ...m, tick: d.to } : m)) : markers
+  })
+  /** The label near the pointer while a marker is dragged: its place, the snap, the key that frees it. */
+  const markerLines = $derived.by(() => {
+    const d = markerDrag
+    if (!d?.moved) return null
+    const lines = [positionText(t, meter, d.to), snapText(t, signatureAt(meter, d.to), d.free ? null : stepAt(d.to), snapNames)]
+    if (!d.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
+    return lines
+  })
+  // A change of the marker under the drag (undo, an agent, another project) ends it.
+  $effect(() => {
+    const d = markerDrag
+    if (d && markers.find((m) => m.id === d.id)?.tick !== d.tick) markerDrag = null
+  })
+  function onMarkerDown(event: PointerEvent, marker: MarkerView) {
+    event.stopPropagation()
+    if (event.button !== 0 || gesture || !stage) return
+    const button = event.currentTarget as HTMLElement
+    button.setPointerCapture(event.pointerId)
+    // Not every browser focuses a pressed button: Escape must reach it.
+    button.focus({ preventScroll: true })
+    const { x, y } = local(event)
+    markerDrag = { id: marker.id, tick: marker.tick, grab: xToTick(x, shown), startX: x, x, y, to: marker.tick, free: false, moved: false }
+  }
+  function onMarkerMove(event: PointerEvent) {
+    const d = markerDrag
+    if (!d) return
+    // The button went up without a word (another window, a replaced element): the drag is over.
+    if (!(event.buttons & 1)) return void (markerDrag = null)
+    const { x, y } = local(event)
+    const free = fineKey(event)
+    const to = Math.min(MAX_TICK, snapAt(d.tick + xToTick(x, shown) - d.grab, stepOf(event)))
+    markerDrag = { ...d, x, y, to, free, moved: d.moved || Math.abs(x - d.startX) >= DRAG_SLOP_PX }
+  }
+  /** A press that stayed under the threshold is a click (the playhead goes there); a longer one drops the marker. */
+  function onMarkerUp(event: PointerEvent, marker: MarkerView) {
+    if (event.button !== 0) return
+    const d = markerDrag
+    markerDrag = null
+    if (!d || d.id !== marker.id) return
+    if (!d.moved) return goToMarker(marker)
+    if (d.to === d.tick || !run(moveMarker(d.id, d.to))) return
+    announce(t('arrangement.saidMarkerMoved', { name: marker.name, ...barBeat(d.to) }))
+  }
+  /** The entries of the list of markers: each puts the playhead on one and shows it. */
+  const markerItems = (): MenuItem[] =>
+    markers.map((m) => ({
+      id: `marker-go-${m.id}`,
+      testid: 'ctx-marker-go',
+      label: m.name,
+      detail: positionText(t, meter, m.tick),
+      run: () => {
+        goToMarker(m)
+        revealTick(m.tick)
+        announce(t('arrangement.markerSaid', { name: m.name, bar: barNumberOf(meter, m.tick) }))
+      },
+    }))
+  /** The right click on the free part of the ruler: a marker at the pointer, on the snap (Ctrl free), or going to one. */
+  function rulerContext(event: MouseEvent, x: number) {
+    const at = Math.min(MAX_TICK, snapAt(xToTick(x, shown), stepOf(event)))
+    const { clientX, clientY } = event
+    ui.openMenu(
+      event,
+      [
+        {
+          id: 'ruler-marker',
+          label: t('arrangement.addMarkerHere'),
+          detail: positionText(t, meter, at),
+          run: () => {
+            if (run(addMarker(at))) announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+          },
+        },
+        {
+          id: 'ruler-markers',
+          label: t('arrangement.goToMarker'),
+          disabled: markers.length === 0,
+          run: () => ui.openMenuAt(clientX, clientY, markerItems(), t('arrangement.markers')),
+        },
+      ],
+      t('arrangement.rulerMenu'),
+    )
+  }
   function onMarkerKey(event: KeyboardEvent, marker: MarkerView) {
+    if (markerDrag) {
+      // During a drag Escape cancels it; no other key renames, moves or removes the marker under the pointer.
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') markerDrag = null
+      return
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1146,7 +1253,7 @@
       timeSel: timeNow,
       fallbackName: t('arrangement.clipDefault'),
       silent,
-      markers,
+      markers: shownMarkers,
       keyChanges,
       sigChanges,
       handles: handlesNow,
@@ -1206,6 +1313,7 @@
       pointPreview,
       gesture,
       handlesNow,
+      shownMarkers,
     ]
     grid?.invalidate()
   })
@@ -1661,7 +1769,8 @@
     // The field that types a point's value keeps the browser's menu.
     if (keepsBrowserMenu(event.target) || event.defaultPrevented) return
     const { x, y } = local(event)
-    const row = y >= RULER_HEIGHT ? rowAt(layout, y, y0) : null
+    if (y < RULER_HEIGHT) return rulerContext(event, x)
+    const row = rowAt(layout, y, y0)
     const ref = row?.kind === 'lane' && row.lane ? laneRefs.get(row.lane) : undefined
     if (row && !(ref && row.lane)) return clipContext(event, row, x, y)
     if (!row || !ref || !row.lane) return
@@ -1684,7 +1793,7 @@
 
   /**
    * The right click on a clip (#524): the clip joins the selection when it is not part of it, and its actions open. On the
-   * free part of a MIDI track's row: creating a clip there. Anywhere else (ruler, master, audio track) nothing opens.
+   * free part of a MIDI track's row: creating a clip there. On the ruler, `rulerContext`; on the master or an audio track nothing opens.
    */
   function clipContext(event: MouseEvent, where: Row, x: number, y: number) {
     autoPick = null
@@ -1960,6 +2069,12 @@
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
+        {
+          id: 'more-markers',
+          label: t('arrangement.goToMarker'),
+          disabled: markers.length === 0,
+          run: () => ui.openMenuAt(box.left, box.bottom + 2, markerItems(), t('arrangement.markers')),
+        },
         { id: 'more-key-change', label: t('scale.keyChange.addHere'), run: addKeyChangeHere },
         { id: 'more-signature-change', label: t('signature.addHere'), run: addSigChangeHere },
         // Every track at once (#198).
@@ -2150,7 +2265,7 @@
     const entry = poolOf(project.view.project, track).find((c) => c.id === dragged.clip)
     if (!entry) return
     const { x } = local(event)
-    const start = Math.max(0, snapAt(xToTick(x, shown), snapper))
+    const start = Math.max(0, snapAt(xToTick(x, shown), stepOf(event)))
     const command = placeCommand(entry, start, event.altKey)
     if (command) {
       select(track)
@@ -3176,7 +3291,16 @@
     </div>
     <label class="field">
       <span>{t('pianoRoll.snap')}</span>
-      <select aria-label={t('pianoRoll.snap')} data-testid="arr-snap" bind:value={snap}>
+      <select
+        aria-label={t('pianoRoll.snap')}
+        data-testid="arr-snap"
+        value={snap}
+        disabled={!project.view}
+        onchange={(e) => {
+          // Refused, the field shows the setting in force again.
+          if (!run(setSnap('arrangement', parseSnap('arrangement', e.currentTarget.value)))) e.currentTarget.value = snap
+        }}
+      >
         {#each SNAP_SETTINGS as setting (setting)}
           <option value={setting}>{t(`pianoRoll.snap.${setting}`)}</option>
         {/each}
@@ -3440,11 +3564,15 @@
       {#if gestureLines && pointer}
         <GestureLabel x={pointer.x} y={pointer.y} width={stageW} height={stageH} lines={gestureLines} />
       {/if}
+      {#if markerLines && markerDrag}
+        <GestureLabel x={markerDrag.x} y={markerDrag.y} width={stageW} height={stageH} lines={markerLines} />
+      {/if}
       <!-- The section markers on the ruler (#473): named buttons; a click puts the playhead there. -->
       <div class="markers" role="group" aria-label={t('arrangement.markers')} data-testid="arr-markers">
-        {#each markers as marker (marker.id)}
+        {#each shownMarkers as marker (marker.id)}
           {@const x = tickToX(marker.tick, shown)}
-          {#if x >= -200 && x <= stageW}
+          {@const dragged = markerDrag?.id === marker.id}
+          {#if dragged || (x >= -200 && x <= stageW)}
             {#if renaming?.id === marker.id}
               <input
                 class="marker-field"
@@ -3463,14 +3591,22 @@
             {:else}
               <button
                 class="marker"
+                class:dragging={dragged && markerDrag?.moved}
                 type="button"
                 style:left="{x}px"
                 title={t('arrangement.markerHint')}
                 aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
-                onpointerdown={(e) => e.stopPropagation()}
-                onclick={() => goToMarker(marker)}
+                onpointerdown={(e) => onMarkerDown(e, marker)}
+                onpointermove={onMarkerMove}
+                onpointerup={(e) => onMarkerUp(e, marker)}
+                onpointercancel={() => (markerDrag = null)}
+                onlostpointercapture={() => (markerDrag = null)}
+                onclick={(e) => {
+                  // A keyboard activation (no pointer): a pointer's click was handled on release.
+                  if (e.detail === 0) goToMarker(marker)
+                }}
                 oncontextmenu={(e) => onMarkerContext(e, marker)}
                 ondblclick={(e) => {
                   e.stopPropagation()
@@ -4150,6 +4286,12 @@
     white-space: nowrap;
     pointer-events: auto;
     cursor: pointer;
+    touch-action: none;
+  }
+  .marker.dragging {
+    cursor: grabbing;
+    opacity: 0.8;
+    z-index: 1;
   }
   .marker-field {
     width: 140px;

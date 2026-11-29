@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, Track } from '../../lib/generated/protocol'
 import type { TrackEntry } from '../../lib/project/tracks'
+import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, SNAP_SETTINGS, snapIn } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
 import {
   LANE_HEIGHT,
@@ -136,6 +137,21 @@ describe('audio blocks (AU-6)', () => {
     expect(resizeTo(b!, 'start', 0, null)).toBe(3840 - 480)
     expect(resized(b!, 'end', 4320).audio).toMatchObject({ offset: 11025, frames: 11025 })
     expect(resized(b!, 'start', 4320).audio).toMatchObject({ offset: 22050, frames: 11025 })
+  })
+
+  it('stops an edge at the clip end in every snapping mode, though the end is off the grid (#194)', () => {
+    const [b] = blocksOf([audioEntry()], 120)
+    const meter = [{ tick: 0, signature: { numerator: 4, denominator: 4 } }]
+    // The clip's last frame is a tick no bar or half bar is on.
+    const last = 3840 + (1920 - 480)
+    for (const setting of SNAP_SETTINGS) {
+      for (const px of [MIN_PX_PER_TICK, 0.1, MAX_PX_PER_TICK]) {
+        const by = (tick: number) => snapIn(tick, setting, meter, px)
+        expect(resizeTo(b!, 'end', 100_000, by), `${setting} ${px}`).toBe(last)
+        const back = resizeTo(b!, 'start', 0, by)
+        expect(back, `${setting} ${px}`).toBe(3840 - 480)
+      }
+    }
   })
 
   it('lets the end of a looped audio placement go past the clip, round its loop (#996)', () => {
