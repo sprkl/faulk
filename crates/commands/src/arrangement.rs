@@ -735,7 +735,7 @@ domain! {
     /// `project.set_scale` sets. `tick` must be the start of a bar after the first: a multiple
     /// of the bar's length (3840 ticks in 4/4, 960 per quarter note), at least one bar, at most
     /// 2^40; tick 0 is refused (use `project.set_scale`). A change already at that tick is
-    /// replaced. The piano roll names and shades the notes of a clip from the key in force
+    /// replaced (one that a time edit or a signature edit left inside a bar too). The piano roll names and shades the notes of a clip from the key in force
     /// where its placement starts, and the MIDI effects that follow the project's scale
     /// (Stack, Lattice, Scatter) use the key in force at the played position (the playhead's, for a note played live or a clip launched while the transport is stopped). `arrangement.insert_time` and
     /// `arrangement.delete_time` move and remove the changes with the time. Refused with

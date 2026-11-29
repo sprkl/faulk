@@ -390,6 +390,47 @@ fn a_key_change_inside_a_bar_blocks_nothing() {
 }
 
 #[test]
+fn a_key_change_left_inside_a_bar_is_edited_and_undone_to_the_start() {
+    let start = plain(&[(4 * BAR, 4)]);
+    let mut s = start.clone();
+    run(&delete(0, 960), &mut s, &mut context()).unwrap();
+    let off = 4 * BAR - 960;
+    assert_eq!(keys(&s), [(off, 4)]);
+    let remove = k(arrangement::Command::RemoveKeyChange { tick: Tick(off) });
+    let moved = k(arrangement::Command::MoveKeyChange {
+        from_tick: Tick(off),
+        to_tick: Tick(3 * BAR),
+    });
+    let set = k(arrangement::Command::SetKeyChange {
+        tick: Tick(off),
+        root: 9,
+        mode: ::project::ScaleKind::Major,
+    });
+    for (command, expected) in [
+        (&remove, vec![]),
+        (&moved, vec![(3 * BAR, 4)]),
+        (&set, vec![(off, 9)]),
+    ] {
+        let (after, _) = edited(&s, command);
+        assert_eq!(keys(&after), expected, "{command:?}");
+        let mut back = after;
+        undo(&mut back);
+        // The history goes on to the time edit itself.
+        undo(&mut back);
+        assert_eq!(back.project, start.project, "{command:?}");
+    }
+    // A new change inside a bar is still refused.
+    refused(
+        &s,
+        &k(arrangement::Command::SetKeyChange {
+            tick: Tick(off + 1),
+            root: 9,
+            mode: ::project::ScaleKind::Major,
+        }),
+    );
+}
+
+#[test]
 fn a_signature_change_already_inside_a_bar_blocks_nothing_and_comes_back() {
     // A merged file: 6/8 at a beat of 4/4, then a change on a bar line of it.
     let mut s = plain(&[]);
