@@ -314,6 +314,63 @@ pub fn analysis_plan(
     Ok(plan)
 }
 
+/// What `project.measure_audio` (#1005) renders: bars `from_bar` to `to_bar` at the default
+/// sample rate, and the tracks of `without` to mute in its second render, each once and in
+/// display order. Refused like an export of those bars (a range out of order, starting at or
+/// after the end of the arrangement, an empty arrangement), when a track of `without` does not
+/// exist, and when the content the call renders, both renders together, lasts more than
+/// [`crate::levels::MAX_ANALYZE_SECS`] (so the range is bounded by half of it with `without`).
+pub fn measure_plan(
+    project: &Project,
+    from_bar: u32,
+    to_bar: u32,
+    without: &[TrackId],
+) -> Result<(ExportPlan, Vec<TrackId>), CommandError> {
+    let settings = ExportSettings::of(
+        Some(ExportRegion::Bars),
+        None,
+        None,
+        Some(from_bar),
+        Some(to_bar),
+    )?;
+    for track in without {
+        if !project.tracks.contains_key(track) {
+            return Err(CommandError::NotFound {
+                entity: "track".into(),
+                id: track.to_string(),
+            });
+        }
+    }
+    let muted = muted_tracks(project, without);
+    let renders = if muted.is_empty() { 1 } else { 2 };
+    let max = crate::levels::MAX_ANALYZE_SECS / renders;
+    let limit = || CommandError::Limit {
+        entity: "analyze seconds".into(),
+        max,
+    };
+    let plan = plan(project, settings).map_err(|error| match error {
+        // Past the export's own bound, the measure's is past too: one refusal, the measure's.
+        CommandError::Limit { .. } => limit(),
+        other => other,
+    })?;
+    if plan.duration_secs > max as f64 {
+        return Err(limit());
+    }
+    Ok((plan, muted))
+}
+
+/// The tracks of the project that `without` names, each once, in display order: what
+/// `project.measure_audio` mutes (a name the project does not hold is left out).
+pub fn muted_tracks(project: &Project, without: &[TrackId]) -> Vec<TrackId> {
+    project
+        .tracks_in_order()
+        .into_iter()
+        .map(|(id, _)| id)
+        .filter(|id| without.contains(id))
+        .cloned()
+        .collect()
+}
+
 /// A render ready to run: its plan and the three streams `engine::offline::Offline` takes,
 /// encoded one after the other in the same stream: `setup`, `start`, `stop`.
 #[derive(Clone, Debug, PartialEq)]
@@ -337,10 +394,28 @@ pub fn job(
     session: &SessionState,
     settings: ExportSettings,
 ) -> Result<ExportJob, ExportError> {
+    job_muting(project, session, settings, &[])
+}
+
+/// [`job`] with the tracks of `muted` muted in the render (the second render of
+/// `project.measure_audio`, #1005): the mute is set on the render's own copy of the project,
+/// so neither the project nor the session changes. A track of `muted` the project does not
+/// hold is ignored ([`measure_plan`] refuses it first).
+pub fn job_muting(
+    project: &Project,
+    session: &SessionState,
+    settings: ExportSettings,
+    muted: &[TrackId],
+) -> Result<ExportJob, ExportError> {
     let plan = plan(project, settings).map_err(ExportError::Refused)?;
     let mut project = project.clone();
     project.transport.metronome.enabled = false;
     project.transport.loop_enabled = false;
+    for id in muted {
+        if let Some(track) = project.tracks.get_mut(id) {
+            track.mixer.mute = true;
+        }
+    }
     let (snapshot, slots) = snapshot(&project, session);
     let tracks = slots.tracks.iter().map(|(_, id)| id.clone()).collect();
     let mut msgs = Vec::with_capacity(snapshot.len() + 1);
