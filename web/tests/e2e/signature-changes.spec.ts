@@ -249,3 +249,38 @@ test('the ruler: a signature change keeps the focus through Alt+arrows and Delet
   await expect(page.getByTestId('timegrid').first()).toBeFocused()
   expect(errors).toEqual([])
 })
+
+test('a signature change refused at bar 1 keeps the focus; moved off the window the view follows it; the menu keeps the focus too (#964)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: BAR, numerator: 4, denominator: 4 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 3, denominator: 4 })
+  await expect(changes(page)).toHaveCount(2)
+  const at = (tick: number) => page.locator(`[data-testid=arr-signature-change][data-tick="${tick}"]`)
+  const said = page.getByTestId('arr-said')
+  // Bar 1 is the starting signature: Alt+Left at bar 2 is refused, said, and the focus stays.
+  await at(BAR).click()
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(said).not.toHaveText('')
+  await expect(at(BAR)).toBeFocused()
+  // Bar 3 holds the other change: Alt+Right is refused too, and the focus stays.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(BAR)).toBeFocused()
+  await expect(changes(page)).toHaveCount(2)
+  // The menu moves the last one a bar later and the focus follows it.
+  await at(2 * BAR).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: /One bar later|Une mesure plus tard/ }).click()
+  await expect(at(3 * BAR)).toBeFocused()
+  // Zoomed in, a marker moved past the window scrolls the view and keeps the focus.
+  for (let i = 0; i < 2; i++) await page.getByTestId('arr-zoom-in').click()
+  await at(3 * BAR).focus()
+  const ppt = Number(await page.getByTestId('timegrid').first().getAttribute('data-px-per-tick'))
+  const width = (await page.getByTestId('arr-stage').boundingBox())!.width
+  const bars = Math.ceil(width / (ppt * BAR)) + 2
+  expect(bars).toBeLessThan(40)
+  for (let i = 1; i <= bars; i++) {
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect(at((3 + i) * BAR)).toBeFocused()
+  }
+  expect(errors).toEqual([])
+})

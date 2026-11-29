@@ -809,11 +809,7 @@
     if (to === change.tick) return false
     if (to <= 0 || !isBarStart(meter, to) || keyChanges.some((c) => c.tick === to)) return (announce(t('scale.keyChange.saidCannotMove')), false)
     if (!run(moveKeyChange(change.tick, to))) return false
-    const [from, end] = visibleRange(shown, stageW)
-    if (stageW > 0 && (to < from || to > end)) {
-      follow = false
-      view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
-    }
+    revealTick(to)
     announce(t('scale.keyChange.saidMoved', { bar: barOf(to) }))
     return true
   }
@@ -822,11 +818,20 @@
     announce(t('scale.keyChange.saidRemoved'))
     return true
   }
+  /** Scrolls the view to `at` when it lies outside the window (the ruler's buttons are only drawn inside it). */
+  function revealTick(at: number) {
+    const [from, end] = visibleRange(shown, stageW)
+    if (stageW > 0 && (at < from || at > end)) {
+      follow = false
+      view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: at - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
+    }
+  }
   /**
    * The ruler's buttons are keyed by their tick: a change that moves or goes is a new button, and the focus would fall to the
    * page (#964). The focus goes to the button at `at` once it is drawn, else to the time grid, the ruler's own stop.
    */
   async function focusRulerButton(testid: string, at: number | null) {
+    if (at !== null) revealTick(at)
     await tick()
     const button = at === null ? null : stage?.querySelector<HTMLElement>(`[data-testid="${testid}"][data-tick="${at}"]`)
     if (button) button.focus()
@@ -836,6 +841,14 @@
   function neighbourTick(all: readonly { tick: number }[], change: { tick: number }): number | null {
     const others = all.filter((c) => c.tick !== change.tick)
     return (others.find((c) => c.tick > change.tick) ?? others[others.length - 1])?.tick ?? null
+  }
+  /** A move or a removal from the keyboard or the menu: the focus follows the marker, which is a new button (#964). */
+  function moveKeyFocused(change: KeyChangeView, to: number) {
+    if (moveKey(change, to)) void focusRulerButton('arr-key-change', to)
+  }
+  function removeKeyFocused(change: KeyChangeView) {
+    const next = neighbourTick(keyChanges, change)
+    if (removeKey(change)) void focusRulerButton('arr-key-change', next)
   }
   function onKeyChangeContext(event: MouseEvent, change: KeyChangeView) {
     ui.openMenu(
@@ -847,15 +860,15 @@
           label: t('scale.keyChange.earlier'),
           shortcut: chordText(['Alt', '←']),
           separator: true,
-          run: () => moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar - 1)),
+          run: () => moveKeyFocused(change, barStartOf(meter, barPositionOf(meter, change.tick).bar - 1)),
         },
         {
           id: 'key-later',
           label: t('scale.keyChange.later'),
           shortcut: chordText(['Alt', '→']),
-          run: () => moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + 1)),
+          run: () => moveKeyFocused(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + 1)),
         },
-        { id: 'key-delete', label: t('scale.keyChange.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeKey(change) },
+        { id: 'key-delete', label: t('scale.keyChange.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeKeyFocused(change) },
       ],
       t('scale.keyChange.menu', { name: change.name }),
     )
@@ -865,11 +878,12 @@
       event.preventDefault()
       event.stopPropagation()
       const to = barStartOf(meter, barPositionOf(meter, change.tick).bar + (event.key === 'ArrowLeft' ? -1 : 1))
-      if (moveKey(change, to)) void focusRulerButton('arr-key-change', to)
+      moveKeyFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      const next = neighbourTick(keyChanges, change)
-      if (removeKey(change)) void focusRulerButton('arr-key-change', next)
+      // A held key removes one change, not the ones after it nor the selection the focus then reaches.
+      if (event.repeat) return
+      removeKeyFocused(change)
     }
   }
   function onKeyChangeDown(event: PointerEvent, change: KeyChangeView) {
@@ -923,6 +937,13 @@
   function removeSig(change: SigChangeView): boolean {
     return sigEdit(removeChange(meter, change.tick), t('signature.saidRemoved'))
   }
+  function moveSigFocused(change: SigChangeView, to: number) {
+    if (moveSig(change, to)) void focusRulerButton('arr-signature-change', to)
+  }
+  function removeSigFocused(change: SigChangeView) {
+    const next = neighbourTick(sigChanges, change)
+    if (removeSig(change)) void focusRulerButton('arr-signature-change', next)
+  }
   function onSigContext(event: MouseEvent, change: SigChangeView) {
     ui.openMenu(
       event,
@@ -933,10 +954,15 @@
           label: t('signature.earlier'),
           shortcut: chordText(['Alt', '←']),
           separator: true,
-          run: () => moveSig(change, nextBarOf(meter, change.tick, -1)),
+          run: () => moveSigFocused(change, nextBarOf(meter, change.tick, -1)),
         },
-        { id: 'sig-later', label: t('signature.later'), shortcut: chordText(['Alt', '→']), run: () => moveSig(change, nextBarOf(meter, change.tick, 1)) },
-        { id: 'sig-delete', label: t('signature.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeSig(change) },
+        {
+          id: 'sig-later',
+          label: t('signature.later'),
+          shortcut: chordText(['Alt', '→']),
+          run: () => moveSigFocused(change, nextBarOf(meter, change.tick, 1)),
+        },
+        { id: 'sig-delete', label: t('signature.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeSigFocused(change) },
       ],
       t('signature.menu', { sig: change.name }),
     )
@@ -950,11 +976,11 @@
       event.preventDefault()
       event.stopPropagation()
       const to = nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1)
-      if (moveSig(change, to)) void focusRulerButton('arr-signature-change', to)
+      moveSigFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      const next = neighbourTick(sigChanges, change)
-      if (removeSig(change)) void focusRulerButton('arr-signature-change', next)
+      if (event.repeat) return
+      removeSigFocused(change)
     }
   }
   function onSigDown(event: PointerEvent, change: SigChangeView) {
