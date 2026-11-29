@@ -10,7 +10,7 @@ import { COMMAND_LABEL_PREFIX } from './i18n/history'
 import { GESTURES, type GestureId } from './palette-gestures'
 import { loopOfTexts, type AudioLoopClip, type LoopProblem, type LoopTexts } from './audio/clip-loop'
 import { LOOP_REF, parseTickText, tickUnit, type TickUnit } from './palette-fields'
-import type { Meterish } from '../views/transport/time'
+import { signatureBefore, type Meterish } from '../views/transport/time'
 import { HIDDEN_COMMANDS } from './palette-hidden'
 import { END_OF_LIST, isListIndex, NONE } from './palette-choices'
 
@@ -234,7 +234,10 @@ export function buildCommand(
     const unit = tickUnit(field)
     const raw = texts[field.name] ?? ''
     // A position or a length is typed in bars and beats (#926), then goes to the command in ticks.
-    const parsed = unit && raw.trim() !== '' ? tickField(field, unit, raw, signature) : parseField(field, raw)
+    // Inserted time is in the signature in force just before its position (#962): its length counts in that one's bars.
+    const inserted = entry.name === 'arrangement.insert_time' && field.name === 'length'
+    const meter = inserted ? signatureBefore(signature, parseTickText('position', texts.at ?? '', signature, false) ?? 0) : signature
+    const parsed = unit && raw.trim() !== '' ? tickField(field, unit, raw, meter) : parseField(field, raw)
     if (parsed === 'omit') continue
     if ('problem' in parsed) problems[field.name] = parsed.problem
     else input[field.name] = parsed.value

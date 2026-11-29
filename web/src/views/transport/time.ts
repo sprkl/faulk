@@ -90,6 +90,9 @@ export function sectionAt(m: Meterish, tick: number): Section {
 /** The signature in force at `tick`. */
 export const signatureAt = (m: Meterish, tick: number): Signature => sectionAt(m, tick).signature
 
+/** The signature in force just before `tick` (#962): the one of time inserted there, a change exactly at `tick` moving after it. */
+export const signatureBefore = (m: Meterish, tick: number): Signature => signatureAt(m, tick - 1)
+
 /** Whether the meter holds a change after its starting signature. */
 export const hasChanges = (m: Meterish): boolean => sectionsOf(m).length > 1
 
