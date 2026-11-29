@@ -152,9 +152,13 @@ test('at 800 px the tap entry of the more menu stays open and taps a tempo from 
   const tap = page.getByTestId('ctx-more-tap')
   await expect(tap).toBeEnabled()
   await page.getByTestId('ctx-more-tap').focus()
-  // Three taps, 600 ms apart (100 BPM): Enter on the focused entry, the menu stays open between them.
+  // The page's clock is driven by the test (#1018): the pause between two taps is 600 ms of page time whatever the
+  // machine's speed, so the three taps measure 100 BPM exactly (60 s over the 600 ms mean interval).
+  await page.clock.install()
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
+  // Three taps, 600 ms apart: Enter on the focused entry, the menu stays open between them.
   for (let i = 0; i < 3; i++) {
-    if (i > 0) await page.waitForTimeout(600)
+    if (i > 0) await page.clock.runFor(600)
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('context-menu')).toBeVisible()
     await expect(tap).toBeFocused()
@@ -162,9 +166,7 @@ test('at 800 px the tap entry of the more menu stays open and taps a tempo from 
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('context-menu')).toHaveCount(0)
   await expect(more).toBeFocused()
-  const bpm = Number(await page.getByTestId('transport-tempo').inputValue())
-  expect(bpm, 'the tempo the three taps measured').toBeGreaterThan(90)
-  expect(bpm).toBeLessThan(110)
+  await expect(page.getByTestId('transport-tempo'), 'the tempo the three taps measured').toHaveValue('100')
   // The taps of the menu are one history entry, like the button's: one undo gives the tempo back.
   await page.keyboard.press('Control+z')
   await expect(page.getByTestId('transport-tempo')).toHaveValue('120')
