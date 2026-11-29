@@ -29,7 +29,7 @@ export const areas = (...names) => {
 // e2e-table:begin
 /** Named areas: the specs that exercise one part of the page. Rules below are unions of them. */
 export const AREA = {
-  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'tracks', 'track-order', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement'],
+  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'tracks', 'track-order', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement'],
   clips: ['clip-pool'],
   grid: ['audio-clip-loop', 'clip-names', 'clip-pool', 'grid', 'grid-clips', 'grid-to-arrangement', 'recording', 'devices-follow-selection'],
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
@@ -56,7 +56,7 @@ export const AREA = {
   landing: ['navigation', 'isolation', 'journey', 'landing-links'],
   journey: ['journey'],
   // The shared time grid is drawn by the arrangement and the piano roll: both areas.
-  timegrid: ['arrangement', 'arrangement-time', 'arrangement-view', 'automation', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'piano-roll', 'piano-roll-edit', 'piano-roll-jump', 'playhead', 'timegrid', 'lane-rows'],
+  timegrid: ['arrangement', 'arrangement-time', 'arrangement-view', 'automation', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'piano-roll', 'piano-roll-edit', 'piano-roll-jump', 'playhead', 'timegrid', 'lane-rows', 'track-heights'],
   // The helper link; the agent scenario (AG-5) drives the real helper's MCP server and the page's control link.
   helper: ['agent-scenario', 'big-project', 'helper', 'local-access'],
   // Typed values in the continuous controls.

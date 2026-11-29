@@ -41,7 +41,8 @@ export const arrangement = defineFeature(
     'arrangement.duplicateLinked': 'Duplicate linked',
     'arrangement.delete': 'Delete',
     'arrangement.more': 'More actions',
-    'arrangement.moreHint': 'More actions: linked duplicate, repeat, lengthen, insert and delete bars, marker, curve of the selected points',
+    'arrangement.moreHint':
+      'More actions: linked duplicate, repeat, lengthen, insert and delete bars, marker, folding and height of all tracks, curve of the selected points',
     'arrangement.insertBars': 'Insert bars…',
     'arrangement.insertTitle': 'Insert bars',
     'arrangement.insertLabel': 'Number of bars, opened at the playhead or at the selected time',
@@ -167,7 +168,7 @@ export const arrangement = defineFeature(
     'arrangement.delete': 'Supprimer',
     'arrangement.more': 'Plus d’actions',
     'arrangement.moreHint':
-      'Plus d’actions : duplication liée, répétition, allongement, insérer et supprimer des mesures, marqueur, courbe des points sélectionnés',
+      'Plus d’actions : duplication liée, répétition, allongement, insérer et supprimer des mesures, marqueur, repli et hauteur de toutes les pistes, courbe des points sélectionnés',
     'arrangement.insertBars': 'Insérer des mesures…',
     'arrangement.insertTitle': 'Insérer des mesures',
     'arrangement.insertLabel': 'Nombre de mesures, ouvertes à la tête de lecture ou au temps sélectionné',

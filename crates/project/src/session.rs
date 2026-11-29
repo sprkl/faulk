@@ -28,6 +28,11 @@ pub struct SessionState {
     /// audio input; a MIDI track's instrument always sounds what is played.
     #[serde(default)]
     pub monitor: BTreeSet<TrackId>,
+    /// The tracks folded to one line in the arrangement (#198): what a producer is not
+    /// working on. The screen's, so never in the project nor the history. Not written when
+    /// no track is folded, so that a build from before it reads the file.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded: BTreeSet<TrackId>,
     /// The settings of MIDI recording (RE-2): they belong to the machine (its latency), not
     /// to the music. A session saved before recording existed has the defaults.
     #[serde(default)]
@@ -109,11 +114,13 @@ impl SessionState {
     /// against a project edited elsewhere, or a track deleted). Returns whether anything
     /// was dropped.
     pub fn forget_missing_tracks(&mut self, project: &Project) -> bool {
-        let before = self.solo.len() + self.armed.len() + self.monitor.len();
+        let held = |s: &Self| s.solo.len() + s.armed.len() + s.monitor.len() + s.folded.len();
+        let before = held(self);
         self.solo.retain(|t| project.tracks.contains_key(t));
         self.armed.retain(|t| project.tracks.contains_key(t));
         self.monitor.retain(|t| project.tracks.contains_key(t));
-        let mut changed = self.solo.len() + self.armed.len() + self.monitor.len() != before;
+        self.folded.retain(|t| project.tracks.contains_key(t));
+        let mut changed = held(self) != before;
         if self
             .selected_track
             .as_ref()

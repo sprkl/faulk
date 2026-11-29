@@ -57,7 +57,8 @@
   import { MASTER } from '../../lib/stores/automated.svelte'
   import { MASTER_METER } from '../../lib/stores'
   import { inGroup as inHistoryGroup, runAll } from '../../lib/history-group'
-  import { moveTrack, selectTrack } from '../../lib/track-commands'
+  import { foldTrack, moveTrack, selectTrack, setTrackHeight } from '../../lib/track-commands'
+  import { allHeightItems, foldAll } from '../../lib/track-menu'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
@@ -132,7 +133,8 @@
     yOfPos,
     type Delta,
   } from './automation/gestures'
-  import { CLIP_ROW, CLIP_ROW_MIN, clampClipRow, layoutOf, rowsBetween, type Row } from './automation/layout'
+  import { laneBase as readLaneBase, presetHeight, stepPreset } from './track-heights'
+  import { CLIP_ROW, CLIP_ROW_MIN, layoutOf, rowsBetween, type Row } from './automation/layout'
   import LaneHeader from './LaneHeader.svelte'
   import { dragsFiles, dropTarget } from '../../lib/browser/dnd'
   import { isAudioFile, placeOnLane } from '../../lib/browser/audio-drop'
@@ -368,8 +370,10 @@
     param: (d, p) => deviceText(ui.lang, labelKey(d, p.key)) ?? p.key,
     choice: (d, key) => deviceText(ui.lang, labelKey(d, key)) ?? key,
   })
+  /** The tracks folded to one line (#198, session state): their lanes are out of reach; `open` keeps them for the unfolding. The master has no fold. */
+  const folded = $derived(new Set<string>(project.folded))
   /** The lanes each unfolded track (and the master) shows. */
-  const shownLanes = $derived(new Map(allEntries.map((e) => [e.id, open.has(e.id) ? lanesOf(e.track, labels) : ([] as LaneInfo[])])))
+  const shownLanes = $derived(new Map(allEntries.map((e) => [e.id, open.has(e.id) && !folded.has(e.id) ? lanesOf(e.track, labels) : ([] as LaneInfo[])])))
   /** The master row's height: the `row` token (28 px), the lowest a track's row goes. */
   const MASTER_ROW = CLIP_ROW_MIN
   // The rows' height: the `lane` token of the stylesheet (44 px, 28 px in the compact density), else each track's own, kept in the project (#471, #490).
@@ -382,11 +386,12 @@
       // The master holds no clips: its row stays at the control line's height, so that 16 tracks and the master fit at 1080p.
       (id) => (id === MASTER ? MASTER_ROW : ui.laneHeightPreview?.track === id ? ui.laneHeightPreview.height : (trackHeightOf(id) ?? undefined)),
       laneBase,
+      folded,
     ),
   )
   // Read again when the density changes (`data-density` on the page's root or body), so that the compact rows follow.
   $effect(() => {
-    const read = () => (laneBase = clampClipRow(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fk-lane'))))
+    const read = () => (laneBase = readLaneBase())
     read()
     const observer = new MutationObserver(read)
     for (const node of [document.documentElement, document.body]) observer.observe(node, { attributes: true, attributeFilter: ['data-density'] })
@@ -1034,7 +1039,14 @@
       const action = arrangementShortcut(event)
       if (!action) return
       event.preventDefault()
-      if (action === 'newClip') newClipAtHead()
+      if (action === 'fold' || action === 'foldAll') {
+        // A held key does not fold and unfold again and again.
+        if (event.repeat) return
+        if (action === 'fold') foldSelected()
+        else foldEvery()
+      } else if (action === 'taller') stepHeightOf(1)
+      else if (action === 'shorter') stepHeightOf(-1)
+      else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
       else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
@@ -1055,6 +1067,10 @@
       else if (id === 'clipLengthen') openLengthen()
       else if (id === 'markerAdd') addMarkerHere()
       else if (id === 'laneRamp') rampFromPalette()
+      else if (id === 'trackFold') foldSelected()
+      else if (id === 'trackFoldAll') foldEvery()
+      else if (id === 'trackTaller') stepHeightOf(1)
+      else if (id === 'trackShorter') stepHeightOf(-1)
     })
   })
   /** "Ramp to…" asked from the palette: the lane that has the focus, else the only lane there is. */
@@ -1946,6 +1962,28 @@
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         { id: 'more-key-change', label: t('scale.keyChange.addHere'), run: addKeyChangeHere },
         { id: 'more-signature-change', label: t('signature.addHere'), run: addSigChangeHere },
+        // Every track at once (#198).
+        {
+          id: 'more-fold-all',
+          label: t('tracks.menu.foldAll'),
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          disabled: entries.every((e) => folded.has(e.id)),
+          separator: true,
+          run: () => foldAll(stores, true),
+        },
+        {
+          id: 'more-unfold-all',
+          label: t('tracks.menu.unfoldAll'),
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          disabled: !entries.some((e) => folded.has(e.id)),
+          run: () => foldAll(stores, false),
+        },
+        {
+          id: 'more-heights',
+          label: t('tracks.menu.heightAll'),
+          disabled: entries.length === 0,
+          run: () => ui.openMenuAt(box.left, box.bottom + 2, allHeightItems(stores), t('tracks.heightAll')),
+        },
         ...SHAPES.map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
@@ -2199,8 +2237,39 @@
   $effect(() => {
     if (ui.openLanes === null) return
     const owner = untrack(() => ui.takeLanesRequest())
-    if (owner !== null && untrack(() => allEntries.some((e) => e.id === owner)) && !open.has(owner)) open = new Set([...open, owner])
+    if (owner === null || !untrack(() => allEntries.some((e) => e.id === owner))) return
+    // A folded track shows no lane: the request unfolds it (the master has no fold).
+    if (untrack(() => folded.has(owner))) run(foldTrack(owner, false))
+    if (!open.has(owner)) open = new Set([...open, owner])
   })
+
+  // --- folding and heights from the keys and the palette (#198): the selected track's, or every track's ---------
+  function foldSelected() {
+    const entry = project.selected
+    if (!entry) return announce(t('tracks.saidSelect'))
+    const fold = !folded.has(entry.id)
+    if (run(foldTrack(entry.id, fold))) announce(t(fold ? 'tracks.saidFolded' : 'tracks.saidUnfolded', { name: trackLabel(entry, t) }))
+  }
+  /** Folds every track, or unfolds them when all are folded already. */
+  function foldEvery() {
+    if (entries.length > 0)
+      foldAll(
+        stores,
+        entries.some((e) => !folded.has(e.id)),
+      )
+  }
+  function stepHeightOf(direction: 1 | -1) {
+    const entry = project.selected
+    if (!entry) return announce(t('tracks.saidSelect'))
+    const name = trackLabel(entry, t)
+    if (folded.has(entry.id)) {
+      if (direction < 0) return announce(t('tracks.saidIsFolded', { name }))
+      return foldSelected()
+    }
+    const preset = stepPreset(entry.track.height ?? null, laneBase, direction)
+    if (!preset) return announce(t(direction > 0 ? 'tracks.saidTallest' : 'tracks.saidShortest', { name }))
+    if (run(setTrackHeight(entry.id, presetHeight(preset)))) announce(t('tracks.saidHeight', { name, height: t(`tracks.height.${preset}`).toLowerCase() }))
+  }
 
   // The Clips panel placed clips and asks (once) that they be the selection and hold the keyboard focus (#624). The
   // request is consumed once the placements are in `blocks`; ids the project does not have are dropped.
@@ -3001,6 +3070,32 @@
     })
   }
 
+  // A track folds while its lanes are in use (the chevron, the key, an agent's `view.fold_track`, #198): what was selected,
+  // typed or dragged there is let go, as out of reach; the keyboard goes to the track's name.
+  $effect.pre(() => {
+    if (folded.size === 0) return
+    untrack(() => {
+      const trackOf = (lane: string) => allEntries.find((e) => lane in e.track.automation)?.id ?? ''
+      const gone = (at: { lane: string } | null) => at !== null && folded.has(trackOf(at.lane))
+      if (gone(autoPick)) autoPick = null
+      if (gone(hover)) hover = null
+      const typed = gone(editing) ? trackOf(editing!.lane) : undefined
+      if (typed) editing = null
+      if (gone(ramping)) ramping = null
+      if (gone(focusPoint)) focusPoint = null
+      if (gesture && 'lane' in gesture && gone(gesture)) cancel()
+      const active = document.activeElement
+      if (!(active instanceof HTMLElement) || !(stage?.contains(active) || heads?.contains(active))) return
+      const lane = active.dataset.pointLane ?? active.closest<HTMLElement>('[data-lane]')?.dataset.lane
+      const owner = typed ?? (lane !== undefined ? trackOf(lane) : active.closest<HTMLElement>('[data-track]')?.dataset.track)
+      if (!owner || !folded.has(owner)) return
+      void tick().then(() => {
+        if (!active.isConnected)
+          heads?.querySelector<HTMLElement>(`[data-testid="track-header"][data-track="${CSS.escape(owner)}"] [data-testid="arr-track"]`)?.focus()
+      })
+    })
+  })
+
   // The vertical scrollbar is a native one beside the grid; its content is the rows, so its range is the view's.
   let vbar: HTMLDivElement | undefined = $state()
   const overflowing = $derived(layout.total > stageH - RULER_HEIGHT)
@@ -3180,6 +3275,8 @@
               <LaneHeader
                 entry={trackEntry}
                 height={row.height}
+                base={laneBase}
+                folded={folded.has(trackEntry.id)}
                 selected={project.selected?.id === trackEntry.id}
                 soloed={project.soloed.includes(trackEntry.id)}
                 armed={project.armed.includes(trackEntry.id)}
@@ -3200,7 +3297,11 @@
                     <span aria-hidden="true">↩</span>
                   </button>
                 {/if}
-                {@render fold(trackEntry.id, lanes, t(open.has(trackEntry.id) ? 'automation.hide' : 'automation.show', { name: trackLabel(trackEntry, t) }))}
+                {#if !folded.has(trackEntry.id)}{@render fold(
+                    trackEntry.id,
+                    lanes,
+                    t(open.has(trackEntry.id) ? 'automation.hide' : 'automation.show', { name: trackLabel(trackEntry, t) }),
+                  )}{/if}
               </LaneHeader>
             {/if}
           {:else if row.kind === 'lane'}
@@ -3271,7 +3372,7 @@
             {@const entry = allEntries[row.track]!}
             {@const realEntry = entries[row.track]}
             {@const free = freeOptions(entry.id)}
-            <div class="add-head" style:height="{row.height}px">
+            <div class="add-head" style:height="{row.height}px" data-track={row.trackId}>
               <select
                 aria-label={entry.id === MASTER
                   ? t('automation.addLaneForMaster')

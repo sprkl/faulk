@@ -239,6 +239,14 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
         on(Command::View(view::Command::SetTheme {
             theme: view::Theme::Light,
         })),
+        on(Command::View(view::Command::FoldTrack {
+            track: Some(f.track.clone()),
+            folded: true,
+        })),
+        on(Command::View(view::Command::FoldTrack {
+            track: None,
+            folded: false,
+        })),
     ]
     .into_iter()
     .chain(clip_examples::examples())
@@ -759,6 +767,156 @@ fn select_track_is_session_only_and_reports_the_previous_selection() {
     );
     assert_eq!(s.session.selected_track, None);
     assert_eq!(second.events, [ProjectEvent::TrackSelected { track: None }]);
+}
+
+/// `view.fold_track` (#198): session only, live, one event per track that changes, every
+/// track with `null`, and a stale id can be unfolded but not folded.
+#[test]
+fn fold_track_is_session_only_and_reports_what_changed() {
+    use serde_json::json;
+    let fold = |track: Option<&::project::TrackId>, folded: bool| {
+        Command::View(view::Command::FoldTrack {
+            track: track.cloned(),
+            folded,
+        })
+    };
+    let changed = |output: &Output| match output {
+        Output::View(view::Output::FoldTrack { changed }) => changed.clone(),
+        other => panic!("{other:?}"),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let a = fixture().track;
+    serde_json::from_value::<Command>(json!({"type": "track.create", "kind": "audio"}))
+        .unwrap()
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let order: Vec<_> = s
+        .project
+        .tracks_in_order()
+        .into_iter()
+        .map(|(id, _)| id.clone())
+        .collect();
+    let (project, history) = (s.project.clone(), s.history.clone());
+
+    let out = fold(Some(&a), true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&out.output), [a.clone()]);
+    assert_eq!(
+        out.events,
+        [ProjectEvent::TrackFolded {
+            track: a.clone(),
+            folded: true
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    assert_eq!(s.session.folded, [a.clone()].into());
+    // Again: nothing changes, nothing is said.
+    let again = fold(Some(&a), true).apply(&mut s, &mut c).unwrap();
+    assert!(changed(&again.output).is_empty() && again.events.is_empty());
+    // Every track, in track order: those not folded yet.
+    let all = fold(None, true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&all.output).len(), order.len() - 1);
+    assert_eq!(all.events.len(), order.len() - 1);
+    assert_eq!(s.session.folded, order.iter().cloned().collect());
+    let none = fold(None, false).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&none.output), order);
+    assert!(s.session.folded.is_empty());
+
+    // An unknown track is refused, and nothing changes; a stale id can be cleared.
+    let mut ids = ::project::IdGenerator::new(1_730_000_000_000, 77);
+    let ghost = ::project::TrackId::generate(&mut ids);
+    let mut code = |track: &::project::TrackId, folded: bool, s: &mut commands::State| {
+        fold(Some(track), folded)
+            .apply(s, &mut c)
+            .unwrap_err()
+            .code()
+            .to_owned()
+    };
+    assert_eq!(code(&ghost, true, &mut s), "not_found");
+    assert_eq!(code(&ghost, false, &mut s), "not_found");
+    s.session.folded.insert(ghost.clone());
+    assert_eq!(code(&ghost, true, &mut s), "not_found");
+    let cleared = fold(Some(&ghost), false).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&cleared.output), [ghost.clone()]);
+    s.session.folded.insert(ghost.clone());
+    fold(None, false).apply(&mut s, &mut c).unwrap();
+    assert!(s.session.folded.is_empty(), "every stale id goes too");
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    // No track at all: accepted, nothing to do.
+    let mut empty = commands::testing::state();
+    empty.project.tracks.clear();
+    let out = fold(None, true).apply(&mut empty, &mut c).unwrap();
+    assert!(changed(&out.output).is_empty() && out.events.is_empty());
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.fold_track")
+        .expect("a tool for view.fold_track");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["every track", "not undoable", "automation", "not_found"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "track": a, "folded": true })));
+    assert!(valid.is_valid(&json!({ "track": null, "folded": false })));
+    for bad in [
+        json!({ "folded": true }),
+        json!({ "track": null }),
+        json!({ "track": null, "folded": 1 }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+    }
+    let missing = json!({"type": "view.fold_track", "folded": true});
+    assert!(serde_json::from_value::<Command>(missing).is_err());
+}
+
+/// A deleted track leaves nothing in the session, and its undo brings it back unfolded.
+#[test]
+fn deleting_a_folded_track_clears_the_fold_and_undo_does_not_bring_it_back() {
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    s.session.folded.insert(f.track.clone());
+    let delete = Command::Track(commands::track::Command::Delete {
+        track: f.track.clone(),
+    });
+    let out = delete.apply(&mut s, &mut c).unwrap();
+    assert!(s.session.folded.is_empty());
+    assert!(out.events.contains(&ProjectEvent::TrackFolded {
+        track: f.track.clone(),
+        folded: false
+    }));
+    let commands::Undo::Inverse(inverse) = out.undo else {
+        panic!("an inverse")
+    };
+    inverse.apply(&mut s, &mut c).unwrap();
+    assert!(s.project.tracks.contains_key(&f.track));
+    assert!(s.session.folded.is_empty());
+}
+
+/// The fold is readable by an agent: the track list says it.
+#[test]
+fn the_track_list_says_which_tracks_are_folded() {
+    use serde_json::json;
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    let list = |s: &mut commands::State, c: &mut commands::Context| {
+        let query: Command = serde_json::from_value(json!({"type": "track.list"})).unwrap();
+        let output = serde_json::to_value(query.apply(s, c).unwrap().output).unwrap();
+        output["tracks"][0]["folded"].clone()
+    };
+    assert_eq!(list(&mut s, &mut c), json!(false));
+    s.session.folded.insert(f.track.clone());
+    assert_eq!(list(&mut s, &mut c), json!(true));
 }
 
 /// `view.set_theme` (#687): the page keeps the theme, so the command changes nothing here;

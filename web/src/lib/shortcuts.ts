@@ -177,6 +177,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       },
       { label: 'shortcut.remove', scope: 'timeline.marker', chords: [['Delete'], ['Backspace']], covers: ['Delete', 'Backspace'] },
       { label: 'shortcut.rename', scope: 'timeline.marker', chords: [['F2']], covers: ['F2'] },
+      // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
+      { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'KeyL']] },
+      { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'KeyL']] },
+      { label: 'shortcut.trackTaller', scope: 'timeline.view', chords: [['Alt', 'Period']] },
+      { label: 'shortcut.trackShorter', scope: 'timeline.view', chords: [['Alt', 'Comma']] },
       { label: 'shortcut.laneVolume', scope: 'timeline.lane', chords: [['Enter'], ['0-9']] },
       { label: 'shortcut.laneHeight', scope: 'timeline.lane', chords: [['↑'], ['↓'], ['Home'], ['End']], covers: ['End'] },
       // The automation lanes at the keyboard (#769): their head, then their points as cells of the timeline's grid.

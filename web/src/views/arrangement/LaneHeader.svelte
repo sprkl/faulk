@@ -14,14 +14,17 @@
   import { dropTarget as browserDrop } from '../../lib/browser/dnd'
   import { putItem } from '../../lib/browser/put'
   import { trackMenuItems } from '../../lib/track-menu'
-  import { armTrack, renameTrack, selectTrack, setMute, setSolo, setTrackHeight, setVolume } from '../../lib/track-commands'
+  import { armTrack, foldTrack, renameTrack, selectTrack, setMute, setSolo, setTrackHeight, setVolume } from '../../lib/track-commands'
   import { parseGainEntry } from '../../lib/value-entry'
   import { CLIP_ROW_MAX, CLIP_ROW_MIN, clampClipRow } from './automation/layout'
   import { heightKey, volumeKey } from './lane-keys'
+  import { atDetent } from './track-heights'
 
   let {
     entry,
     height,
+    base,
+    folded = false,
     selected,
     soloed,
     armed,
@@ -35,6 +38,10 @@
     entry: TrackEntry
     /** The row's height, in px (the user's, else the `lane` token). */
     height: number
+    /** The density's default height, where the handle holds. */
+    base: number
+    /** One line (#198): the name, the colour, M and S; what does not fit is not there, rather than cut. */
+    folded?: boolean
     selected: boolean
     soloed: boolean
     armed: boolean
@@ -179,7 +186,7 @@
   // While the pointer moves the row follows locally (header and timeline); the release sends one command (#490).
   function onHandleMove(event: PointerEvent) {
     if (!resize || event.pointerId !== resize.id) return
-    ui.laneHeightPreview = { track: entry.id, height: clampClipRow(resize.from + event.clientY - resize.y) }
+    ui.laneHeightPreview = { track: entry.id, height: atDetent(clampClipRow(resize.from + event.clientY - resize.y), base) }
   }
   function onHandleUp(event: PointerEvent) {
     if (!resize || event.pointerId !== resize.id) return
@@ -208,6 +215,13 @@
     return () => {
       if (ui.laneHeightPreview?.track === id) ui.laneHeightPreview = null
     }
+  })
+
+  // A row folded under the pointer (an agent's `view.fold_track`) has no handle left to release: the drag ends with nothing changed.
+  $effect(() => {
+    if (!folded) return
+    resize = null
+    if (untrack(() => ui.laneHeightPreview)?.track === entry.id) ui.laneHeightPreview = null
   })
 
   // --- reordering: the colour bar is the grip; a drop on another row puts the track at that row's place ---------
@@ -239,6 +253,7 @@
   class:selected
   class:off={detached}
   class:low={!roomy}
+  class:folded
   class:dragging
   class:drop-target={dropTarget}
   style:height="{height}px"
@@ -251,6 +266,7 @@
   data-track={entry.id}
   data-detached={detached ? 'true' : undefined}
   data-height={height}
+  data-folded={folded ? 'true' : undefined}
   ondragover={onDragOver}
   ondrop={onDrop}
   oncontextmenu={onContextMenu}
@@ -265,6 +281,26 @@
     ondragstart={onGripDragStart}
     ondragend={() => drag.end()}
   ></span>
+  <button
+    class="twist"
+    type="button"
+    aria-expanded={!folded}
+    aria-label={t(folded ? 'tracks.unfold' : 'tracks.fold', { name })}
+    title={t(folded ? 'tracks.unfold' : 'tracks.fold', { name })}
+    data-testid="track-fold"
+    onclick={() => dispatcher.run(foldTrack(entry.id, !folded))}
+  >
+    <svg width="10" height="10" viewBox="0 0 12 12" aria-hidden="true"
+      ><path
+        d={folded ? 'M4 2 L 8 6 L 4 10' : 'M2 4 L 6 8 L 10 4'}
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.6"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+      /></svg
+    >
+  </button>
   {#if renaming}
     <input
       class="rename"
@@ -293,7 +329,7 @@
     >
       <span class="line">
         <span class="track-name" data-testid="track-name">{name}</span>
-        <span class="volume" aria-hidden="true" data-testid="lane-volume">{volumeText}</span>
+        {#if !folded}<span class="volume" aria-hidden="true" data-testid="lane-volume">{volumeText}</span>{/if}
       </span>
       {#if roomy}<span class="kind" aria-hidden="true">{kind}</span>{/if}
     </button>
@@ -321,7 +357,8 @@
       data-testid="arr-solo"
       onclick={() => dispatcher.run(setSolo(entry.id, !soloed))}>S</button
     >
-    {#if track.kind === 'midi'}
+    <!-- An armed track says so folded too: it records. -->
+    {#if track.kind === 'midi' && (!folded || armed)}
       <button
         class="state arm"
         type="button"
@@ -334,38 +371,42 @@
       >
     {/if}
   </div>
-  <div class="lane-meter">
-    <LevelMeter
-      snap={meters.snap(entry.id)}
-      orientation="horizontal"
-      label={t('mixer.level', { name })}
-      clipLabel={t('meter.clip')}
-      resetLabel={t('meter.reset', { name })}
-      onreset={() => meters.reset(entry.id)}
-      testid="arr-meter"
-    />
-  </div>
+  {#if !folded}
+    <div class="lane-meter">
+      <LevelMeter
+        snap={meters.snap(entry.id)}
+        orientation="horizontal"
+        label={t('mixer.level', { name })}
+        clipLabel={t('meter.clip')}
+        resetLabel={t('meter.reset', { name })}
+        onreset={() => meters.reset(entry.id)}
+        testid="arr-meter"
+      />
+    </div>
+  {/if}
   {@render children?.()}
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
-  <!-- A focusable separator is a widget (it has a value): the bottom panel's handle is the same. The bottom edge sets the row's height: a drag, the arrows (Shift for a big step), Home and End, Enter or a double click for the default. -->
-  <div
-    class="resize"
-    role="separator"
-    aria-orientation="horizontal"
-    aria-label={t('arrangement.laneHeight', { name })}
-    aria-valuemin={CLIP_ROW_MIN}
-    aria-valuemax={CLIP_ROW_MAX}
-    aria-valuenow={height}
-    title={t('arrangement.laneHeightHint')}
-    tabindex="0"
-    data-testid="lane-resize"
-    onpointerdown={onHandleDown}
-    onpointermove={onHandleMove}
-    onpointerup={onHandleUp}
-    onpointercancel={onHandleUp}
-    onkeydown={onHandleKey}
-    ondblclick={() => setHeight(null)}
-  ></div>
+  {#if !folded}
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_noninteractive_element_interactions -->
+    <!-- A focusable separator is a widget (it has a value): the bottom panel's handle is the same. The bottom edge sets the row's height: a drag, the arrows (Shift for a big step), Home and End, Enter or a double click for the default. -->
+    <div
+      class="resize"
+      role="separator"
+      aria-orientation="horizontal"
+      aria-label={t('arrangement.laneHeight', { name })}
+      aria-valuemin={CLIP_ROW_MIN}
+      aria-valuemax={CLIP_ROW_MAX}
+      aria-valuenow={height}
+      title={t('arrangement.laneHeightHint')}
+      tabindex="0"
+      data-testid="lane-resize"
+      onpointerdown={onHandleDown}
+      onpointermove={onHandleMove}
+      onpointerup={onHandleUp}
+      onpointercancel={onHandleUp}
+      onkeydown={onHandleKey}
+      ondblclick={() => setHeight(null)}
+    ></div>
+  {/if}
 </div>
 
 {#if typing && head}
@@ -436,6 +477,30 @@
     border-radius: 2px;
     background: var(--swatch);
   }
+  /* The fold of the row, beside its colour. */
+  .twist {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 16px;
+    padding: 0;
+    border: 0;
+    border-radius: var(--fk-radius-work);
+    background: transparent;
+    color: var(--fk-text-muted);
+    cursor: pointer;
+  }
+  .twist:hover {
+    color: var(--fk-text);
+  }
+  /* Inside the row: the next row would hide a ring drawn outside of it. */
+  .twist:focus-visible {
+    outline-offset: -2px;
+  }
+  .row.folded .twist {
+    color: var(--fk-text);
+  }
   .head,
   .rename {
     flex: 1;
@@ -468,6 +533,15 @@
     border: 1px solid var(--fk-accent-fg);
     border-radius: var(--fk-radius-work);
     background: var(--fk-bg);
+  }
+  /* Folded: the field and the toggles stay inside the one line. */
+  .row.folded .rename,
+  .row.folded .state {
+    height: 18px;
+  }
+  .row.folded .grip::before {
+    top: 2px;
+    bottom: 2px;
   }
   .line {
     display: flex;

@@ -68,6 +68,7 @@ const AGENT_INPUT = [
   'preset.rename',
   'preset.copy',
   'view.select_track',
+  'view.fold_track',
 ] as const
 
 /** Live input that a played key or a MIDI keyboard sends: sounding a note by name or a controller by number is not a thing to look for. */

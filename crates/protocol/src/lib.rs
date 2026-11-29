@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 66;
+pub const PROTOCOL_VERSION: u32 = 67;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,11 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 67 (#198, provisional: the lead reassigns in merge order): the live command
+// `view.fold_track` (a track folded to one line in the arrangement, `null` for every track), the event
+// `track_folded`, the session's optional `folded` (not written when empty) and the track summary's
+// `folded`. A helper of version 66 would not offer the command and would describe the tracks otherwise.
+// No message changes.
 // Version 66 (#962, provisional: the lead reassigns in merge order): `arrangement.insert_time` and
 // `arrangement.delete_time` move the key changes and the time-signature changes, and
 // `arrangement.restore_time` takes them (`keys`, `meter`). The helper generates its MCP tools from the
