@@ -92,9 +92,51 @@ export function generic(name: string, t: T): string {
 
 /** The label of a history row: the phrase naming its objects when there is one, else the generic label. */
 export function label(row: { name: string; subject?: Subject | null; others?: number }, t: T): string {
-  const base = phrase(row.name, row.subject, t) ?? generic(row.name, t)
+  // A time edit's phrase has no object to name: when the entry does not say where, only the generic words are left.
+  const base = TIME_EDITS.has(row.name)
+    ? (timePhrase(row.name, row.subject, t) ?? generic(row.name, t))
+    : (phrase(row.name, row.subject, t) ?? generic(row.name, t))
   const others = row.others ?? 0
   return others > 0 ? t('history.others', { text: base, count: others }) : base
+}
+
+const TIME_EDITS = new Set(['arrangement.insert_time', 'arrangement.delete_time'])
+
+/** A position of the song as the core says it (`41`, `41.3`, `41.3.2`): "bar 41", "bar 41, beat 3"; `null` for anything else. */
+function placeText(text: string, t: T): string | null {
+  const found = /^(\d+)(?:\.(\d+))?(?:\.(\d+))?$/.exec(text)
+  if (!found) return null
+  const [, bar, beat, sixteenth] = found
+  if (sixteenth) return t('history.time.barBeatSixteenth', { bar: bar!, beat: beat!, sixteenth })
+  return beat ? t('history.time.barBeat', { bar: bar!, beat }) : t('history.time.bar', { bar: bar! })
+}
+
+/**
+ * The words of an inserted or a deleted time (#978): "Insert 4 bars at bar 41", "Delete bars 41 to 44". The core says where
+ * (`at`) and how much (`value` bars inserted, `to` the end position of a deletion, which is kept: the last bar removed is the one
+ * before). `null` when the entry does not say, so the generic label shows.
+ */
+function timePhrase(name: string, subject: Subject | null | undefined, t: T): string | null {
+  if (!subject?.at) return null
+  const at = placeText(subject.at, t)
+  if (name === 'arrangement.insert_time') {
+    if (!at || subject.value == null || !(subject.value > 0)) return null
+    const whole = Number.isInteger(subject.value)
+    const key = whole ? (subject.value === 1 ? 'history.time.bars.one' : 'history.time.bars.many') : 'history.time.bars.part'
+    const bars = t(key, { n: String(+subject.value.toFixed(3)).replace('.', t('history.time.decimal')) })
+    return t('history.say.arrangement.insert_time', { bars, at })
+  }
+  if (name !== 'arrangement.delete_time' || !at || !subject.to) return null
+  const to = placeText(subject.to, t)
+  if (!to) return null
+  // Whole bars on both sides: the bars that go, the end bar being the first one kept.
+  if (/^\d+$/.test(subject.at) && /^\d+$/.test(subject.to)) {
+    const first = Number(subject.at)
+    const last = Number(subject.to) - 1
+    if (last < first) return null
+    return last === first ? t('history.time.deleteBar', { from: first }) : t('history.say.arrangement.delete_time', { from: first, last })
+  }
+  return t('history.time.deleteSpan', { from: at, to })
 }
 
 function phrase(name: string, subject: Subject | null | undefined, t: T): string | null {
