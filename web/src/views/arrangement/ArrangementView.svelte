@@ -432,6 +432,14 @@
     ui.pickedPlacements = selection.map((b) => ({ id: b.id, clip: b.clip }))
     return () => (ui.pickedPlacements = [])
   })
+  // The palette's audio clip commands act on the clip last picked (#1008): a selection that changes picks its one clip, or none.
+  let pickedIds = ''
+  $effect(() => {
+    const ids = selection.map((b) => b.id).join(' ')
+    if (ids === pickedIds) return
+    pickedIds = ids
+    if (selection.length > 0) ui.pickedAudioClip = selection.length === 1 ? selection[0]!.clip : null
+  })
   const selectedIds = $derived(new Set(selection.map((b) => b.id)))
   // The placements a scene just sent from the grid made (#987): selected as soon as the timeline holds them, the first brought
   // into view. A request none of whose placements exist (an undo before the timeline opened) waits: identifiers are never reused.
@@ -1186,7 +1194,8 @@
   function openBlock(block: Block) {
     followClip(block)
     select(block.track)
-    ui.showPanel(block.audio ? 'clips' : 'piano-roll')
+    if (block.audio) ui.showAudioClip(block.clip)
+    else ui.showPanel('piano-roll')
   }
 
   function onPointerDown(event: PointerEvent) {
