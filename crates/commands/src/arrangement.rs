@@ -239,7 +239,8 @@ pub struct LoopState {
     /// The loop region, `null` for none.
     pub loop_region: Option<TickLoop>,
     /// Whether the transport loops; only with a region. Written only when the loop has no
-    /// region at that moment (an edit emptied it and turned it off); over a region the
+    /// region at that moment (an edit emptied it and turned it off), and off when the region
+    /// is removed; over a region the
     /// switch stays as the user left it (#1041).
     pub loop_enabled: bool,
 }
@@ -628,7 +629,7 @@ domain! {
     /// placements as `arrangement.restore` does (`edits`, may be empty here), replace the
     /// points of the named automation lanes by exactly those given (`lanes`, a value kept as
     /// it is, within the parameter's range), put the loop settings back (`transport`,
-    /// absent: untouched; the loop switch is written only when the loop has no region, #1041), the section markers at their ticks (`markers`), the starting key
+    /// absent: untouched; the loop switch stays as the user left it over a region; it is written only when the loop has no region (the undo of an emptying edit turns it back on) or when the region is removed (off), #1041), the section markers at their ticks (`markers`), the starting key
     /// and the key changes (`keys`, whole, absent: untouched) and the time signatures
     /// (`meter`, whole, the starting one first at tick 0, empty: untouched), in one history
     /// entry and all or nothing. The changes are written as given: whether each starts a bar is
