@@ -13,8 +13,9 @@
 //! - **Tempo, time signature and the loop region are `edit`s** in the project: undoable
 //!   and saved. **The loop switch and the metronome are `setting`s** (#473): saved, listed
 //!   in the history's activity log, never undone. A tempo outside [`Tempo::MIN`], [`Tempo::MAX`] BPM is refused, never
-//!   clamped. One tempo and one time signature per project in the MVP: the commands set
-//!   the first point of the maps.
+//!   clamped. One tempo per project in the MVP; the time signature set here is the starting
+//!   one (the first point of the map), the changes after it are
+//!   `arrangement.time_signature_change.*`'s (#990).
 //! - The launch quantization is one value for the whole project (`none`, `sixteenth`, `beat`,
 //!   `bar`, `bars_2`, `bars_4`, `bars_8`; one bar by default): `transport.set_launch_quantize`
 //!   sets it, a value outside the list is refused by the schema.
@@ -83,8 +84,11 @@ domain! {
         previous: f64,
     };
 
-    /// Set the project's time signature: numerator 1 to 32, denominator a power of two
-    /// from 1 to 32 (4 and 4 is common time). Anything else is refused. Undo: set the
+    /// Set the project's starting time signature (from bar 1 to the first
+    /// `arrangement.time_signature_change`, the whole song when there is none): numerator 1
+    /// to 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else
+    /// is refused, and so is a signature that would leave a time-signature change inside a
+    /// bar (the changes stay at their ticks; the message names the bar). Undo: set the
     /// previous signature back.
     "transport.set_time_signature" (kind = "edit", undo = "inverse", destructive = false)
     SetTimeSignature {
@@ -165,8 +169,9 @@ domain! {
         previous_count_in_bars: u8,
     };
 
-    /// Read the transport settings saved with the project: the tempo in BPM, the time
-    /// signature, the launch quantization, the loop region (`null` when none) and whether
+    /// Read the transport settings saved with the project: the tempo in BPM, the starting
+    /// time signature (`arrangement.time_signature_change.list` reads the changes after it),
+    /// the launch quantization, the loop region (`null` when none) and whether
     /// the loop is on, and the metronome (on or off, level in dB with `null` for silence,
     /// count-in bars). Playback state (playing or not, the playhead) is not part of the
     /// project: it belongs to the engine and is not answered here. A query: changes nothing
@@ -175,9 +180,9 @@ domain! {
     Get {} => {
         /// The tempo in BPM.
         tempo_bpm: f64,
-        /// The time signature's numerator.
+        /// The starting time signature's numerator.
         numerator: u8,
-        /// The time signature's denominator.
+        /// The starting time signature's denominator.
         denominator: u8,
         /// The launch quantization.
         launch_quantize: Quantize,
@@ -490,12 +495,12 @@ fn set_time_signature(
             ),
         )
     })?;
-    let point = state
+    let previous = state
         .project
         .meter
-        .first_mut()
-        .ok_or_else(|| invalid("time_signature", "the project has no meter point".into()))?;
-    let previous = point.signature;
+        .first()
+        .ok_or_else(|| invalid("time_signature", "the project has no meter point".into()))?
+        .signature;
     let output = Output::SetTimeSignature {
         previous_numerator: previous.numerator(),
         previous_denominator: previous.denominator(),
@@ -503,7 +508,12 @@ fn set_time_signature(
     if previous == new {
         return Ok(unchanged(output));
     }
-    point.signature = new;
+    // The changes stay at their ticks (#990): each must still start a bar.
+    let changes = state.project.signature_changes().to_vec();
+    crate::signature_change::check_meter(&state.project, "numerator", new, &changes)?;
+    if let Some(point) = state.project.meter.first_mut() {
+        point.signature = new;
+    }
     Ok(edited(
         output,
         Command::SetTimeSignature {

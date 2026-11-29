@@ -10,6 +10,8 @@ mod marker_examples;
 mod preset_examples;
 mod query_examples;
 mod record_examples;
+mod signature_change;
+mod signature_change_examples;
 mod track_examples;
 mod transport_examples;
 

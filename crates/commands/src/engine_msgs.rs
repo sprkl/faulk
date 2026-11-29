@@ -686,6 +686,8 @@ fn compile_event(
         ProjectEvent::ScaleChanged { .. } => out.push(set_scale(project)),
         // Stack, Lattice and Scatter read the key in force at the played position (#953).
         ProjectEvent::KeyChangesChanged {} => out.push(set_key_changes(project)),
+        // The metronome, the launch grid and the count-in follow the signature in force (#990).
+        ProjectEvent::SignatureChangesChanged {} => out.push(set_signature_changes(project)),
         ProjectEvent::ProjectRenamed { .. }
         | ProjectEvent::MarkersChanged {}
         | ProjectEvent::ProjectOpened { .. }
@@ -719,6 +721,10 @@ pub fn snapshot(project: &Project, session: &SessionState) -> (Vec<ControlMsg>, 
     // Likewise for the key changes (#953).
     if !project.key_changes.is_empty() {
         out.push(set_key_changes(project));
+    }
+    // Likewise for the time-signature changes (#990).
+    if !project.signature_changes().is_empty() {
+        out.push(set_signature_changes(project));
     }
     if project.transport.loop_enabled && project.transport.loop_region.is_some() {
         out.push(set_loop(project));
@@ -1661,6 +1667,17 @@ fn pitch_bits(scale: Option<project::Scale>) -> u16 {
             .iter()
             .fold(0u16, |bits, pc| bits | 1 << (pc % 12))
     })
+}
+
+/// The whole list of time-signature changes as the engine takes it (#990).
+fn set_signature_changes(project: &Project) -> ControlMsg {
+    ControlMsg::SetSignatureChanges {
+        changes: project
+            .signature_changes()
+            .iter()
+            .map(|c| (c.tick, c.signature))
+            .collect(),
+    }
 }
 
 /// The whole list of key changes as the engine takes it (#953).

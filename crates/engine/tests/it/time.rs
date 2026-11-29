@@ -810,3 +810,255 @@ mod serde_tests {
         );
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// Meter (#990)
+// ---------------------------------------------------------------------------------------
+
+mod meter {
+    use engine::time::{BarPosition, Meter, MeterError, MeterPoint, Quantize, Tick, TimeSignature};
+    use proptest::prelude::*;
+
+    fn sig(n: u8, d: u8) -> TimeSignature {
+        TimeSignature::new(n, d).unwrap()
+    }
+
+    fn point(tick: i64, n: u8, d: u8) -> MeterPoint {
+        MeterPoint {
+            tick: Tick(tick),
+            signature: sig(n, d),
+        }
+    }
+
+    /// 4/4, 6/8 from bar 3 (tick 7680), 4/4 again from bar 5 (tick 13440).
+    const SONG: [(i64, u8, u8); 2] = [(7680, 6, 8), (13440, 4, 4)];
+
+    fn song() -> Vec<MeterPoint> {
+        SONG.iter().map(|&(t, n, d)| point(t, n, d)).collect()
+    }
+
+    fn pos(bar: i64, beat: u32, tick: u32) -> BarPosition {
+        BarPosition { bar, beat, tick }
+    }
+
+    #[test]
+    fn the_signature_in_force_is_the_last_change_at_or_before() {
+        let changes = song();
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        assert_eq!(m.signature_at(Tick(-1)), TimeSignature::COMMON);
+        assert_eq!(m.signature_at(Tick(7679)), TimeSignature::COMMON);
+        assert_eq!(m.signature_at(Tick(7680)), sig(6, 8));
+        assert_eq!(m.signature_at(Tick(13439)), sig(6, 8));
+        assert_eq!(m.signature_at(Tick(13440)), TimeSignature::COMMON);
+        assert_eq!(m.signature_at(Tick(i64::MAX)), TimeSignature::COMMON);
+    }
+
+    #[test]
+    fn bars_and_beats_are_counted_section_by_section() {
+        let changes = song();
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        assert_eq!(m.bar_position(Tick(0)), pos(0, 0, 0));
+        assert_eq!(m.bar_position(Tick(7679)), pos(1, 3, 959));
+        assert_eq!(m.bar_position(Tick(7680)), pos(2, 0, 0));
+        // The fourth eighth of the second 6/8 bar.
+        assert_eq!(m.bar_position(Tick(7680 + 2880 + 3 * 480)), pos(3, 3, 0));
+        assert_eq!(m.bar_position(Tick(13440)), pos(4, 0, 0));
+        assert_eq!(m.bar_position(Tick(13440 + 3840 + 961)), pos(5, 1, 1));
+        // Before tick 0 the starting signature runs backwards (a count-in).
+        assert_eq!(m.bar_position(Tick(-1)), pos(-1, 3, 959));
+        let starts: Vec<i64> = (-1..=6).map(|b| m.bar_start(b).unwrap().0).collect();
+        assert_eq!(starts, [-3840, 0, 3840, 7680, 10560, 13440, 17280, 21120]);
+        for b in -1..=6 {
+            let at = m.bar_start(b).unwrap();
+            assert!(m.is_bar_start(at), "bar {b}");
+            assert_eq!(m.bar_position(at), pos(b, 0, 0));
+            assert_eq!(m.bar_floor(at), at);
+            assert_eq!(m.bar_floor(at + Tick(1)), at);
+            assert_eq!(m.bar_ceil(at), Some(at));
+            assert_eq!(m.bar_ceil(at - Tick(1)), Some(at), "bar {b}");
+        }
+        assert!(!m.is_bar_start(Tick(7680 + 480)));
+        assert_eq!(m.bar_start(i64::MAX), None);
+    }
+
+    #[test]
+    fn one_signature_counts_as_today() {
+        for (n, d) in [(4, 4), (3, 4), (6, 8), (7, 8), (5, 16), (1, 32)] {
+            let s = sig(n, d);
+            let m = Meter::constant(s);
+            for t in [-5000i64, -1, 0, 1, 479, 480, 3839, 3840, 100_000] {
+                assert_eq!(
+                    m.bar_position(Tick(t)),
+                    engine::transport::bar_position(Tick(t), s)
+                );
+                let bar = s.ticks_per_bar().0;
+                assert_eq!(m.bar_floor(Tick(t)).0, t.div_euclid(bar) * bar);
+                assert_eq!(m.bars_back(Tick(t), 2).0, t - 2 * bar);
+                let beat = s.ticks_per_beat().0;
+                let p = m.bar_position(Tick(t));
+                assert_eq!(p.bar, t.div_euclid(bar));
+                assert_eq!(i64::from(p.beat), t.rem_euclid(bar) / beat);
+                assert_eq!(i64::from(p.tick), t.rem_euclid(bar) % beat);
+                // The grid of today, computed by hand: anchored at 0, `at or after` and
+                // `strictly after`.
+                for q in Quantize::ALL {
+                    let Some(g) = q.grid(s).map(|g| g.0) else {
+                        assert_eq!(q.next_boundary_at_or_after(Tick(t), m), Some(Tick(t)));
+                        assert_eq!(q.next_boundary_after(Tick(t), m), None);
+                        continue;
+                    };
+                    let up = t.div_euclid(g) * g;
+                    let at = if up == t { t } else { up + g };
+                    assert_eq!(q.next_boundary_at_or_after(Tick(t), m), Some(Tick(at)));
+                    assert_eq!(q.next_boundary_after(Tick(t), m), Some(Tick(up + g)));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn bars_back_walks_the_bars_as_they_are() {
+        let changes = song();
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        assert_eq!(m.bars_back(Tick(13440), 2), Tick(7680));
+        assert_eq!(m.bars_back(Tick(13440), 3), Tick(3840));
+        assert_eq!(m.bars_back(Tick(7680), 1), Tick(3840));
+        // From inside a bar: the same place in the bar counted back.
+        assert_eq!(m.bars_back(Tick(8160), 1), Tick(4320));
+        assert_eq!(m.bars_back(Tick(0), 2), Tick(-7680));
+        assert_eq!(m.bars_back(Tick(i64::MIN + 5), 3), Tick(i64::MIN));
+        // A cue late in a 4/4 bar after a 2/4 bar: the place in the bar does not fit in the
+        // 2/4 bar, so the count-in starts on its line, never inside the cue's own bar.
+        let short = [point(3840, 2, 4), point(5760, 4, 4)];
+        let m = Meter::new(TimeSignature::COMMON, &short);
+        assert_eq!(m.bars_back(Tick(8640), 1), Tick(3840));
+        assert_eq!(m.bars_back(Tick(5760 + 960), 1), Tick(3840 + 960));
+    }
+
+    #[test]
+    fn the_span_is_the_section_without_its_bar_number() {
+        let changes = song();
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        for t in [-10i64, 0, 7679, 7680, 9000, 13440, 99_999] {
+            let s = m.section_at(Tick(t));
+            assert_eq!(m.span_at(Tick(t)), (s.start, s.signature, s.end), "{t}");
+        }
+    }
+
+    #[test]
+    fn the_launch_grid_follows_the_section_in_force() {
+        let changes = song();
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        let at = |q: Quantize, t: i64| q.next_boundary_at_or_after(Tick(t), m).map(|b| b.0);
+        let after = |q: Quantize, t: i64| q.next_boundary_after(Tick(t), m).map(|b| b.0);
+        assert_eq!(at(Quantize::Bar, 7000), Some(7680));
+        assert_eq!(at(Quantize::Bar, 7680), Some(7680));
+        assert_eq!(at(Quantize::Bar, 7681), Some(10560));
+        assert_eq!(after(Quantize::Bar, 7680), Some(10560));
+        assert_eq!(at(Quantize::Beat, 7681), Some(8160));
+        // A change restarts the count of bars: 2 bars from 7680, capped at the change back.
+        assert_eq!(at(Quantize::Bars2, 7681), Some(13440));
+        assert_eq!(at(Quantize::Bars8, 100), Some(7680));
+        assert_eq!(after(Quantize::Bars4, 13440), Some(13440 + 4 * 3840));
+        // The sixteenth stays on the grid of tick 0.
+        assert_eq!(at(Quantize::Sixteenth, 7681), Some(7920));
+        assert_eq!(at(Quantize::None, 7681), Some(7681));
+        assert_eq!(after(Quantize::None, 7681), None);
+        assert_eq!(after(Quantize::Bar, i64::MAX - 1), None);
+    }
+
+    #[test]
+    fn check_refuses_disorder_and_changes_off_a_bar_line() {
+        let common = TimeSignature::COMMON;
+        assert_eq!(Meter::check(common, &song()), Ok(()));
+        assert_eq!(Meter::check(common, &[]), Ok(()));
+        assert_eq!(
+            Meter::check(common, &[point(0, 3, 4)]),
+            Err(MeterError::Order(0))
+        );
+        assert_eq!(
+            Meter::check(common, &[point(3840, 3, 4), point(3840, 6, 8)]),
+            Err(MeterError::Order(1))
+        );
+        assert_eq!(
+            Meter::check(common, &[point(1920, 3, 4)]),
+            Err(MeterError::OffBar(0))
+        );
+        // The bar of the section before counts: 3/4 from 3840, so 3840 + 2880 is a bar line,
+        // 3840 + 3840 is not.
+        assert_eq!(
+            Meter::check(common, &[point(3840, 3, 4), point(6720, 4, 4)]),
+            Ok(())
+        );
+        assert_eq!(
+            Meter::check(common, &[point(3840, 3, 4), point(7680, 4, 4)]),
+            Err(MeterError::OffBar(1))
+        );
+    }
+
+    #[test]
+    fn a_change_off_a_bar_line_still_starts_a_bar() {
+        // A list the commands refuse, as a project file may hold it: the bar before the
+        // change is short, and the change starts the next bar.
+        let changes = [point(5000, 6, 8)];
+        let m = Meter::new(TimeSignature::COMMON, &changes);
+        assert_eq!(m.bar_position(Tick(4999)), pos(1, 1, 199));
+        assert_eq!(m.bar_position(Tick(5000)), pos(2, 0, 0));
+        assert_eq!(m.bar_start(2), Some(Tick(5000)));
+        assert_eq!(m.bar_ceil(Tick(4000)), Some(Tick(5000)));
+    }
+
+    proptest! {
+        /// Any list, sorted or not, any tick: no panic, and the bar of a position never
+        /// decreases along a valid meter.
+        #[test]
+        fn every_function_is_total(
+            raw in proptest::collection::vec((any::<i64>(), 1u8..=32, 0u32..6), 0..6),
+            t in any::<i64>(),
+            n in 0u32..20,
+        ) {
+            let changes: Vec<MeterPoint> = raw
+                .iter()
+                .map(|&(tick, num, den)| point(tick, num, 1 << den))
+                .collect();
+            let m = Meter::new(TimeSignature::COMMON, &changes);
+            let _ = m.signature_at(Tick(t));
+            let _ = m.bar_position(Tick(t));
+            let _ = m.bar_start(t);
+            let _ = m.is_bar_start(Tick(t));
+            let _ = m.bar_floor(Tick(t));
+            let _ = m.bar_ceil(Tick(t));
+            let _ = m.bars_back(Tick(t), n);
+            let _ = Meter::check(TimeSignature::COMMON, &changes);
+            for q in Quantize::ALL {
+                let _ = q.next_boundary_at_or_after(Tick(t), m);
+                let _ = q.next_boundary_after(Tick(t), m);
+            }
+        }
+
+        #[test]
+        fn bar_start_and_bar_position_agree_on_a_valid_meter(
+            bars in proptest::collection::vec((1i64..6, 1u8..=12, 0u32..5), 0..5),
+            b in -3i64..40,
+        ) {
+            // Each change `k` bars after the one before, in the signature it brings.
+            let mut changes = Vec::new();
+            let (mut at, mut before) = (0i64, TimeSignature::COMMON);
+            for &(k, num, den) in &bars {
+                at += k * before.ticks_per_bar().0;
+                let s = sig(num, 1 << den);
+                changes.push(MeterPoint { tick: Tick(at), signature: s });
+                before = s;
+            }
+            let m = Meter::new(TimeSignature::COMMON, &changes);
+            prop_assert_eq!(Meter::check(TimeSignature::COMMON, &changes), Ok(()));
+            let start = m.bar_start(b).unwrap();
+            prop_assert_eq!(m.bar_position(start), pos(b, 0, 0));
+            let next = m.bar_start(b + 1).unwrap();
+            prop_assert!(next > start);
+            prop_assert_eq!(m.bar_position(next - Tick(1)).bar, b);
+            prop_assert_eq!(m.bar_ceil(start + Tick(1)), Some(next));
+            prop_assert_eq!(m.bars_back(next, 1), start);
+        }
+    }
+}

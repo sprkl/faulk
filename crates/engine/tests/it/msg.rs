@@ -70,6 +70,12 @@ fn samples() -> Vec<ControlMsg> {
         ControlMsg::SetKeyChanges {
             changes: vec![(Tick(3840), 0x0AB5), (Tick(7680), 0)],
         },
+        ControlMsg::SetSignatureChanges {
+            changes: vec![
+                (Tick(3840), TimeSignature::new(6, 8).unwrap()),
+                (Tick(6720), TimeSignature::COMMON),
+            ],
+        },
         ControlMsg::TrackCreate {
             track: t,
             kind: TrackKind::Midi,
@@ -620,6 +626,38 @@ fn every_variant_round_trips_through_its_payload_codec() {
             "{msg:?} with a trailing byte"
         );
     }
+}
+
+/// The decoder of the time-signature changes (#990) refuses what the audio side's table
+/// cannot hold: a change at or before tick 0, two at one tick or out of order, a signature
+/// the contract refuses. Layout: count (u32), then per change tick (i64), numerator, denominator.
+#[test]
+fn signature_changes_decode_only_a_sorted_list_of_valid_signatures() {
+    let msg = ControlMsg::SetSignatureChanges {
+        changes: vec![
+            (Tick(3840), TimeSignature::new(6, 8).unwrap()),
+            (Tick(6720), TimeSignature::COMMON),
+        ],
+    };
+    let decode = |at: usize, value: &[u8]| {
+        let mut bytes = Vec::new();
+        msg.encode(0, 0, &mut bytes).unwrap();
+        let header = Header::decode(&bytes, 0).unwrap();
+        let mut payload = bytes[HEADER_BYTES..HEADER_BYTES + header.len as usize].to_vec();
+        payload[at..at + value.len()].copy_from_slice(value);
+        ControlMsg::decode(&header, &payload)
+    };
+    let bad = Err(MsgError::BadPayload {
+        tag: Tag::SetSignatureChanges as u16,
+    });
+    assert_eq!(decode(0, &2u32.to_le_bytes()).as_ref(), Ok(&msg));
+    assert_eq!(decode(4, &0i64.to_le_bytes()), bad);
+    assert_eq!(decode(4, &(-3840i64).to_le_bytes()), bad);
+    assert_eq!(decode(14, &3840i64.to_le_bytes()), bad);
+    assert_eq!(decode(14, &1000i64.to_le_bytes()), bad);
+    assert_eq!(decode(13, &[3]), bad);
+    assert_eq!(decode(12, &[0]), bad);
+    assert_eq!(decode(12, &[33]), bad);
 }
 
 #[test]

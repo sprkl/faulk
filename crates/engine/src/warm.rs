@@ -93,6 +93,13 @@ pub fn messages() -> Vec<Phase> {
         M::SetKeyChanges {
             changes: vec![(Tick(3840), 0b1010_1101_0101)],
         },
+        // A bar of 6/8 at bar 2, then 4/4 again (#990).
+        M::SetSignatureChanges {
+            changes: vec![
+                (Tick(3840), TimeSignature::new(6, 8).unwrap_or_default()),
+                (Tick(6720), TimeSignature::COMMON),
+            ],
+        },
         M::SetMetronome {
             enabled: true,
             volume: 1.0,

@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 63;
+pub const PROTOCOL_VERSION: u32 = 64;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,14 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 64 (#990, provisional: the lead reassigns in merge order): the time-signature changes. The
+// engine takes `ControlMsg::SetSignatureChanges` (tag 6, the whole list of (tick, signature) after the
+// starting one) and its metronome, launch grid and count-in follow the signature in force; the commands
+// gain `arrangement.time_signature_change.set`, `.move`, `.remove` and `.list`, `project.get` answers
+// `signature_change_count`, the event `signature_changes_changed`, and the project's `meter` may hold
+// points after its first (the folder format is unchanged: a project without a change is written as
+// before). A helper of an earlier version does not know tag 6: its engine would skip the message
+// (`UnknownTag`) and count the starting signature everywhere.
 // Version 63 (#158, 62 is Cascade's, #166): the registry
 // gains the audio effect `faulk.sluice` (device kind 18, a noise gate that takes an external detection
 // source like the Compressor). A helper of an earlier version refuses its `DeviceInsert` and its schema

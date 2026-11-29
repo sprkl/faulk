@@ -454,6 +454,56 @@ fn an_empty_cell_gets_a_looping_clip_from_the_bar_of_the_first_note() {
     );
 }
 
+/// The clips a take makes in the arrangement start and end on the bar lines of the
+/// signatures in force (#990): 6/8 from tick 11520, where the placement of bar 3 ends, so
+/// the clip after it is one 6/8 bar (2880 ticks), not a 4/4 one. A grid cell's origin is the
+/// bar of the first note on the timeline, by the same meter.
+#[test]
+fn a_take_follows_the_time_signature_in_force() {
+    let mut r = rec();
+    r.state.project.meter.push(::project::MeterPoint {
+        tick: Tick(11520),
+        signature: ::project::TimeSignature::new(6, 8).unwrap(),
+    });
+    let (state, out, _) = commit(
+        &r,
+        RecordTarget::Arrangement {},
+        0.0,
+        take(&r, vec![note(12000, 65, 240)], None),
+    );
+    let RO::CommitTake { clips, .. } = out else {
+        panic!()
+    };
+    let track = &state.project.tracks[&r.track];
+    let made = track
+        .placements
+        .values()
+        .find(|p| p.clip == clips[0].clip)
+        .unwrap();
+    assert_eq!(made.start, Tick(11520));
+    assert_eq!(
+        made.span,
+        ::project::Span::Ticks {
+            length: Tick(2880),
+            offset: Tick(0)
+        }
+    );
+    // A note on the second 6/8 bar (14400 + 100): the cell's clip starts at that bar.
+    let (state, out, _) = commit(
+        &r,
+        RecordTarget::Scene {
+            scene: r.empty.clone(),
+        },
+        0.0,
+        take(&r, vec![note(14500, 60, 240)], None),
+    );
+    let RO::CommitTake { clips, .. } = out else {
+        panic!()
+    };
+    let notes = notes_of(&state, &clips[0].clip);
+    assert_eq!(notes, vec![Note::new(Tick(100), 60, Tick(240), 100)]);
+}
+
 #[test]
 fn the_arrangement_puts_each_note_where_it_was_played() {
     let r = rec();

@@ -113,6 +113,7 @@ fn every_query_command_is_covered_by_an_example() {
         [
             "arrangement.key_change.list",
             "arrangement.marker.list",
+            "arrangement.time_signature_change.list",
             "automation.lane.list",
             "automation.lane.points",
             "clip.get",
@@ -531,7 +532,7 @@ fn every_field_of_every_query_answer_is_documented() {
         .into_iter()
         .filter(|t| t.kind == Kind::Query && !HOST_QUERIES.contains(&t.name.as_str()))
         .collect();
-    assert_eq!(tools.len(), 13);
+    assert_eq!(tools.len(), 14);
     for tool in tools {
         assert!(!tool.description.is_empty(), "{}", tool.name);
         assert!(

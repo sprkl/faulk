@@ -23,6 +23,7 @@ pub mod keymap;
 pub mod latency;
 pub mod launcher;
 pub mod limiter;
+pub mod meter;
 pub mod metronome;
 pub mod mixer;
 pub mod msg;

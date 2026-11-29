@@ -405,6 +405,9 @@ domain! {
         /// How many key changes the project holds after its starting key (#953):
         /// `arrangement.key_change.list` reads them.
         key_change_count: u32,
+        /// How many time-signature changes the project holds after its starting signature
+        /// (#990): `arrangement.time_signature_change.list` reads them.
+        signature_change_count: u32,
         /// The master's gain (dB, `null` is silence), pan and mute.
         master: Mixer,
         /// How many tracks.
@@ -448,6 +451,7 @@ pub fn apply(
                 scale_mode: p.scale_mode,
                 scale_pitch_classes: p.scale_pitch_classes,
                 key_change_count: p.key_change_count,
+                signature_change_count: p.signature_change_count,
                 master: p.master,
                 track_count: p.track_count,
                 scene_count: p.scene_count,

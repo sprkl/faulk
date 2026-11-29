@@ -448,6 +448,43 @@ fn a_launch_starts_at_the_boundary_of_each_quantization() {
     }
 }
 
+/// The launch grid follows the time-signature changes (#990): 4/4, 6/8 from bar 3 (tick
+/// 7680), 4/4 again from bar 5 (13440). A launch asked in the 6/8 section lands on its
+/// grid: the next 6/8 bar, beat (eighth) or 4-bar boundary, the last one capped at the
+/// change back to 4/4.
+#[test]
+fn a_launch_follows_the_signature_in_force() {
+    let six_eight = TimeSignature::new(6, 8).unwrap();
+    let changes = vec![
+        (Tick(7680), six_eight),
+        (Tick(13440), TimeSignature::COMMON),
+    ];
+    for (q, expected) in [
+        (Quantize::Bar, 10_560),
+        (Quantize::Beat, 8_160),
+        (Quantize::Bars4, 13_440),
+        (Quantize::Sixteenth, 8_160),
+    ] {
+        let mut r = Rig::new(48_000, 1, q);
+        r.send(&[
+            M::SetSignatureChanges {
+                changes: changes.clone(),
+            },
+            upload(0, 960, Some((0, 960)), vec![note(0, 10, 60)]),
+            slot(0, 0, 0),
+            M::Play { from: Tick(0) },
+        ]);
+        // 25 frames a tick: the order is applied at tick 8000, inside the first 6/8 bar.
+        r.run(25 * 8_000, 100);
+        r.send(&[launch(0, 0)]);
+        r.run(25 * 16_000, 2048);
+        assert_eq!(ons(0)[0].0, r.frame(0, 0, expected), "{q:?}");
+        r.send(&[M::Stop]);
+        r.run(256, 128);
+        assert_nothing_held(0);
+    }
+}
+
 #[test]
 fn a_launch_while_stopped_starts_at_the_first_boundary_after_play() {
     let mut r = Rig::new(48_000, 1, Quantize::Bar);

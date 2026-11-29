@@ -43,6 +43,7 @@ mod ripple;
 mod scatter;
 mod scenes;
 mod sidechain;
+mod signature_change;
 mod sluice;
 mod stack;
 mod swing;
