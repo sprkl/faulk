@@ -762,7 +762,9 @@ fn count(n: usize) -> u32 {
 
 /// The points `arrangement.restore_time` writes into a lane, checked like
 /// `automation.points.restore` checks them (a tick in range, a finite value within the
-/// parameter's range, one point per tick, the per-lane limit), by tick.
+/// parameter's range, one point per tick, the per-lane limit), by tick. `exact` (an inverse,
+/// #1032): a device parameter's value is only finite, whether or not the device has the
+/// parameter ([`exact_rule`]).
 pub(crate) fn verbatim_table(
     state: &State,
     lane: &LaneId,
