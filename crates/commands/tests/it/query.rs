@@ -80,11 +80,12 @@ fn a_query_changes_nothing_not_even_the_context_the_history_or_the_engine() {
 /// The queries the host answers (their numbers come from the page): `midi.list_inputs`,
 /// `project.list_stored`, and the two that measure levels (`mixer.levels`,
 /// `project.analyze_render`, #665). Their contract is checked in `contract.rs` and `levels.rs`.
-const HOST_QUERIES: [&str; 4] = [
+const HOST_QUERIES: [&str; 5] = [
     "midi.list_inputs",
     "project.list_stored",
     "mixer.levels",
     "project.analyze_render",
+    "project.measure_audio",
 ];
 
 #[test]

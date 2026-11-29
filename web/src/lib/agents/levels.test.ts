@@ -163,6 +163,78 @@ describe('the offline measure', () => {
     }
   })
 
+  const done = (with_: ContentLevels): FromExport => ({
+    type: 'done',
+    header: new ArrayBuffer(0),
+    written: 0,
+    peak: 0,
+    clipped: 0,
+    reduction: 0,
+    tailCut: false,
+    silenced: 0,
+    missing: [],
+    levels: with_,
+  })
+  const quieter: ContentLevels = { ...levels, master: { peak_l: 0.5, peak_r: 0.5, rms_l: 0.25, rms_r: 0.25 } }
+
+  it('runs the renders of a measure one after the other, busy all along, a Worker each (#1005)', async () => {
+    const { analyzer: a, workers } = analyzer()
+    const second: AnalysisJob = { ...job, setup: new Uint8Array([9]) }
+    const run = a.runAll([job, second], null)
+    await tick()
+    expect(workers).toHaveLength(1)
+    expect(a.busy).toBe(true)
+    workers[0].say(done(levels))
+    await tick()
+    // Between the two renders the flag holds: no other measure or export slips in.
+    expect(a.busy).toBe(true)
+    expect(await a.run(job, null)).toEqual({ status: 'busy' })
+    expect(workers).toHaveLength(2)
+    expect(workers[0].terminated).toBe(true)
+    expect(new Uint8Array((workers[1].started as { setup: ArrayBuffer }).setup)).toEqual(new Uint8Array([9]))
+    workers[1].say(done(quieter))
+    expect(await run).toEqual({ status: 'done', levels: [levels, quieter] })
+    expect(workers[1].terminated).toBe(true)
+    expect(a.busy).toBe(false)
+  })
+
+  it('drops the first measure when the second render fails or the call is cancelled between them', async () => {
+    const { analyzer: a, workers } = analyzer()
+    const failing = a.runAll([job, job], null)
+    await tick()
+    workers[0].say(done(levels))
+    await tick()
+    workers[1].say({ type: 'error', message: 'boom', code: null })
+    expect(await failing).toMatchObject({ status: 'failed' })
+    expect(a.busy).toBe(false)
+
+    const controller = new AbortController()
+    const cancelled = a.runAll([job, job], null, controller.signal)
+    await tick()
+    workers[2].say(done(levels))
+    controller.abort()
+    expect(await cancelled).toEqual({ status: 'aborted' })
+    // The second render never started.
+    expect(workers).toHaveLength(3)
+    expect(a.busy).toBe(false)
+  })
+
+  it('shares the time cap between the renders of a measure', async () => {
+    vi.useFakeTimers()
+    try {
+      const { analyzer: a, workers } = analyzer(5000)
+      const run = a.runAll([job, job], null)
+      await vi.advanceTimersByTimeAsync(3000)
+      workers[0].say(done(levels))
+      // 3 s spent: the second render has 2 s left, not 5.
+      await vi.advanceTimersByTimeAsync(2100)
+      expect(await run).toMatchObject({ status: 'failed', reason: expect.stringContaining('5 s') })
+      expect(workers[1].terminated).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('fails, rather than answer, when the engine measured nothing', async () => {
     const { analyzer: a, workers } = analyzer()
     const run = a.run(job, null)

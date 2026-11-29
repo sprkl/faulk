@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { flushSync, mount, unmount } from 'svelte'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DeviceDescriptor, ParamDescriptor } from '../devices'
+import { DEVICES } from '../generated/protocol'
+import { choiceParams, type DeviceDescriptor, type ParamDescriptor } from '../devices'
 import { storesContext, type Stores } from '../stores'
 import { UiStore } from '../stores/ui.svelte'
 import ParamControl from './ParamControl.svelte'
@@ -107,5 +108,73 @@ describe('a device knob', () => {
     expect(item.detail).toBe('300 ms')
     item.run()
     expect(changes).toEqual([0.3])
+  })
+})
+
+describe('a device choice group', () => {
+  /** Every choice parameter of every device the protocol exports, enumerated: none may rely on the tooltip alone to say what it sets (#974). */
+  const all = DEVICES.flatMap((d) => choiceParams(d as DeviceDescriptor).map((p) => ({ d: d as DeviceDescriptor, p })))
+
+  it('is enumerated from the protocol and finds the groups of the issue', () => {
+    const keys = all.map(({ d, p }) => `${d.kind}.${p.key}`)
+    expect(all.length).toBeGreaterThan(10)
+    expect(keys).toContain('faulk.cascade.latch')
+    expect(keys).toContain('faulk.sluice.invert')
+  })
+
+  for (const lang of ['en', 'fr'] as const) {
+    it(`shows its parameter's name above it, the one the screen readers get (${lang})`, async () => {
+      const missing: string[] = []
+      for (const { d, p } of all) {
+        ui = new UiStore('arrangement', 'devices')
+        ui.lang = lang
+        const stores = { ui, dispatcher: {} } as unknown as Stores
+        const target = document.createElement('div')
+        host.append(target)
+        const m = mount(ParamControl as never, {
+          target,
+          props: { device: d, param: p, value: p.default, onchange: () => {} },
+          context: storesContext(stores),
+        })
+        flushSync()
+        const group = target.querySelector('[role="radiogroup"]')!
+        const name = group.getAttribute('aria-label')
+        const shown = target.querySelector('[data-testid="param-' + p.key + '"] > .label')?.textContent?.trim()
+        if (!name || shown !== name || name === p.key) missing.push(`${lang} ${d.kind}.${p.key}: label "${shown}" vs aria "${name}"`)
+        await unmount(m)
+      }
+      expect(missing).toEqual([])
+    })
+  }
+
+  it('keeps its name off the screen when the owner shows it already (a Contour band switch)', async () => {
+    const sluice = all.find(({ d, p }) => d.kind === 'faulk.sluice' && p.key === 'invert')!
+    ui = new UiStore('arrangement', 'devices')
+    const stores = { ui, dispatcher: {} } as unknown as Stores
+    const m = mount(ParamControl as never, {
+      target: host,
+      props: { device: sluice.d, param: sluice.p, value: sluice.p.default, named: false, onchange: () => {} },
+      context: storesContext(stores),
+    })
+    flushSync()
+    expect(host.querySelector('.label')).toBeNull()
+    expect(host.querySelector('[role="radiogroup"]')!.getAttribute('aria-label')).toBeTruthy()
+    await unmount(m)
+  })
+
+  it('puts the automation mark on the buttons, not on the name above them', async () => {
+    const cascade = all.find(({ d, p }) => d.kind === 'faulk.cascade' && p.key === 'latch')!
+    ui = new UiStore('arrangement', 'devices')
+    const stores = { ui, dispatcher: {} } as unknown as Stores
+    const m = mount(ParamControl as never, {
+      target: host,
+      props: { device: cascade.d, param: cascade.p, value: cascade.p.default, automated: 'Automated', onchange: () => {} },
+      context: storesContext(stores),
+    })
+    flushSync()
+    const glyph = host.querySelector('[data-testid="automated-glyph"]')!
+    expect(glyph.parentElement!.querySelector('[role="radiogroup"]')).not.toBeNull()
+    expect(glyph.parentElement!.querySelector('.label')).toBeNull()
+    await unmount(m)
   })
 })
