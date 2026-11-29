@@ -805,20 +805,37 @@
     run(seek(change.tick))
   }
   /** Moves a key change to another bar start; refused (said) at the first bar or onto another change. */
-  function moveKey(change: KeyChangeView, to: number) {
-    if (to === change.tick) return
-    if (to <= 0 || !isBarStart(meter, to) || keyChanges.some((c) => c.tick === to)) return announce(t('scale.keyChange.saidCannotMove'))
-    run(moveKeyChange(change.tick, to))
+  function moveKey(change: KeyChangeView, to: number): boolean {
+    if (to === change.tick) return false
+    if (to <= 0 || !isBarStart(meter, to) || keyChanges.some((c) => c.tick === to)) return (announce(t('scale.keyChange.saidCannotMove')), false)
+    if (!run(moveKeyChange(change.tick, to))) return false
     const [from, end] = visibleRange(shown, stageW)
     if (stageW > 0 && (to < from || to > end)) {
       follow = false
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
     }
     announce(t('scale.keyChange.saidMoved', { bar: barOf(to) }))
+    return true
   }
-  function removeKey(change: KeyChangeView) {
-    run(removeKeyChange(change.tick))
+  function removeKey(change: KeyChangeView): boolean {
+    if (!run(removeKeyChange(change.tick))) return false
     announce(t('scale.keyChange.saidRemoved'))
+    return true
+  }
+  /**
+   * The ruler's buttons are keyed by their tick: a change that moves or goes is a new button, and the focus would fall to the
+   * page (#964). The focus goes to the button at `at` once it is drawn, else to the time grid, the ruler's own stop.
+   */
+  async function focusRulerButton(testid: string, at: number | null) {
+    await tick()
+    const button = at === null ? null : stage?.querySelector<HTMLElement>(`[data-testid="${testid}"][data-tick="${at}"]`)
+    if (button) button.focus()
+    else stage?.querySelector<HTMLElement>('[data-testid="timegrid"]')?.focus()
+  }
+  /** The tick of the change nearest to `change` among `all` but itself (the next one first), or `null` when it is alone. */
+  function neighbourTick(all: readonly { tick: number }[], change: { tick: number }): number | null {
+    const others = all.filter((c) => c.tick !== change.tick)
+    return (others.find((c) => c.tick > change.tick) ?? others[others.length - 1])?.tick ?? null
   }
   function onKeyChangeContext(event: MouseEvent, change: KeyChangeView) {
     ui.openMenu(
@@ -847,10 +864,12 @@
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
-      moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + (event.key === 'ArrowLeft' ? -1 : 1)))
+      const to = barStartOf(meter, barPositionOf(meter, change.tick).bar + (event.key === 'ArrowLeft' ? -1 : 1))
+      if (moveKey(change, to)) void focusRulerButton('arr-key-change', to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      removeKey(change)
+      const next = neighbourTick(keyChanges, change)
+      if (removeKey(change)) void focusRulerButton('arr-key-change', next)
     }
   }
   function onKeyChangeDown(event: PointerEvent, change: KeyChangeView) {
@@ -896,12 +915,13 @@
     if ('reason' in made) return announce(t(made.reason === 'first' ? 'signature.saidFirstBar' : 'signature.saidThere'))
     if (run(made.command)) announce(t('signature.saidAdded', { bar: made.bar }))
   }
-  function moveSig(change: SigChangeView, to: number) {
-    if (to === change.tick) return
-    if (sigEdit(moveChange(meter, change.tick, to), '')) announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
+  function moveSig(change: SigChangeView, to: number): boolean {
+    if (to === change.tick || !sigEdit(moveChange(meter, change.tick, to), '')) return false
+    announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
+    return true
   }
-  function removeSig(change: SigChangeView) {
-    sigEdit(removeChange(meter, change.tick), t('signature.saidRemoved'))
+  function removeSig(change: SigChangeView): boolean {
+    return sigEdit(removeChange(meter, change.tick), t('signature.saidRemoved'))
   }
   function onSigContext(event: MouseEvent, change: SigChangeView) {
     ui.openMenu(
@@ -929,10 +949,12 @@
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
-      moveSig(change, nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1))
+      const to = nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1)
+      if (moveSig(change, to)) void focusRulerButton('arr-signature-change', to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      removeSig(change)
+      const next = neighbourTick(sigChanges, change)
+      if (removeSig(change)) void focusRulerButton('arr-signature-change', next)
     }
   }
   function onSigDown(event: PointerEvent, change: SigChangeView) {

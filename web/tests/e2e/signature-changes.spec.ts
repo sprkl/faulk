@@ -218,3 +218,34 @@ test('the free cursor steps, is wide and is said by the signature in force at it
   await expect(cursor).toHaveAccessibleName(/^Ruler, bar 4 beat 2\./)
   expect(errors).toEqual([])
 })
+
+test('the ruler: a signature change keeps the focus through Alt+arrows and Delete, which hands it to the other change or the ruler (#964)', async ({
+  page,
+}) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR + 4 * BAR_6_8, numerator: 4, denominator: 4 })
+  await expect(changes(page)).toHaveCount(2)
+  const last = changes(page).last()
+  await last.click()
+  await expect(last).toBeFocused()
+  const tickOf = async () => Number(await last.getAttribute('data-tick'))
+  const from = await tickOf()
+  // Two Alt+Right in a row, no click between: the marker is recreated at each new bar and keeps the focus.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(tickOf).toBeGreaterThan(from)
+  await expect(last).toBeFocused()
+  const moved = await tickOf()
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(tickOf).toBeGreaterThan(moved)
+  await expect(last).toBeFocused()
+  // Delete hands the focus to the other change, then to the ruler.
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(1)
+  await expect(changes(page).first()).toBeFocused()
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(0)
+  await expect(page.getByTestId('timegrid').first()).toBeFocused()
+  expect(errors).toEqual([])
+})
