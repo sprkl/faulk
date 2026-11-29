@@ -377,6 +377,16 @@ test.describe('a full storage', () => {
 // #504: the page reopens the project of last time by itself after a reload. When that fails, the notice
 // offers what the user can do, each through the same command as the menu: retry, and another project or a file.
 test.describe('the project of last time would not reopen (#504)', () => {
+  /**
+   * Waits until no project's Web Lock is held in the origin. A closed tab (or a released lock) gives its lock back a little after
+   * `close()` returns (150 closes measured under load: still held at the first look 84 times, up to 4.7 s), and a Retry before
+   * that is rightly refused again (#1025): wait for the lock, then Retry.
+   */
+  const projectLocksFree = (page: Page) =>
+    expect
+      .poll(() => page.evaluate(async () => ((await navigator.locks.query()).held ?? []).some((lock) => (lock.name ?? '').startsWith('faulk.project.'))), BOOT)
+      .toBe(false)
+
   /** Holds the Web Lock `name` in `page` until the returned function is called. */
   async function holdLock(page: Page, name: string) {
     await page.evaluate((lockName) => {
@@ -434,6 +444,7 @@ test.describe('the project of last time would not reopen (#504)', () => {
 
     await release()
     await other.close()
+    await projectLocksFree(reloaded)
     await reloaded.getByTestId('notice-retry').click()
     await expect(tracks(reloaded)).toHaveCount(2)
     await expect(notice).toHaveCount(0)
@@ -516,6 +527,7 @@ test.describe('the project of last time would not reopen (#504)', () => {
     await expect(notice).toContainText('open in another tab', BOOT)
 
     await page.close()
+    await projectLocksFree(reloaded)
     await reloaded.getByTestId('notice-retry').click()
     await expect(tracks(reloaded)).toHaveCount(2, BOOT)
     await expect(notice).toHaveCount(0)
