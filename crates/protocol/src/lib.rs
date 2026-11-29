@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 64;
+pub const PROTOCOL_VERSION: u32 = 65;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,10 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 65 (#1005, provisional: the lead reassigns in merge order): the commands gain the query
+// `project.measure_audio` (the level of a bar range rendered offline, and with `without` a second render
+// with those tracks muted and the RMS gap). No message changes. A helper of an earlier version does not
+// know the command, so an agent cannot call it there.
 // Version 64 (#990, provisional: the lead reassigns in merge order): the time-signature changes. The
 // engine takes `ControlMsg::SetSignatureChanges` (tag 6, the whole list of (tick, signature) after the
 // starting one) and its metronome, launch grid and count-in follow the signature in force; the commands

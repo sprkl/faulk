@@ -83,6 +83,77 @@ pub struct AnalysisStage {
     pub reduction: f64,
 }
 
+/// What one offline render of `project.measure_audio` (#1005) measured of the output.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MeasureReading {
+    /// The output over the range, after the master and before the output protection.
+    pub master: MeterReading,
+    /// Frames the output protection silenced for a non-finite sample.
+    pub silenced_frames: u64,
+    /// The output protection's peak gain reduction, linear in `[0, 1]`.
+    pub reduction: f64,
+}
+
+/// The measures a host staged for `project.measure_audio` (#1005): the render of the range,
+/// and with `without` a second render with those tracks muted.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MeasureStage {
+    /// The range the host rendered, in ticks: the command refuses the readings when the
+    /// project's range is no longer this one.
+    pub start_tick: Tick,
+    pub end_tick: Tick,
+    /// The tracks by engine slot of the render, as the job named them: the command refuses
+    /// the readings when the project's tracks are no longer these.
+    pub slots: Vec<TrackId>,
+    /// The tracks the second render muted, as its job was asked for them (the command reads
+    /// them as [`crate::export::muted_tracks`] does: each once, in display order).
+    pub without: Vec<TrackId>,
+    /// The render of the range as it plays.
+    pub mix: MeasureReading,
+    /// The render with the tracks of `without` muted; `None` when `without` is empty.
+    pub without_mix: Option<MeasureReading>,
+}
+
+/// The level of one render of `project.measure_audio`.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MeasuredMix {
+    /// The largest sample of either channel over the range, in dBFS, before the output
+    /// protection (so it can read above 0).
+    #[schemars(required, schema_with = "nullable_db")]
+    pub peak_db: Option<f64>,
+    /// The root mean square of both channels over the range, in dBFS, before the output
+    /// protection.
+    #[schemars(required, schema_with = "nullable_db")]
+    pub rms_db: Option<f64>,
+    /// How deep the output protection attenuated this render at its worst, in dB (0 when it
+    /// never engaged): above a dB or two the mix is too loud, and the file would be held.
+    pub limiter_reduction_db: f64,
+    /// Frames the output protection turned to silence because a sample was not a number: 0
+    /// on a healthy mix.
+    pub silenced_frames: u64,
+}
+
+impl MeasuredMix {
+    /// The level of a staged reading.
+    pub fn of(reading: &MeasureReading) -> Self {
+        let level = level_of(&reading.master);
+        Self {
+            peak_db: level.peak_db,
+            rms_db: level.rms_db,
+            limiter_reduction_db: reduction_db(reading.reduction),
+            silenced_frames: reading.silenced_frames,
+        }
+    }
+}
+
+/// `with - without` in dB, `None` when either side is silence.
+pub fn gap_db(with: Option<f64>, without: Option<f64>) -> Option<f64> {
+    Some(with? - without?)
+}
+
 /// A level in dBFS; `null` is silence.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
