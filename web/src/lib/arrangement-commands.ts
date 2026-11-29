@@ -57,12 +57,13 @@ export const placeFromSlot = (clip: string, start: Tick, linked: boolean, ifOccu
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
 })
 /** The same for every clip of a scene, each on its own track: one command, one history entry. */
-export const placeScene = (scene: string, start: Tick, linked: boolean, ifOccupied: IfOccupied = 'replace'): Command => ({
+export const placeScene = (scene: string, start: Tick, linked: boolean, ifOccupied: IfOccupied = 'replace', length?: Tick): Command => ({
   type: 'arrangement.place_scene',
   scene,
   start,
   linked,
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
+  ...(length === undefined ? {} : { length }),
 })
 /** Opens `length` ticks of empty time at a tick, in every track and the master (#396): one command, one history entry. */
 export const insertTime = (at: Tick, length: Tick): Command => ({ type: 'arrangement.insert_time', at, length })

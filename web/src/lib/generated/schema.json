@@ -12121,7 +12121,7 @@
         "undo": "inverse"
       },
       {
-        "description": "`arrangement.place_from_slot` for a whole scene of the launch grid, in one command\nand one history entry: every clip of the scene (MIDI and audio) is placed on its own\ntrack at the same tick `start`, as a copy (default) or linked to the grid clip. Empty\nslots place nothing. Refused when the scene has no clip.\nThe placements win on overlap. With `if_occupied: \"refuse\"` (default `replace`) the\ncommand is refused, and nothing changes, when any placement would land on another\n(`skip` is refused). Undo: `arrangement.restore`.",
+        "description": "`arrangement.place_from_slot` for a whole scene of the launch grid, in one command\nand one history entry: it places a section. Every clip of the scene (MIDI and audio)\nis placed on its own track from the same tick `start`, as a copy (default) or linked\nto the grid clip, and every clip is extended to one common length (#987): `length`\nticks when given, else the length of the longest clip of the scene (each clip counted\nwhole; an audio clip by its frames at the project's tempo). A MIDI clip becomes one\nplacement of that length, as a placement lengthened with `arrangement.resize`: its\ncontent plays again round its loop and stops at the end, so a clip whose length does\nnot divide the common length is cut there. An audio clip, which a resize never\nextends past its last frame, is placed again end to end (new placements of the same\nclip, as `arrangement.repeat` does), the last one cut at the end. The unlinked variant\nuses one independent copy per clip for all its placements. Empty slots place nothing.\nRefused when the scene has no clip, when `length` is below 1 or when the section\nwould leave the timeline or pass a limit of placements. The output's `length` is the\ncommon length used. The placements win on overlap. With `if_occupied: \"refuse\"`\n(default `replace`) the command is refused, and nothing changes, when any placement\nwould land on another (`skip` is refused). Undo: `arrangement.restore`, once for the\nwhole section.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -12165,6 +12165,16 @@
             "if_occupied": {
               "$ref": "#/$defs/IfOccupied"
             },
+            "length": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Tick"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
             "linked": {
               "default": false,
               "type": "boolean"
@@ -12198,6 +12208,11 @@
             "PlacementId": {
               "$ref": "#/$defs/Id",
               "description": "Identifier of a placement in a track's arrangement."
+            },
+            "Tick": {
+              "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
+              "format": "int64",
+              "type": "integer"
             }
           },
           "additionalProperties": false,
@@ -12209,6 +12224,10 @@
               },
               "type": "array"
             },
+            "length": {
+              "$ref": "#/$defs/Tick",
+              "description": "The common length of the section, in ticks."
+            },
             "overwritten": {
               "description": "How many other placements were carved.",
               "format": "uint32",
@@ -12216,7 +12235,7 @@
               "type": "integer"
             },
             "placements": {
-              "description": "The new placements, in the order of the tracks.",
+              "description": "The new placements, in the order of the tracks, then of time: one per clip, more\nfor an audio clip repeated.",
               "items": {
                 "$ref": "#/$defs/PlacementId"
               },
@@ -12226,7 +12245,8 @@
           "required": [
             "placements",
             "clips",
-            "overwritten"
+            "overwritten",
+            "length"
           ],
           "type": "object"
         },
@@ -18446,10 +18466,20 @@
             },
             {
               "additionalProperties": false,
-              "description": "`arrangement.place_from_slot` for a whole scene of the launch grid, in one command\nand one history entry: every clip of the scene (MIDI and audio) is placed on its own\ntrack at the same tick `start`, as a copy (default) or linked to the grid clip. Empty\nslots place nothing. Refused when the scene has no clip.\nThe placements win on overlap. With `if_occupied: \"refuse\"` (default `replace`) the\ncommand is refused, and nothing changes, when any placement would land on another\n(`skip` is refused). Undo: `arrangement.restore`.",
+              "description": "`arrangement.place_from_slot` for a whole scene of the launch grid, in one command\nand one history entry: it places a section. Every clip of the scene (MIDI and audio)\nis placed on its own track from the same tick `start`, as a copy (default) or linked\nto the grid clip, and every clip is extended to one common length (#987): `length`\nticks when given, else the length of the longest clip of the scene (each clip counted\nwhole; an audio clip by its frames at the project's tempo). A MIDI clip becomes one\nplacement of that length, as a placement lengthened with `arrangement.resize`: its\ncontent plays again round its loop and stops at the end, so a clip whose length does\nnot divide the common length is cut there. An audio clip, which a resize never\nextends past its last frame, is placed again end to end (new placements of the same\nclip, as `arrangement.repeat` does), the last one cut at the end. The unlinked variant\nuses one independent copy per clip for all its placements. Empty slots place nothing.\nRefused when the scene has no clip, when `length` is below 1 or when the section\nwould leave the timeline or pass a limit of placements. The output's `length` is the\ncommon length used. The placements win on overlap. With `if_occupied: \"refuse\"`\n(default `replace`) the command is refused, and nothing changes, when any placement\nwould land on another (`skip` is refused). Undo: `arrangement.restore`, once for the\nwhole section.",
               "properties": {
                 "if_occupied": {
                   "$ref": "#/$defs/IfOccupied"
+                },
+                "length": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Tick"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
                 },
                 "linked": {
                   "default": false,
@@ -25175,6 +25205,10 @@
                   },
                   "type": "array"
                 },
+                "length": {
+                  "$ref": "#/$defs/Tick",
+                  "description": "The common length of the section, in ticks."
+                },
                 "overwritten": {
                   "description": "How many other placements were carved.",
                   "format": "uint32",
@@ -25182,7 +25216,7 @@
                   "type": "integer"
                 },
                 "placements": {
-                  "description": "The new placements, in the order of the tracks.",
+                  "description": "The new placements, in the order of the tracks, then of time: one per clip, more\nfor an audio clip repeated.",
                   "items": {
                     "$ref": "#/$defs/PlacementId"
                   },
@@ -25197,7 +25231,8 @@
                 "type",
                 "placements",
                 "clips",
-                "overwritten"
+                "overwritten",
+                "length"
               ],
               "type": "object"
             },
@@ -37263,6 +37298,10 @@
                   },
                   "type": "array"
                 },
+                "length": {
+                  "$ref": "#/$defs/Tick",
+                  "description": "The common length of the section, in ticks."
+                },
                 "overwritten": {
                   "description": "How many other placements were carved.",
                   "format": "uint32",
@@ -37270,7 +37309,7 @@
                   "type": "integer"
                 },
                 "placements": {
-                  "description": "The new placements, in the order of the tracks.",
+                  "description": "The new placements, in the order of the tracks, then of time: one per clip, more\nfor an audio clip repeated.",
                   "items": {
                     "$ref": "#/$defs/PlacementId"
                   },
@@ -37285,7 +37324,8 @@
                 "type",
                 "placements",
                 "clips",
-                "overwritten"
+                "overwritten",
+                "length"
               ],
               "type": "object"
             },

@@ -500,7 +500,29 @@
 
   function sendSceneToArrangement(scene: string, linked: boolean) {
     menuFor = null
-    run(placeScene(scene, sendTick(), linked, 'refuse'))
+    const start = sendTick()
+    // The command's own answer: the placements it made and the common length it gave the section (#987).
+    const done = dispatcher.runWithOutput(placeScene(scene, start, linked, 'refuse')) as { placements?: string[]; length?: number } | null
+    // A refusal shows in the page's own banner, with its message; only a success is said here.
+    if (!done) return
+    const placed = done.placements ?? []
+    ui.pendingPick = placed
+    const signature = project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
+    const bar = barTicks(signature)
+    const clips: string[] = []
+    for (const track of Object.values(project.view?.project.tracks ?? {})) {
+      for (const id of placed) {
+        const clip = track?.placements[id]?.clip
+        if (clip && !clips.includes(clip)) clips.push(clip)
+      }
+    }
+    const index = scenes.findIndex((entry) => entry.id === scene)
+    dropSaid = t('grid.sceneSent', {
+      scene: sceneLabel(scene, Math.max(0, index)),
+      n: clips.length,
+      from: Math.floor(start / bar) + 1,
+      to: Math.max(Math.floor(start / bar) + 1, Math.ceil((start + (done.length ?? 0)) / bar)),
+    })
   }
 
   async function startClipRename(id: string) {

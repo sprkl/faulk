@@ -230,3 +230,76 @@ test('sending a scene onto a taken place is refused, says so, and leaves the nei
 
   expect(seen.errors).toEqual([])
 })
+
+// #987: a scene sent to the arrangement is a section: the longest clip's length, said, selected, one undo, lengthened whole.
+test('a scene of 1, 4 and 8 bars sent at bar 17 is an 8-bar section: said, selected, one undo, lengthened whole, audible', async ({ page }) => {
+  test.setTimeout(180_000)
+  const { errors } = watch(page)
+  await page.setViewportSize({ width: 1600, height: 900 })
+  await page.goto('/app')
+  await page
+    .getByTestId('engine-state')
+    .getByRole('button', { name: /Start audio|Démarrer/ })
+    .click()
+  await engineUp(page)
+  test.skip((await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function', 'the dev server only')
+
+  await run(page, { type: 'track.create', kind: 'midi', instrument: 'faulk.osc_synth' })
+  await run(page, { type: 'track.create', kind: 'midi', instrument: 'faulk.osc_synth' })
+  await run(page, { type: 'scene.create' })
+  const project = await view(page)
+  const tracks = Object.entries(project.tracks)
+    .filter(([, t]) => t.kind === 'midi')
+    .map(([id]) => id)
+  const scene = Object.keys(project.scenes)[0]!
+  expect(tracks.length).toBeGreaterThanOrEqual(3)
+  for (const [i, bars] of [1, 4, 8].entries()) {
+    const track = tracks[i]!
+    await run(page, { type: 'clip.create', track, at: { at: 'slot', scene }, length: bars * BAR })
+    const clips = (await page.evaluate(
+      (t) =>
+        (window as unknown as { __faulkView(): { project: { tracks: Record<string, { clips: Record<string, unknown> }> } } }).__faulkView().project.tracks[t]!
+          .clips,
+      track,
+    )) as Record<string, unknown>
+    const clip = Object.keys(clips)[0]!
+    await run(page, { type: 'clip.notes.add', clip, notes: [{ start: 0, pitch: 60 + i * 4, length: BAR / 2, velocity: 100 }] })
+  }
+
+  await run(page, { type: 'transport.seek', tick: 16 * BAR })
+  await expect(page.getByTestId('feedback')).toHaveAttribute('data-tick', String(16 * BAR))
+  await page.getByTestId('nav-grid').click()
+  const head = page.locator('[data-testid=scene-head]').first()
+  await head.hover()
+  await head.getByTestId('scene-more').click({ force: true })
+  await page.getByTestId('scene-send').click()
+  // The grid says what was placed and where.
+  await expect(page.getByTestId('grid-drop-said')).toContainText(/clips: 3, bars 17 to 24|clips : 3, mesures 17 à 24/)
+
+  // The arrangement holds three placements of 8 bars, all selected.
+  await page.getByTestId('nav-arrangement').click()
+  await expect.poll(async () => (await blocks(page)).length).toBe(3)
+  for (const b of await blocks(page)) expect(b).toMatchObject({ start: 16 * BAR, length: 8 * BAR })
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-selected-count', '3')
+
+  // It sounds to its last bar.
+  await run(page, { type: 'transport.seek', tick: 23 * BAR })
+  await page.getByTestId('transport').getByRole('button', { name: 'Play', exact: true }).click()
+  await expect.poll(() => meterDb(page), { timeout: 10_000 }).toBeGreaterThan(SILENCE_DB)
+  await page.getByTestId('transport').getByRole('button', { name: 'Stop', exact: true }).click()
+
+  // "Lengthen to…" acts on the whole selection and says how many clips.
+  await page.keyboard.press('Control+Shift+l')
+  await expect(page.getByTestId('lengthen-dialog')).toBeVisible()
+  await expect(page.getByTestId('lengthen-dialog')).toContainText(/3/)
+  await page.getByTestId('lengthen-field').fill('28')
+  await page.getByTestId('lengthen-submit').click()
+  await expect.poll(async () => (await blocks(page)).map((b) => b.length)).toEqual([12 * BAR, 12 * BAR, 12 * BAR])
+
+  // One undo takes the lengthening back, one more takes the whole section back.
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await blocks(page)).map((b) => b.length)).toEqual([8 * BAR, 8 * BAR, 8 * BAR])
+  await page.keyboard.press('Control+z')
+  await expect.poll(async () => (await blocks(page)).length).toBe(0)
+  expect(errors).toEqual([])
+})

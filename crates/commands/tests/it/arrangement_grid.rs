@@ -11,7 +11,7 @@ use commands::testing::{check_refusal, context};
 use commands::{Command, Output, ProjectEvent, State, Undo, run};
 
 /// `(start, length, offset)` of every placement of the track, by start.
-fn spans(state: &State, track: &TrackId) -> Vec<(i64, i64, i64)> {
+pub(crate) fn spans(state: &State, track: &TrackId) -> Vec<(i64, i64, i64)> {
     let mut out: Vec<_> = state.project.tracks[track]
         .placements
         .values()
@@ -24,7 +24,7 @@ fn spans(state: &State, track: &TrackId) -> Vec<(i64, i64, i64)> {
     out
 }
 
-fn fresh_context() -> commands::Context {
+pub(crate) fn fresh_context() -> commands::Context {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     commands::Context::new(
@@ -239,6 +239,7 @@ fn a_scene_goes_to_the_arrangement_in_one_command_one_undo_and_empty_slots_place
             start: Tick(20_000),
             linked: false,
             if_occupied: Default::default(),
+            length: None,
         }),
         &mut s,
         &mut ctx,
@@ -269,6 +270,7 @@ fn a_scene_goes_to_the_arrangement_in_one_command_one_undo_and_empty_slots_place
             start: Tick(20_000),
             linked: true,
             if_occupied: Default::default(),
+            length: None,
         }),
         &mut s,
         &mut ctx,
@@ -298,6 +300,7 @@ fn a_scene_goes_to_the_arrangement_in_one_command_one_undo_and_empty_slots_place
             start: Tick(20_000),
             linked: true,
             if_occupied: Default::default(),
+            length: None,
         },
     );
     let arrangement::Output::PlaceScene { placements, .. } = out else {
@@ -351,6 +354,7 @@ fn sending_from_the_grid_refuses_what_is_not_in_the_grid_and_what_leaves_the_tim
             start: Tick(0),
             linked: false,
             if_occupied: Default::default(),
+            length: None,
         },
     );
     // A scene that holds an audio clip only places it (AU-6), whole, as a copy.
@@ -371,6 +375,7 @@ fn sending_from_the_grid_refuses_what_is_not_in_the_grid_and_what_leaves_the_tim
             start: Tick(0),
             linked: false,
             if_occupied: Default::default(),
+            length: None,
         },
     );
     let arrangement::Output::PlaceScene {
@@ -402,6 +407,7 @@ fn sending_from_the_grid_refuses_what_is_not_in_the_grid_and_what_leaves_the_tim
             start: Tick(0),
             linked: false,
             if_occupied: Default::default(),
+            length: None,
         },
     );
     refuse(
