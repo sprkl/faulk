@@ -143,7 +143,7 @@
     | { kind: 'move' | 'resize'; clip: string; grabbed: Note; key: string; startX: number; startY: number; changes: Change[] }
     | { kind: 'velocity'; clip: string; grabbed: Note; key: string; startX: number; startY: number; moved: boolean; drag: Drag; changes: Change[] }
     | { kind: 'band'; clip: string; x0: number; y0: number; base: ReadonlySet<string>; rect: Rect }
-    | { kind: 'loop'; clip: string; from: number; to: number }
+    | { kind: 'loop'; clip: string; startX: number; from: number; to: number }
 
   // What is edited: the selected MIDI track's clip.
   const track = $derived(project.selected && isMidi(project.selected.track) ? project.selected : null)
@@ -532,7 +532,7 @@
     stage!.setPointerCapture(event.pointerId)
     if (y < RULER_HEIGHT) {
       const tick = snapTick(xToTick(x, shown), fineKey(event) ? null : step)
-      gesture = { kind: 'loop', clip: edited.id, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
+      gesture = { kind: 'loop', clip: edited.id, startX: x, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
       return
     }
     const hit = hitNote(notes, x, y, shown, layout)
@@ -577,7 +577,10 @@
     }
     if (!edited || edited.id !== g.clip) return cancel()
     if (g.kind === 'loop') {
-      gesture = { ...g, to: Math.min(clipLength, snapTick(xToTick(x, shown), fineKey(event) ? null : step)) }
+      // Free of the snap, a press that trembles sets no loop: past the drag threshold only (#194).
+      const free = fineKey(event)
+      const to = Math.min(clipLength, snapTick(xToTick(x, shown), free ? null : step))
+      gesture = { ...g, to: free && Math.abs(x - g.startX) < DRAG_SLOP_PX ? g.from : to }
     } else if (g.kind === 'draw') {
       const stepNow = fineKey(event) ? null : drawing
       const end = snapTick(xToTick(x, shown), stepNow)

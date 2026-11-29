@@ -160,7 +160,7 @@ test('a setting the browser’s layout kept before becomes the session’s, and 
 
 for (const [locale, theme, words] of [
   ['en-US', 'light', { free: /^Snap: Free/, bar: 'Snap: Bar', moved: 'Marker Verse moved to bar 7 beat 1' }],
-  ['fr-FR', 'dark', { free: /^Magnétisme : Libre/, bar: 'Magnétisme : Mesure', moved: 'Repère Verse déplacé à la mesure 7 temps 1' }],
+  ['fr-FR', 'dark', { free: /^Magnétisme : Libre/, bar: 'Magnétisme : Mesure', moved: 'Marqueur Verse déplacé à la mesure 7 temps 1' }],
 ] as const) {
   test.describe(`${locale}, ${theme}`, () => {
     test.use({ locale })
@@ -305,6 +305,34 @@ test('a marker drag: another meter, the start, Escape, a click, a double click, 
   await expect(marker(page, 'Verse')).toBeVisible()
   await page.getByTestId('arr-snap').selectOption('half-bar')
 
+  // The line down the arrangement follows: the canvas is drawn again as the marker moves, with the transport stopped.
+  const draws = async () => Number(await page.getByTestId('arr-stage').getByTestId('timegrid').getAttribute('data-draw-count'))
+  let drawn = 0
+  await drag(page, 'Verse', 3 * BAR, {
+    hold: async () => {
+      await page.waitForTimeout(100)
+      drawn = await draws()
+      const r = await ruler(page)
+      await page.mouse.move(r.x(6 * BAR), r.y)
+      await expect.poll(draws).toBeGreaterThan(drawn)
+    },
+    cancel: true,
+  })
+  // F2, Delete and Alt+arrows during the drag do nothing; the next press of the button is not a drag going on.
+  await drag(page, 'Verse', 2 * BAR, {
+    hold: async () => {
+      for (const key of ['F2', 'Delete', 'Alt+ArrowRight']) await page.keyboard.press(key)
+      await expect(page.getByTestId('arr-marker-field')).toHaveCount(0)
+      expect(await ticks(page)).toEqual([2 * BAR + BAR_6_8 / 2])
+    },
+    cancel: true,
+  })
+  const hovered = (await marker(page, 'Verse').boundingBox())!
+  await page.mouse.move(hovered.x + 4, hovered.y + 4)
+  await page.mouse.move(hovered.x + 20, hovered.y + 4)
+  expect(await ticks(page)).toEqual([2 * BAR + BAR_6_8 / 2])
+  await expect(page.getByTestId('gesture-label')).toHaveCount(0)
+
   // Escape drops nothing, and the marker is drawn where it was.
   const at = (await marker(page, 'Verse').boundingBox())!.x
   await drag(page, 'Verse', 3 * BAR, { cancel: true })
@@ -392,6 +420,16 @@ test('piano roll: Ctrl frees a drawn note and the clip’s loop, and a trembling
   const drawn = (await notes()).find((n) => n.start < 3 * BEAT)!
   expect(Math.abs(drawn.start - 1200)).toBeLessThan(30)
   expect(Math.abs(drawn.length - 800)).toBeLessThan(40)
+
+  // A Ctrl press on the ruler that trembles by a pixel sets no loop.
+  const before = await roll.getAttribute('data-loop')
+  await page.keyboard.down('Control')
+  await page.mouse.move(x(1500), box.y + 8)
+  await page.mouse.down()
+  await page.mouse.move(x(1500) + 1, box.y + 8)
+  await page.mouse.up()
+  await page.keyboard.up('Control')
+  expect(await roll.getAttribute('data-loop')).toBe(before)
 
   // The clip's loop: on the beats, then free.
   const loop = async (to: number) => {

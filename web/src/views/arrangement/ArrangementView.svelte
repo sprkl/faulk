@@ -764,6 +764,7 @@
   }
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
+    markerDrag = null
     ui.openMenu(
       event,
       [
@@ -819,20 +820,26 @@
   function onMarkerDown(event: PointerEvent, marker: MarkerView) {
     event.stopPropagation()
     if (event.button !== 0 || gesture || !stage) return
-    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    const button = event.currentTarget as HTMLElement
+    button.setPointerCapture(event.pointerId)
+    // Not every browser focuses a pressed button: Escape must reach it.
+    button.focus({ preventScroll: true })
     const { x, y } = local(event)
     markerDrag = { id: marker.id, tick: marker.tick, grab: xToTick(x, shown), startX: x, x, y, to: marker.tick, free: false, moved: false }
   }
   function onMarkerMove(event: PointerEvent) {
     const d = markerDrag
     if (!d) return
+    // The button went up without a word (another window, a replaced element): the drag is over.
+    if (!(event.buttons & 1)) return void (markerDrag = null)
     const { x, y } = local(event)
     const free = fineKey(event)
     const to = Math.min(MAX_TICK, snapAt(d.tick + xToTick(x, shown) - d.grab, stepOf(event)))
     markerDrag = { ...d, x, y, to, free, moved: d.moved || Math.abs(x - d.startX) >= DRAG_SLOP_PX }
   }
   /** A press that stayed under the threshold is a click (the playhead goes there); a longer one drops the marker. */
-  function onMarkerUp(_event: PointerEvent, marker: MarkerView) {
+  function onMarkerUp(event: PointerEvent, marker: MarkerView) {
+    if (event.button !== 0) return
     const d = markerDrag
     markerDrag = null
     if (!d || d.id !== marker.id) return
@@ -879,10 +886,11 @@
     )
   }
   function onMarkerKey(event: KeyboardEvent, marker: MarkerView) {
-    if (event.key === 'Escape' && markerDrag) {
+    if (markerDrag) {
+      // During a drag Escape cancels it; no other key renames, moves or removes the marker under the pointer.
       event.preventDefault()
       event.stopPropagation()
-      markerDrag = null
+      if (event.key === 'Escape') markerDrag = null
       return
     }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
@@ -1305,6 +1313,7 @@
       pointPreview,
       gesture,
       handlesNow,
+      shownMarkers,
     ]
     grid?.invalidate()
   })

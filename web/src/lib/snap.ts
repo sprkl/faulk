@@ -36,7 +36,7 @@ export interface SnapHost {
 
 /**
  * A project whose snapping was kept in the browser's layout (before #194) keeps it: when the project opens, each value becomes
- * the session's, unless the session already has one that is not `auto` (an `auto` set elsewhere reads as none, once). The
+ * the session's, unless the session already has one that is not `auto` (an `auto` set elsewhere before then reads as none). The
  * value leaves the layout when the session of a later opening has its own (so it is not lost to a session that never reached
  * the disk), or as soon as the setting is changed. The function returned is called at every opening and change of the setting.
  */

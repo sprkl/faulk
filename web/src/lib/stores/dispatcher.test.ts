@@ -2429,6 +2429,23 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
   })
 
+  it('sets the snapping before audio starts once there is a project, and nothing else (#194)', async () => {
+    const session = newSession()
+    const beat = { type: 'view.set_snap', view: 'arrangement', snap: 'beat' } as Command
+    expect(session.dispatcher.run(beat)).toBe(false)
+    expect(await session.dispatcher.runForAgent(beat, 'agent:a')).toMatchObject({ status: 'unavailable' })
+    await session.dispatcher.newProject('Song')
+    expect(session.dispatcher.run(beat)).toBe(true)
+    expect(session.project.snap).toEqual({ arrangement: 'beat', piano_roll: 'auto' })
+    expect(await session.dispatcher.runForAgent({ type: 'view.set_snap', view: 'piano_roll', snap: 'off' }, 'agent:a')).toEqual({
+      status: 'applied',
+      output: expect.objectContaining({ previous: 'auto' }),
+    })
+    expect(session.project.snap.piano_roll).toBe('off')
+    expect(session.dispatcher.history().undo).toEqual([])
+    expect(session.dispatcher.run({ type: 'arrangement.marker.add', tick: 0 })).toBe(false)
+  })
+
   it('sets the theme before audio starts, for the menu and for an agent (#687)', async () => {
     const session = newSession()
     expect(session.dispatcher.run({ type: 'view.set_theme', theme: 'light' })).toBe(true)

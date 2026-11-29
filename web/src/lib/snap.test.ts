@@ -68,6 +68,21 @@ describe('the setting the browser kept before (#194)', () => {
     expect(p.session.arrangement).toBe('auto')
   })
 
+  it('takes an Auto set on another host between two openings for none: it cannot be told from a session never written', () => {
+    const p = page({ 'arrangement-snap': 'bar' })
+    p.call()
+    p.state.adopt = layoutSnapAdopter()
+    p.session.arrangement = 'auto'
+    p.call()
+    expect(p.session.arrangement).toBe('bar')
+    // Changed here, it is over for good.
+    p.session.arrangement = 'auto'
+    p.call()
+    p.state.adopt = layoutSnapAdopter()
+    p.call()
+    expect(p.session.arrangement).toBe('auto')
+  })
+
   it('gives way to what the session already has', () => {
     const p = page({ 'arrangement-snap': 'bar', 'piano-roll-snap': 'off' }, { arrangement: 'beat' })
     p.call()

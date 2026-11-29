@@ -83,7 +83,8 @@ domain! {
     /// `sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and
     /// rounds no position a command gives: it is the grid of the pointer and of the keys.
     /// Session state: not undoable, not in the history, not saved with the project but found
-    /// again on reopening; `project.get` reads it. Works before audio starts.
+    /// again on reopening; `project.get` reads it. Works before audio starts,
+    /// once the page has a project.
     "view.set_snap" (kind = "live", undo = "none", destructive = false)
     SetSnap {
         view: SnapView,

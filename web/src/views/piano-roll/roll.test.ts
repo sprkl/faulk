@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
+import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, ROLL_SNAP_SETTINGS, snapStep, snapTick } from '../../lib/components/timegrid/grid'
 import {
   acceptable,
   clampScrollY,
@@ -525,6 +526,28 @@ describe('the writing length (#623)', () => {
     expect(parseDrawLength('triplet')).toBe('snap')
     expect(parseDrawLength(undefined)).toBe('snap')
     expect(parseDrawLength(4)).toBe('snap')
+  })
+})
+
+describe('the clip end in every snapping mode (#194)', () => {
+  it('a note drawn, moved or resized never crosses an end that is off the grid', () => {
+    const sig = { numerator: 4, denominator: 4 }
+    const end = 3001
+    for (const setting of ROLL_SNAP_SETTINGS) {
+      for (const px of [MIN_PX_PER_TICK, 0.1, MAX_PX_PER_TICK]) {
+        const at = `${setting} ${px}`
+        const step = snapStep(setting, sig, px)
+        const drawn = drawnNote(end - 1, 100_000, 60, 100, step, 960, end)!
+        expect(drawn.start, at).toBeLessThan(end)
+        expect(drawn.start + drawn.length, at).toBe(end)
+        expect(drawnNote(end + 100_000, null, 60, 100, step, 960, end), at).toBeNull()
+        const n = { start: 960, pitch: 60, length: 480, velocity: 100 }
+        const moved = moveNotes([n], snapTick(100_000, step) - n.start, 0, end)[0]!.to
+        expect(moved.start + moved.length, at).toBe(end)
+        const longer = resizeNotes([n], snapTick(100_000, step) - n.start - n.length, end)[0]!.to
+        expect(longer.start + longer.length, at).toBe(end)
+      }
+    }
   })
 })
 

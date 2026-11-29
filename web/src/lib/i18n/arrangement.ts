@@ -256,7 +256,7 @@ export const arrangement = defineFeature(
     'arrangement.rulerBar': 'Règle, mesure {bar}. Entrée y place la tête de lecture',
     'arrangement.rulerBeat': 'Règle, mesure {bar} temps {beat}. Entrée y place la tête de lecture',
     'arrangement.saidPlayhead': 'Tête de lecture à la mesure {bar} temps {beat}',
-    'arrangement.saidMarkerMoved': 'Repère {name} déplacé à la mesure {bar} temps {beat}',
+    'arrangement.saidMarkerMoved': 'Marqueur {name} déplacé à la mesure {bar} temps {beat}',
     'arrangement.cursorBar': 'Curseur, {track}, mesure {bar}',
     'arrangement.cursorBeat': 'Curseur, {track}, mesure {bar} temps {beat}',
     'arrangement.saidCreated': 'Clip créé, mesure {bar}',

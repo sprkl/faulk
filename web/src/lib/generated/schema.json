@@ -18791,7 +18791,7 @@
         "undo": "none"
       },
       {
-        "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts.",
+        "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts,\nonce the page has a project.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -26057,7 +26057,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts.",
+              "description": "Set how the user's gestures snap in the arrangement or in the piano roll (each has its\nown): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms\nin), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,\n`half-beat`, `quarter-beat`); the piano roll also has `eighth-triplet` and\n`sixteenth-triplet`, refused with `invalid` in the arrangement. It moves nothing and\nrounds no position a command gives: it is the grid of the pointer and of the keys.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening; `project.get` reads it. Works before audio starts,\nonce the page has a project.",
               "properties": {
                 "snap": {
                   "$ref": "#/$defs/SnapSetting"
