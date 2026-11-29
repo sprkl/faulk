@@ -1,6 +1,7 @@
 //! #962: inserting and deleting time move the key changes (#953) and the time-signature
-//! changes (#990) as they move the section markers, and a deletion removes those inside its
-//! range. A time-signature change is never left inside a bar (the refusal names its bar), a
+//! changes (#990) as they move the section markers. After a deletion the music that follows
+//! keeps its key and its signature: the last change of the range moves to its start, the others
+//! go, and none restates the value already in force there. A time-signature change is never left inside a bar (the refusal names its bar), a
 //! key change may be; one that lands on tick 0 becomes the starting key or signature; every
 //! edit is one history entry, undone and redone exactly.
 
@@ -253,7 +254,7 @@ fn one_change_of_one_kind_is_enough_for_a_history_entry() {
 }
 
 #[test]
-fn a_deletion_removes_the_changes_of_its_range_and_moves_the_later_ones_back() {
+fn after_a_deletion_the_music_that_follows_keeps_its_key_and_its_signature() {
     let s = plain(&[
         (BAR, 1),
         (4 * BAR, 2),
@@ -261,23 +262,60 @@ fn a_deletion_removes_the_changes_of_its_range_and_moves_the_later_ones_back() {
         (6 * BAR, 4),
         (8 * BAR, 5),
     ]);
-    // Before it stays; at `from` and inside go; at `to` lands on `from`; after moves back.
+    // Before it stays; at `from` and inside go, one being at `to`, which lands on `from`; after
+    // moves back.
     let (after, events) = edited(&s, &delete(4 * BAR, 6 * BAR));
     assert_eq!(keys(&after), [(BAR, 1), (4 * BAR, 4), (6 * BAR, 5)]);
     assert!(events.contains(&ProjectEvent::KeyChangesChanged {}));
     assert_eq!(after.project.scale, scale(0));
 
-    // The section of a removed change that continues after the range takes the key before it.
+    // A change inside whose section continues after the range moves to its start, the end of
+    // everything included; of several, the last one.
     let (after, _) = edited(&s, &delete(7 * BAR, 9 * BAR));
     assert_eq!(
         keys(&after),
-        [(BAR, 1), (4 * BAR, 2), (5 * BAR, 3), (6 * BAR, 4)]
+        [
+            (BAR, 1),
+            (4 * BAR, 2),
+            (5 * BAR, 3),
+            (6 * BAR, 4),
+            (7 * BAR, 5)
+        ]
     );
+    let (after, _) = edited(&s, &delete(2 * BAR, 5 * BAR + 1));
+    assert_eq!(
+        keys(&after),
+        [(BAR, 1), (2 * BAR, 3), (3 * BAR - 1, 4), (5 * BAR - 1, 5)]
+    );
+    // One exactly at `from` with nothing after it in the range stays there.
+    let (after, _) = edited(&s, &delete(6 * BAR, 7 * BAR));
+    assert_eq!(
+        keys(&after),
+        [
+            (BAR, 1),
+            (4 * BAR, 2),
+            (5 * BAR, 3),
+            (6 * BAR, 4),
+            (7 * BAR, 5)
+        ]
+    );
+    // It changes nothing when nothing follows: no history entry.
+    let mut alone = plain(&[(20 * BAR, 3)]);
+    for track in alone.project.tracks.values_mut() {
+        track.placements.clear();
+    }
+    let outcome = run(
+        &delete(20 * BAR, 22 * BAR),
+        &mut alone.clone(),
+        &mut context(),
+    )
+    .unwrap();
+    assert!(matches!(outcome.undo, Undo::None));
 
     // The time-signature changes: a whole 6/8 section.
     let m = with_keys(&[]);
     let (after, events) = edited(&m, &delete(SIX_EIGHT_AT, BACK_AT));
-    assert_eq!(signatures(&after), [(SIX_EIGHT_AT, 4)]);
+    assert_eq!(signatures(&after), [], "4/4 already: not restated");
     assert!(events.contains(&ProjectEvent::SignatureChangesChanged {}));
     // Part of the 6/8 section, its change kept.
     let (after, _) = edited(&m, &delete(SIX_EIGHT_AT + BAR_6_8, BACK_AT));
@@ -291,9 +329,61 @@ fn a_deletion_removes_the_changes_of_its_range_and_moves_the_later_ones_back() {
         signatures(&after),
         [(SIX_EIGHT_AT - 2 * BAR, 6), (BACK_AT - 2 * BAR, 4)]
     );
-    // The last change, with the section that continues after it: 6/8 goes on.
+    // The first bar of the 6/8 section, its change included: the rest stays in 6/8.
+    let (after, _) = edited(&m, &delete(SIX_EIGHT_AT, SIX_EIGHT_AT + BAR_6_8));
+    assert_eq!(
+        signatures(&after),
+        [(SIX_EIGHT_AT, 6), (BACK_AT - BAR_6_8, 4)]
+    );
+    // From the first section into the 6/8 one, and from the 6/8 one into the last.
+    let (after, _) = edited(&m, &delete(3 * BAR, SIX_EIGHT_AT + BAR_6_8));
+    assert_eq!(
+        signatures(&after),
+        [(3 * BAR, 6), (3 * BAR + 2 * BAR_6_8, 4)]
+    );
     let (after, _) = edited(&m, &delete(BACK_AT - BAR_6_8, BACK_AT + BAR));
-    assert_eq!(signatures(&after), [(SIX_EIGHT_AT, 6)]);
+    assert_eq!(
+        signatures(&after),
+        [(SIX_EIGHT_AT, 6), (BACK_AT - BAR_6_8, 4)]
+    );
+}
+
+#[test]
+fn a_change_that_would_restate_the_value_in_force_is_dropped() {
+    // Keys: back to the key before the range, by a change inside, at `to`, or at `from`.
+    let s = plain(&[(2 * BAR, 2), (4 * BAR, 0), (6 * BAR, 2), (8 * BAR, 0)]);
+    let (after, _) = edited(&s, &delete(2 * BAR, 5 * BAR));
+    assert_eq!(keys(&after), [(3 * BAR, 2), (5 * BAR, 0)]);
+    let (after, _) = edited(&s, &delete(2 * BAR, 4 * BAR));
+    assert_eq!(keys(&after), [(4 * BAR, 2), (6 * BAR, 0)]);
+    let (after, _) = edited(&s, &delete(5 * BAR, 7 * BAR + 1));
+    assert_eq!(
+        keys(&after),
+        [(2 * BAR, 2), (4 * BAR, 0), (5 * BAR, 2), (6 * BAR - 1, 0)]
+    );
+    // Against the starting key, with no change before.
+    let (after, _) = edited(&s, &delete(BAR, 9 * BAR));
+    assert_eq!(keys(&after), []);
+    assert_eq!(after.project.scale, scale(0));
+    // No key against no key.
+    let mut none = plain(&[(2 * BAR, 2)]);
+    none.project.scale = None;
+    none.project.key_changes.push(KeyChange {
+        tick: Tick(4 * BAR),
+        scale: None,
+    });
+    let (after, _) = edited(&none, &delete(2 * BAR, 5 * BAR));
+    assert_eq!(after.project.key_changes, []);
+    // Signatures: a change that no longer stands anywhere blocks nothing, and the later ones are
+    // counted from the section it went with.
+    let mut m = with_keys(&[]);
+    let (after, _) = edited(&m, &delete(BAR + 960, BACK_AT + BAR));
+    assert_eq!(signatures(&after), []);
+    m.project.meter.push(point(BACK_AT + 4 * BAR, 3, 4));
+    let (_, message) = refused(&m, &delete(BAR + 960, BACK_AT + BAR));
+    assert!(message.contains("at bar 12 "), "{message}");
+    let (after, _) = edited(&m, &delete(2 * BAR, BACK_AT + BAR));
+    assert_eq!(signatures(&after), [(5 * BAR, 3)]);
 }
 
 #[test]
@@ -327,7 +417,6 @@ fn a_change_that_lands_on_tick_0_becomes_the_starting_one() {
     let (after, _) = edited(&none, &delete(0, 2 * BAR));
     assert_eq!(after.project.scale, None);
     assert_eq!(keys(&after), []);
-    // A change inside the range is removed like anywhere else: the starting ones stay.
     let (after, events) = edited(&s, &delete(0, SIX_EIGHT_AT + BAR_6_8 * 3));
     assert_eq!(after.project.scale, scale(9), "the change at `to`");
     assert_eq!(after.project.time_signature(), TimeSignature::COMMON);
@@ -338,11 +427,17 @@ fn a_change_that_lands_on_tick_0_becomes_the_starting_one() {
             .any(|e| matches!(e, ProjectEvent::TimeSignatureChanged { .. })),
         "4/4 replaces 4/4: {events:?}"
     );
+    // One inside the range as well: the last of each kind.
     let (after, _) = edited(&s, &delete(0, BACK_AT + BAR));
-    assert_eq!(after.project.scale, scale(0));
+    assert_eq!(after.project.scale, scale(9));
     assert_eq!(after.project.time_signature(), TimeSignature::COMMON);
     assert_eq!(keys(&after), []);
     assert_eq!(signatures(&after), []);
+    let (after, _) = edited(&s, &delete(0, SIX_EIGHT_AT + BAR_6_8));
+    assert_eq!(after.project.scale, scale(7));
+    assert_eq!(after.project.time_signature(), six_eight());
+    assert_eq!(keys(&after), [(2 * BAR_6_8, 9)]);
+    assert_eq!(signatures(&after), [(2 * BAR_6_8, 4)]);
 }
 
 #[test]
@@ -361,14 +456,17 @@ fn an_edit_that_leaves_a_signature_change_inside_a_bar_is_refused_and_names_its_
             "to",
             "at bar 8 ",
         ),
-        // The 6/8 change goes, its last bars stay: the 4/4 change is inside a bar.
+        // A change pulled to a `from` that is inside a bar, or landing on it from `to`.
+        (delete(BAR + 960, SIX_EIGHT_AT + BAR_6_8), "to", "at bar 5 "),
+        (delete(BAR + 960, SIX_EIGHT_AT), "to", "at bar 5 "),
         (
-            delete(SIX_EIGHT_AT, SIX_EIGHT_AT + BAR_6_8),
+            delete(SIX_EIGHT_AT + BAR_6_8 + 480, BACK_AT + BAR),
             "to",
             "at bar 8 ",
         ),
-        // From the first section into the 6/8 one, from 0 as well.
-        (delete(0, SIX_EIGHT_AT + BAR_6_8), "to", "at bar 8 "),
+        // A change pulled onto a bar line, with part of a bar of its section gone.
+        (delete(BAR, SIX_EIGHT_AT + 480), "to", "at bar 8 "),
+        (delete(0, SIX_EIGHT_AT + 480), "to", "at bar 8 "),
     ];
     for (command, field, bar) in cases {
         let (on, message) = refused(&s, &command);
@@ -450,6 +548,10 @@ fn a_signature_change_already_inside_a_bar_blocks_nothing_and_comes_back() {
     // The change after it is on a bar line: it is still held to one.
     let (_, message) = refused(&s, &insert(5000 + BAR_6_8, 100));
     assert!(message.contains("at bar 5 "), "{message}");
+    // Pulled to the start of a cut inside a bar, it blocks nothing there either.
+    s.project.meter.truncate(2);
+    let (after, _) = edited(&s, &delete(4000, 6000));
+    assert_eq!(signatures(&after), [(4000, 6)]);
 }
 
 #[test]
@@ -563,6 +665,16 @@ fn the_descriptions_say_what_the_changes_do() {
     }
 }
 
+/// The key in force at a tick.
+fn key_at(project: &::project::Project, tick: Tick) -> Option<Scale> {
+    project
+        .key_changes
+        .iter()
+        .rev()
+        .find(|c| c.tick <= tick)
+        .map_or(project.scale, |c| c.scale)
+}
+
 /// Random edits by bars and by ticks over a song with markers, key and signature changes: the
 /// project stays valid, a refusal changes nothing, every accepted edit keeps the signature
 /// changes on bar lines, and undoing everything then redoing it gives the same projects.
@@ -610,6 +722,33 @@ fn random_time_edits_keep_the_changes_in_order_and_undo_and_redo_exactly() {
                         let meter =
                             engine::time::Meter::new(state.project.time_signature(), &points[..i]);
                         assert!(meter.is_bar_start(c.tick), "seed {seed}: {command:?}");
+                    }
+                    if let Command::Arrangement(arrangement::Command::DeleteTime { from, to }) =
+                        &command
+                    {
+                        // The music after the cut keeps its key and its signature, the music
+                        // before it too; no change restates the value at the cut.
+                        let (b, a) = (&before.project, &state.project);
+                        for d in [0, 1, 500, 4000, 20_000, 60_000] {
+                            let (old, new) = (Tick(to.get() + d), Tick(from.get() + d));
+                            assert_eq!(key_at(a, new), key_at(b, old), "{command:?} +{d}");
+                            assert_eq!(
+                                a.meter_map().signature_at(new),
+                                b.meter_map().signature_at(old),
+                                "{command:?} +{d}"
+                            );
+                        }
+                        if from.get() > 0 {
+                            let last = Tick(from.get() - 1);
+                            assert_eq!(key_at(a, last), key_at(b, last));
+                            if a.key_changes.iter().any(|c| c.tick == *from) {
+                                assert_ne!(key_at(a, last), key_at(a, *from));
+                            }
+                            if a.signature_changes().iter().any(|c| c.tick == *from) {
+                                let meter = a.meter_map();
+                                assert_ne!(meter.signature_at(last), meter.signature_at(*from));
+                            }
+                        }
                     }
                     if matches!(outcome.undo, Undo::Inverse(_)) {
                         done += 1;

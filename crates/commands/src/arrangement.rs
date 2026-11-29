@@ -71,9 +71,11 @@
 //!     insertion point stays), a boundary inside a deleted range falls to its start; a loop
 //!     that is left empty is cleared and switched off;
 //!   - the key changes (#953) and the time-signature changes (#990) follow (#962): a change
-//!     at or after the insertion point moves; a deletion removes the changes inside the
-//!     deleted range and moves the later ones back, one that lands on tick 0 becoming the
-//!     starting key or signature. The starting ones are settings of the first bar and do not
+//!     at or after the insertion point moves; a deletion moves the later ones back and what
+//!     follows it keeps its key and its signature: the last change of the range (or the one
+//!     at its end) goes to its start, becoming the starting key or signature at tick 0 and
+//!     dropped when it would restate the value in force there, and the others of the range
+//!     go. The starting ones are settings of the first bar and do not
 //!     move. An edit that would leave a time-signature change inside a bar is refused and
 //!     names its bar (a key change may stand inside a bar);
 //!   - the tempo map holds one point at tick 0; the playhead and the launch grid are not on
@@ -592,15 +594,15 @@ domain! {
     /// back, one inside it goes to `from` (#473). The loop region follows (a boundary inside
     /// the range falls to `from`;
     /// a loop left empty is cleared and switched off). The key changes and the time-signature
-    /// changes inside the range (one at `from` included) are removed and the later ones move
-    /// back (#962): what follows a removed change is then in the key or the signature in force
-    /// before `from`. A change that lands on tick 0 (a deletion from 0, a change exactly at
-    /// `to`) becomes the starting key or signature. The tempo, the playhead and the launch
-    /// grid do not move.
+    /// changes after the range move back, and what follows it keeps its key and its signature
+    /// (#962): the last change of the range (one exactly at `to` first) goes to `from`, where
+    /// it becomes the starting key or signature when `from` is 0 and is dropped when it would
+    /// restate the value already in force; the other changes of the range are removed. The
+    /// tempo, the playhead and the launch grid do not move.
     /// Refused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or
-    /// passes 2^40, or when a later time-signature change that starts a bar would no longer
-    /// start one (the message names its bar; a key change may stand inside a bar), and with
-    /// `limit` when the cuts pass the placement limits. An audio
+    /// passes 2^40, or when a time-signature change that starts a bar, at the cut or after it,
+    /// would no longer start one (the message names its bar; a key change may stand inside a
+    /// bar), and with `limit` when the cuts pass the placement limits. An audio
     /// placement is cut and moves like the others, in whole frames. Changes nothing (no
     /// history entry) when nothing lies at or after `from`. Undo:
     /// `arrangement.restore_time`.
@@ -3542,17 +3544,39 @@ fn tick_after_insert(tick: Tick, at: i64, length: i64, what: &str) -> Result<Tic
         })
 }
 
-/// Where a key or time-signature change at `tick` goes when `[start, end)` is deleted (#962);
-/// `None` when it goes with the range.
-fn tick_after_delete(tick: Tick, start: i64, end: i64) -> Option<Tick> {
-    let t = tick.get();
-    if t < start {
-        Some(tick)
-    } else if t < end {
-        None
-    } else {
-        Some(Tick(t - (end - start)))
+/// The changes of one kind (keys, time signatures) after `[start, end)` is deleted (#962), in
+/// order: each with the tick it stood at, the tick it goes to and its value. The music from
+/// `end` on keeps the value it had: the last change of the range, or the one at `end`, goes to
+/// `start`, or becomes the starting value when that is tick 0, unless it restates the value in
+/// force there; the others of the range go. Answers the starting value first.
+fn changes_after_delete<T: Copy + PartialEq>(
+    mut first: T,
+    changes: impl Iterator<Item = (Tick, T)>,
+    start: i64,
+    end: i64,
+) -> (T, Vec<(Tick, Tick, T)>) {
+    let mut at_cut = None;
+    let (mut before, mut after) = (Vec::new(), Vec::new());
+    for (tick, value) in changes {
+        let t = tick.get();
+        if t < start {
+            before.push((tick, tick, value));
+        } else if t <= end {
+            at_cut = Some((tick, value));
+        } else {
+            after.push((tick, Tick(t - (end - start)), value));
+        }
     }
+    if let Some((tick, value)) = at_cut {
+        let in_force = before.last().map_or(first, |(_, _, value)| *value);
+        if start == 0 {
+            first = value;
+        } else if value != in_force {
+            before.push((tick, Tick(start), value));
+        }
+    }
+    before.append(&mut after);
+    (first, before)
 }
 
 fn insert_time(
@@ -3733,28 +3757,33 @@ fn delete_time(
             (id.clone(), Tick(if t >= end { t - length } else { start }))
         })
         .collect();
-    // The key and time-signature changes inside the range go, the later ones move back; one
-    // that lands on tick 0 becomes the starting one (#962).
-    let mut keys = KeysRecord {
-        scale: project.scale,
-        changes: Vec::new(),
+    // What follows the cut keeps its key and its signature (#962).
+    let (scale, changes) = changes_after_delete(
+        project.scale,
+        project.key_changes.iter().map(|c| (c.tick, c.scale)),
+        start,
+        end,
+    );
+    let keys = KeysRecord {
+        scale,
+        changes: changes
+            .into_iter()
+            .map(|(_, tick, scale)| KeyChange { tick, scale })
+            .collect(),
     };
-    for change in &project.key_changes {
-        match tick_after_delete(change.tick, start, end) {
-            Some(Tick::ZERO) => keys.scale = change.scale,
-            Some(tick) => keys.changes.push(KeyChange { tick, ..*change }),
-            None => {}
-        }
-    }
-    let mut signature = project.time_signature();
-    let mut moved = Vec::new();
-    for change in project.signature_changes() {
-        match tick_after_delete(change.tick, start, end) {
-            Some(Tick::ZERO) => signature = change.signature,
-            Some(tick) => moved.push((change.tick, MeterPoint { tick, ..*change })),
-            None => {}
-        }
-    }
+    let (signature, changes) = changes_after_delete(
+        project.time_signature(),
+        project
+            .signature_changes()
+            .iter()
+            .map(|c| (c.tick, c.signature)),
+        start,
+        end,
+    );
+    let moved: Vec<_> = changes
+        .into_iter()
+        .map(|(origin, tick, signature)| (origin, MeterPoint { tick, signature }))
+        .collect();
     let meter = check_moved(project, "to", signature, &moved)?;
     commit_time(
         state,

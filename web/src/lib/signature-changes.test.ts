@@ -159,11 +159,25 @@ describe('the time edits move the changes (#962)', () => {
     signatureRefusal(command, { code: 'invalid', field: 'length', message: 'x' }, meter)
   const ticks = (meter: Meter, command: Parameters<typeof meterAfterTime>[1]) => meterAfterTime(meter, command)?.after.map((p) => p.tick)
 
-  it('as the core does: from the point on, out with the range, the first one to the start', () => {
+  it('as the core does: from the point on; a deletion keeps the signature of what follows', () => {
     expect(ticks(SONG, insertTime(7680, BAR))).toEqual([0, 7680 + BAR, 13440 + BAR])
     expect(ticks(SONG, insertTime(7681, 2880))).toEqual([0, 7680, 13440 + 2880])
     expect(ticks(SONG, insertTime(0, BAR))).toEqual([0, 7680 + BAR, 13440 + BAR])
-    expect(ticks(SONG, deleteTime(7680, 13440))).toEqual([0, 7680])
+    // 4/4 lands on 4/4: not restated. Inside the range: the last change moves to its start.
+    expect(meterAfterTime(SONG, deleteTime(7680, 13440))).toEqual({ after: [SONG[0]], origins: [0] })
+    expect(ticks(SONG, deleteTime(7680, 10560))).toEqual([0, 7680, 10560])
+    expect(meterAfterTime(SONG, deleteTime(BAR, 13441))).toEqual({ after: [SONG[0]], origins: [0] })
+    expect(meterAfterTime(SONG, deleteTime(10560, 14400))).toEqual({
+      after: [SONG[0], SONG[1], { tick: 10560, signature: C }],
+      origins: [0, 7680, 13440],
+    })
+    expect(meterAfterTime(SONG, deleteTime(0, 10560))).toEqual({
+      after: [
+        { tick: 0, signature: S68 },
+        { tick: 2880, signature: C },
+      ],
+      origins: [0, 13440],
+    })
     expect(meterAfterTime(SONG, deleteTime(0, 7680))).toEqual({
       after: [
         { tick: 0, signature: S68 },
@@ -178,9 +192,12 @@ describe('the time edits move the changes (#962)', () => {
     expect(refused(insertTime(BAR, 960))).toEqual(bar(3))
     // The 4/4 change of bar 5, left two thirds into a bar; its new tick would be bar 6's.
     expect(refused(insertTime(13440, BAR))).toEqual(bar(5))
-    // The 6/8 change goes, 4/4 would come back inside a 4/4 bar: its old bar, not the one where it lands.
-    expect(refused(deleteTime(7680, 10560))).toEqual(bar(5))
-    expect(refused(deleteTime(0, 10560))).toEqual(bar(5))
+    // The 6/8 change, pulled inside a bar of 4/4: its old bar, not the one where it lands.
+    expect(refused(deleteTime(BAR + 960, 10560))).toEqual(bar(3))
+    expect(refused(deleteTime(BAR + 960, 7680))).toEqual(bar(3))
+    // Pulled to a bar line with part of a 6/8 bar gone: the 4/4 change after it.
+    expect(refused(deleteTime(0, 7680 + 480))).toEqual(bar(5))
+    expect(refused(deleteTime(7680, 10560))).toBeNull()
     expect(refused(insertTime(BAR, BAR))).toBeNull()
   })
   it('says nothing of the bars for what the core refuses first, nor for a change already off a bar line', () => {

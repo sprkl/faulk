@@ -12,7 +12,8 @@
 //! - A change is identified by its tick. `set` on an occupied tick replaces it; `move` onto
 //!   an occupied tick is refused, so that every undo is a plain inverse command.
 //! - Time edits (`arrangement.insert_time`, `delete_time`) move them with the time, like the
-//!   section markers, and a deletion removes those inside its range (#962). They may leave
+//!   section markers; what follows a deletion keeps its key: the last change of the range goes
+//!   to its start, the others go (#962). They may leave
 //!   one inside a bar, where it still applies from its tick; `set` then replaces it there, and
 //!   the inverse of its `move` or `remove` is `arrangement.restore_time`, which puts it back
 //!   inside its bar.

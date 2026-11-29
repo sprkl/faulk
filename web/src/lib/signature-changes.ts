@@ -72,35 +72,37 @@ export function meterAfter(meter: Meter, command: Command): Meter | null {
 }
 
 /**
- * The meter inserting or deleting time leaves (#962, the rule of the core: a change from the insertion point on moves, one inside a
- * deleted range goes, one that lands on tick 0 becomes the starting signature), with the tick each point stood at; `null` for
- * another command, or a time edit the core refuses before it looks at the bars.
+ * The meter inserting or deleting time leaves (#962, the rule of the core: a change from the insertion point on moves; what follows
+ * a deletion keeps its signature, so the last change of the range, or the one at its end, goes to its start, unless it restates the
+ * signature in force there, and becomes the starting one at tick 0), with the tick each point stood at; `null` for another command,
+ * or a time edit the core refuses before it looks at the bars.
  */
 export function meterAfterTime(meter: Meter, command: Command): { after: Meter; origins: number[] } | null {
   const m = meterOf(meter)
-  let shift: (tick: number) => number | null
+  const after = [m[0]!]
+  const origins = [0]
+  const put = (origin: number, tick: number, signature: Signature) => {
+    after.push({ tick, signature })
+    origins.push(origin)
+  }
   if (command.type === 'arrangement.insert_time') {
     const { at, length } = command
     if (at < 0 || length < 1 || at + length > MAX_TICK) return null
-    shift = (tick) => (tick >= at ? tick + length : tick)
+    for (const p of m.slice(1)) {
+      const tick = p.tick >= at ? p.tick + length : p.tick
+      if (tick > MAX_TICK) return null
+      put(p.tick, tick, p.signature)
+    }
   } else if (command.type === 'arrangement.delete_time') {
     const { from, to } = command
     if (from < 0 || to <= from || to > MAX_TICK) return null
-    shift = (tick) => (tick < from ? tick : tick < to ? null : tick - (to - from))
+    const changes = m.slice(1)
+    for (const p of changes) if (p.tick < from) put(p.tick, p.tick, p.signature)
+    const cut = changes.findLast((p) => p.tick >= from && p.tick <= to)
+    if (cut && from === 0) after[0] = { tick: 0, signature: cut.signature }
+    else if (cut && !same(cut.signature, after[after.length - 1]!.signature)) put(cut.tick, from, cut.signature)
+    for (const p of changes) if (p.tick > to) put(p.tick, p.tick - (to - from), p.signature)
   } else return null
-  const after = [m[0]!]
-  const origins = [0]
-  for (const p of m.slice(1)) {
-    const tick = shift(p.tick)
-    if (tick === null) continue
-    if (tick > MAX_TICK) return null
-    const point = { tick, signature: p.signature }
-    if (tick === 0) after[0] = point
-    else {
-      after.push(point)
-      origins.push(p.tick)
-    }
-  }
   return { after, origins }
 }
 

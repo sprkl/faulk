@@ -299,11 +299,20 @@ test('inserted and deleted bars move the key and signature changes with the time
   await back()
   expect((await meter(page))[0]!.signature).toEqual({ numerator: 4, denominator: 4 })
 
-  // The whole 6/8 section: its change and the key change at its start go, the 4/4 one takes its place.
+  // The first 6/8 bar, with both changes: what follows stays in 6/8 and in D dorian.
+  await deleteTicks(page, 2 * BAR, 2 * BAR + BAR_6_8)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + BAR_6_8])
+  expect(await ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
+  await back()
+  // From bar 2 to the middle of the 6/8 section: both changes move to the start of the cut.
+  await deleteTicks(page, BAR, 2 * BAR + BAR_6_8)
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([BAR, BAR + BAR_6_8])
+  expect(await ticksOf(page, 'arr-key-change')).toEqual([BAR])
+  await back()
+  // The whole 6/8 section: 4/4 goes on, nothing restates it; the key of what follows stays.
   await deleteTicks(page, 2 * BAR, 2 * BAR + 2 * BAR_6_8)
-  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR])
-  await expect.poll(() => ticksOf(page, 'arr-key-change')).toEqual([])
-  await expect(changes(page)).toHaveText('4/4')
+  await expect.poll(() => ticksOf(page, 'arr-signature-change')).toEqual([])
+  expect(await ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
   await back()
   expect(errors).toEqual([])
 })
@@ -311,11 +320,11 @@ test('inserted and deleted bars move the key and signature changes with the time
 test('deleting bars that would leave a later signature change inside a bar is refused and names its bar, in French too (#962)', async ({ page }) => {
   const { errors } = watch(page)
   await start(page, 'fr')
-  await page.getByTestId('arr-snap').selectOption('bar')
+  await page.getByTestId('arr-snap').selectOption('beat')
   await songWithChanges(page)
-  // The first 6/8 bar and its change go, one 6/8 bar stays: the 4/4 of bar 5 would come back inside a bar of 4/4.
-  await deleteTicks(page, 2 * BAR, 2 * BAR + BAR_6_8)
-  await expect(page.getByTestId('refusal-toast')).toContainText('mesure 5')
+  // From the second beat of bar 2 into the 6/8 section: its change would move inside a bar of 4/4.
+  await deleteTicks(page, BAR + 960, 2 * BAR + BAR_6_8)
+  await expect(page.getByTestId('refusal-toast')).toContainText('mesure 3')
   expect(await ticksOf(page, 'arr-signature-change')).toEqual([2 * BAR, 2 * BAR + 2 * BAR_6_8])
   expect(await ticksOf(page, 'arr-key-change')).toEqual([2 * BAR])
   expect(errors).toEqual([])

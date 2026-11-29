@@ -13,8 +13,8 @@
 //!   [`engine::time::Meter`]), at most 2^40 ticks; one change per tick; at most
 //!   [`MAX_SIGNATURE_CHANGES`].
 //! - Changes are stored at their tick; only the time edits (`arrangement.insert_time`,
-//!   `delete_time`) move them, with the time, and a deletion removes those inside its range
-//!   (#962). An edit of the meter (this module's, `transport.set_time_signature`, a time
+//!   `delete_time`) move them, with the time; what follows a deletion keeps its signature: the
+//!   last change of the range goes to its start, the others go (#962). An edit of the meter (this module's, `transport.set_time_signature`, a time
 //!   edit) that would leave a later
 //!   time-signature change that starts a bar off a bar line is refused with a message
 //!   naming its bar ([`check_meter`], [`check_moved`]). `arrangement.restore_time` (the
