@@ -5520,6 +5520,12 @@ subject?: (Subject | null)
  */
 export interface Subject {
 /**
+ * Where a time edit happened (#978), as a position in bars and beats the way the page
+ * types it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the
+ * command: the start of the inserted time or of the deleted range (whose end is `to`).
+ */
+at?: (string | null)
+/**
  * How many objects it acted on: placements deleted, notes added, tracks muted.
  */
 count: number
@@ -5548,7 +5554,8 @@ to?: (string | null)
  */
 unnamed: number[]
 /**
- * The value a parameter was set to, in the unit the device declares.
+ * The value a parameter was set to, in the unit the device declares; for inserted
+ * time, its length in bars of the signature in force before its position.
  */
 value?: (number | null)
 /**

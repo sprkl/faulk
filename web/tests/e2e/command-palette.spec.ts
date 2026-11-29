@@ -368,7 +368,7 @@ test.describe('the palette for a musician (#926)', () => {
     await expect(form.locator('#palette-field-kind option', { hasText: 'Piste audio' })).toHaveCount(1)
     await expect(form.locator('#palette-field-instrument option', { hasText: 'Oscillator' })).toHaveCount(1)
     await expect(form.locator('#palette-field-color option', { hasText: 'Corail' })).toHaveCount(1)
-    await expect(form.getByText('Tapez null')).toHaveCount(0)
+    await expect(form.getByText('Tape null')).toHaveCount(0)
     await form.locator('#palette-field-kind').selectOption({ label: 'Piste MIDI' })
     await form.locator('#palette-field-color').selectOption({ label: 'Autre (#rrggbb)' })
     await form.locator('#palette-field-color-other').fill('#12ab34')
@@ -410,3 +410,77 @@ test.describe('the palette for a musician (#926)', () => {
     await expect(page.locator('[role="option"][data-command="history.undo"]')).toBeVisible()
   })
 })
+
+// #978: "Insert time" and "Delete time" start at the playhead's bar, say what is kept at the end of a deletion, and the history
+// and the undo notice say them in words, in the language of the page.
+for (const [lang, insertName, deleteName, positionLabel, keptHint, inserted, deleted, undone] of [
+  [
+    'en',
+    'insert time',
+    'delete time',
+    'Position (bar.beat)',
+    'The position typed here is kept: with a start of 41, 45 removes bars 41 to 44.',
+    'Insert 2 bars at bar 3',
+    'Delete bars 3 to 4',
+    'Undone: Delete bars 3 to 4',
+  ],
+  [
+    'fr',
+    'insérer du temps',
+    'supprimer du temps',
+    'Position (mesure.temps)',
+    'La position tapée ici est conservée : si tu pars de 41, 45 supprime les mesures 41 à 44.',
+    'Insérer 2 mesures à la mesure 3',
+    'Supprimer les mesures 3 à 4',
+    'Annulé : Supprimer les mesures 3 à 4',
+  ],
+] as const) {
+  test(`in ${lang}: the time edits start at the playhead's bar, say what is kept, and are named in the history (#978)`, async ({ page }) => {
+    test.setTimeout(120_000)
+    const { errors } = watch(page)
+    await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    test.skip(
+      (await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function',
+      'the command hook exists in the dev server only',
+    )
+    // A clip far in the song gives the time edits something to move; the playhead goes to the middle of bar 3.
+    await page.evaluate(() => {
+      const w = window as unknown as { __faulkRun(c: object): void; __faulkView(): { project: { tracks: Record<string, unknown> } } }
+      const track = Object.keys(w.__faulkView().project.tracks)[0]!
+      w.__faulkRun({ type: 'clip.create', track, at: { at: 'arrangement', start: 10 * 3840 } })
+      w.__faulkRun({ type: 'transport.seek', tick: 2 * 3840 + 1000 })
+    })
+    await expect.poll(() => page.getByTestId('transport-position').innerText()).toMatch(/^0?3\./)
+
+    const form = page.getByTestId('palette-form')
+    await page.keyboard.press('Control+k')
+    await search(page).fill(insertName)
+    await page.keyboard.press('Enter')
+    await expect(form.locator('label').filter({ hasText: positionLabel })).toHaveCount(1)
+    await expect(form.locator('input[data-field]').first()).toHaveValue('3')
+    await form.locator('input[data-field]').nth(1).fill('2')
+    await page.keyboard.press('Enter')
+    await expect(palette(page)).toBeHidden()
+
+    await page.keyboard.press('Control+k')
+    await search(page).fill(deleteName)
+    await page.keyboard.press('Enter')
+    await expect(form.locator('input[data-field]').first()).toHaveValue('3')
+    await expect(form.locator('.note').filter({ hasText: keptHint })).toHaveCount(1)
+    await form.locator('input[data-field]').nth(1).fill('5')
+    await page.keyboard.press('Enter')
+    await expect(palette(page)).toBeHidden()
+
+    await page.getByTestId('panel-history').click()
+    const rows = page.getByTestId('history-entry')
+    await expect(rows.first()).toContainText(deleted)
+    await expect(rows.nth(1)).toContainText(inserted)
+    await page.getByTestId('nav-arrangement').click()
+    await page.keyboard.press('Control+z')
+    await expect(page.getByTestId('arr-said')).toHaveText(undone)
+    expect(errors).toEqual([])
+  })
+}

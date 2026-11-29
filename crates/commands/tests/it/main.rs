@@ -58,3 +58,4 @@ mod sidechain;
 mod time_changes;
 mod track;
 mod transport;
+mod undo_off_bar;

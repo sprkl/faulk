@@ -111,13 +111,15 @@ describe('the gestures of the registry (#926)', () => {
   /**
    * The lines of the registry that are neither a gesture nor a command of the palette, with why. A key that needs a focus
    * (an item, a cursor, a lane, a point, a note, a slider) acts on what holds it, which the palette cannot give; the rest is
-   * a key the page reads itself.
+   * a key the page reads itself; `palette` is a line that has no key and points at the palette (#978).
    */
-  const NOT_IN_PALETTE: Readonly<Record<string, 'focus' | 'keys' | 'later'>> = {
+  const NOT_IN_PALETTE: Readonly<Record<string, 'focus' | 'keys' | 'later' | 'palette'>> = {
     'shortcut.renameProject': 'focus',
     'shortcut.views': 'keys',
     'shortcut.tap': 'later',
     'shortcut.palette': 'keys',
+    'shortcut.timeInsert': 'palette',
+    'shortcut.timeDelete': 'palette',
     'shortcut.tab': 'keys',
     'shortcut.cancel': 'keys',
     'shortcut.typing': 'keys',

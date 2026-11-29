@@ -46,7 +46,7 @@ fn undone(f: &Fixture) -> State {
 
 /// One example of every command (at least), with the state it runs from.
 /// `every_command_has_an_example` keeps it complete; the harness checks each.
-fn examples() -> Vec<(Command, State)> {
+pub(crate) fn examples() -> Vec<(Command, State)> {
     let f = fixture();
     let on = |c: Command| (c, f.state.clone());
     vec![
@@ -260,7 +260,7 @@ fn examples() -> Vec<(Command, State)> {
 
 /// The context an example runs in: the default one, and for `project.analyze_render` the
 /// measures a host would have staged for the range the command asks for.
-fn context_for(command: &Command, state: &State) -> commands::Context {
+pub(crate) fn context_for(command: &Command, state: &State) -> commands::Context {
     let mut ctx = context();
     if let Command::Project(project::Command::AnalyzeRender { from_bar, to_bar }) = command {
         let plan = commands::export::analysis_plan(&state.project, *from_bar, *to_bar).unwrap();

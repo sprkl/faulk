@@ -866,7 +866,7 @@ for (const lang of ['en', 'fr'] as const) {
       selected: 'Note sélectionnée',
       pasted: 'Collé : 3 notes à la mesure 2 temps 1',
       none: 'Rien n’a été collé : ces notes sont déjà là',
-      empty: 'Rien à coller : copiez d’abord des notes',
+      empty: 'Rien à coller : copie d’abord des notes',
       bar: 'mesure',
       beat: 'temps',
       ends: 'Amener le curseur libre au début ou à la fin du clip',
