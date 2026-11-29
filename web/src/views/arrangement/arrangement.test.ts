@@ -152,6 +152,22 @@ describe('audio blocks (AU-6)', () => {
     expect(passes[2]!.from).toBe(4410)
   })
 
+  it('counts the passes of a long looped placement from the first one in sight (#996)', () => {
+    // A 0.1 s loop played for 10 minutes: far more than 256 passes, of which the view sees the one at 8 minutes.
+    const [b] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    const long = { ...b!.audio!, offset: 0, frames: 44100 * 600 }
+    const seen = 44100 * 480
+    const passes = audioPasses(long, 256, seen)
+    expect(passes.length).toBeLessThanOrEqual(256)
+    // The first pass listed is the one that holds the frame, whole loops from there on.
+    expect(passes[0]!.at).toBeLessThanOrEqual(seen)
+    expect(passes[0]!.at + passes[0]!.frames).toBeGreaterThan(seen)
+    expect(passes[0]!.from).toBe(0)
+    expect(passes[1]!.at).toBe(passes[0]!.at + 4410)
+    // Without `seen`, the first 256 passes only.
+    expect(audioPasses(long).at(-1)!.at).toBeLessThan(256 * 4410)
+  })
+
   it('moves an audio clip to an audio track only, a MIDI clip to a MIDI track only', () => {
     const blocksBoth = blocksOf([entry('m', 0, { c: midi() }, { p: place('c', 0, 3840) }), { ...audioEntry(), id: 'a', index: 1 }], 120)
     const tracks = [

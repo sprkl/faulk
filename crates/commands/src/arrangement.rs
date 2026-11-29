@@ -14,13 +14,15 @@
 //! - **An audio placement (AU-6)** plays `length` frames of an audio clip of its track from
 //!   the clip's frame `offset`, from the timeline tick `start`; its end is `start` plus those
 //!   frames at the project's tempo (at least one tick). It stays inside its clip (`offset +
-//!   length` at most the clip's frames), looped or not: a looped clip's placement plays the
-//!   loop for that length. Every command below takes audio placements under the same rules,
+//!   length` at most the clip's frames) unless its clip has a loop (#996): the placement
+//!   then plays the clip's start once and the loop round and round for that length, as the
+//!   launch grid plays it. Every command below takes audio placements under the same rules,
 //!   cut in whole frames: a cut at tick `t` keeps the frames that play before `t`
 //!   (`floor(t × frames per tick)`, the player's rule) on the left, the rest from there on the
 //!   right (trimmed at the front so it never ends past where it did, through the clip's
 //!   loop), so a cut never makes an overlap or plays a frame twice; a part where not even one
-//!   frame fits goes. An edge resized past the clip stops at its first or last frame. A clip
+//!   frame fits goes. An edge resized past the clip stops at its first or last frame, the end
+//!   of a looped clip's placement apart. A clip
 //!   only moves to a track of its kind (MIDI to MIDI, audio to audio). The commands that
 //!   change what an audio span measures without putting a placement down refuse to make an
 //!   overlap or a span past its clip (#703): `clip.audio.set_range`; `transport.set_tempo` never
@@ -625,7 +627,8 @@ domain! {
     /// (a record with `frames`) and the clips it brings back are audio ones (`audio_clips`,
     /// a snapshot as `clip.restore_audio` takes; `clips` is refused there, and `audio_clips`
     /// in a MIDI track); an audio placement must end inside its clip (`offset + length` at
-    /// most the clip's frames) and never overlap another placement of the track.
+    /// most the clip's frames), unless the clip has a loop, which plays on (#996), and never
+    /// overlap another placement of the track.
     /// Undo: the restore of what it changed.
     "arrangement.restore" (kind = "edit", undo = "inverse", destructive = false)
     Restore { edits: Vec<TrackEdit> } => {};

@@ -4,7 +4,7 @@ import { engineUp, watch } from './support'
 
 // #996: a scene whose audio clip has a loop is sent to the arrangement as one placement that plays its start once, then its
 // loop, to the end of the section; "Lengthen to" prolongs the loop in one history entry and one undo gives the end back. The
-// loop's returns are marked on the placement (`data-passes` of the arrangement, the marks drawn on the canvas). Real worklet,
+// loop's returns are marked on the placement (`data-loop-marks` of the arrangement, the marks drawn on the canvas). Real worklet,
 // engine and project core; the console stays clean.
 
 test.describe.configure({ timeout: 240_000 })
@@ -62,6 +62,8 @@ test('a looped audio clip sent with its scene is one placement, lengthened round
 
   // The placement shows where the loop starts again, and is drawn with its waveform.
   await expect.poll(async () => Number(await page.getByTestId('arr-stage').getAttribute('data-waveforms')), { timeout: 15_000 }).toBe(1)
+  // The intro once, then the loop returns about every 0.23 s: well over three marks in the four seconds.
+  await expect.poll(async () => Number(await page.getByTestId('arr-stage').getAttribute('data-loop-marks'))).toBeGreaterThan(3)
   await page.screenshot({ path: test.info().outputPath('looped-section.png') })
 
   // "Lengthen to" bar 5 prolongs the loop: still one placement, longer, one entry; one undo gives the end back.

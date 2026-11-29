@@ -1,6 +1,7 @@
 //! #996: a looped audio clip sent to the arrangement with its scene (`arrangement.place_scene`)
-//! plays its start once, then its loop, to the end of the section: the export of the section is
-//! the playback of the scene in the launch grid, sample for sample, over the same time. The
+//! plays its start once, then its loop, to the end of the section, and a looped MIDI clip of the
+//! same scene plays its notes round its loop: the export of the section is the playback of the
+//! scene in the launch grid, sample for sample, over the same time. The
 //! engine reads the file through the disk planner, served from the blobs
 //! ([`test_support::Disk`]).
 
@@ -59,7 +60,8 @@ fn disk() -> Disk {
     d
 }
 
-/// A session whose audio track holds the looped file in the slot of scene A.
+/// A session whose audio track holds the looped file, and whose synth track holds a one-bar
+/// looped clip of two notes, in the slots of scene A.
 fn grid() -> (Session, SceneId) {
     let mut s = Session::single_synth();
     let track = match s.exec(cmd(json!({"type": "track.create", "kind": "audio"}))) {
@@ -87,6 +89,24 @@ fn grid() -> (Session, SceneId) {
     s.run(cmd(json!({
         "type": "clip.audio.set_loop", "clip": clip,
         "looping": {"start": LOOP.0, "end": LOOP.1}
+    })));
+    let synth = commands::testing::fixture().track;
+    let midi = match s.exec(cmd(json!({
+        "type": "clip.create", "track": synth, "length": 3840,
+        "at": {"at": "slot", "scene": scene}
+    }))) {
+        Output::Clip(clip::Output::Create { clip, .. }) => clip,
+        other => panic!("{other:?}"),
+    };
+    let note = |start: i64, pitch: u8| {
+        json!({"start": start, "pitch": pitch, "length": 1500, "velocity": 100,
+               "cents": 0, "chance": 100, "repeat": 1})
+    };
+    s.run(cmd(json!({
+        "type": "clip.notes.add", "clip": midi, "notes": [note(0, 48), note(1920, 55)]
+    })));
+    s.run(cmd(json!({
+        "type": "clip.set_loop", "clip": midi, "looping": {"start": 0, "end": 3840}
     })));
     (s, scene)
 }
@@ -130,11 +150,8 @@ fn a_looped_audio_clip_sent_to_the_arrangement_is_exported_as_the_grid_plays_it(
     else {
         panic!("{out:?}")
     };
-    assert_eq!(
-        (placements.len(), length.get()),
-        (1, SECTION),
-        "one placement"
-    );
+    // One placement per clip: the audio clip is not placed again and again.
+    assert_eq!((placements.len(), length.get()), (2, SECTION));
     let settings = ExportSettings {
         bit_depth: ExportBitDepth::Float32,
         sample_rate: RATE,

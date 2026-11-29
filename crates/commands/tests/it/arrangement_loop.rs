@@ -191,6 +191,56 @@ fn a_looped_audio_placement_is_lengthened_round_its_loop_and_an_unlooped_one_sti
 }
 
 #[test]
+fn the_loop_of_a_clip_whose_placement_plays_past_it_cannot_be_cleared() {
+    let (mut s, f) = looped_audio_scene();
+    place_scene(&mut s, &f, 40 * BAR, true, None);
+    let clear = a_clip(commands::clip::Command::AudioSetLoop {
+        clip: f.audio_clip.clone(),
+        looping: None,
+    });
+    let error = commands::testing::check_refusal(&clear, &s, &commands::testing::context())
+        .expect("the loop is kept");
+    assert_eq!(error.code(), "invalid");
+    // Moving the loop is fine; and once the placement ends inside the clip, so is clearing it.
+    run(
+        &a_clip(commands::clip::Command::AudioSetLoop {
+            clip: f.audio_clip.clone(),
+            looping: Some(FrameLoop {
+                start: Frame::new(1_000),
+                end: Frame::new(2_000),
+            }),
+        }),
+        &mut s,
+        &mut fresh_context(),
+    )
+    .unwrap();
+    let id = s.project.tracks[&f.audio_track]
+        .placements
+        .keys()
+        .next()
+        .unwrap()
+        .clone();
+    run(
+        &a(arrangement::Command::Resize {
+            placement: id,
+            edge: Edge::End,
+            to: Tick(40 * BAR + 480),
+            if_occupied: Default::default(),
+            clip_length: None,
+        }),
+        &mut s,
+        &mut fresh_context(),
+    )
+    .unwrap();
+    run(&clear, &mut s, &mut fresh_context()).unwrap();
+    s.project.validate().unwrap();
+}
+
+fn a_clip(command: commands::clip::Command) -> Command {
+    Command::Clip(command)
+}
+
+#[test]
 fn a_split_of_the_looped_placement_resumes_round_the_loop_and_undoes() {
     let (mut s, f) = looped_audio_scene();
     let start = 40 * BAR;

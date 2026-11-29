@@ -160,15 +160,17 @@ export function blocksOf(entries: readonly TrackEntry[], bpm = 120): Block[] {
   return entries.flatMap((entry) => blocksOfTrack(entry, bpm)).sort((a, b) => a.row - b.row || a.start - b.start || (a.id < b.id ? -1 : 1))
 }
 
-/**
- * The passes of an audio block's read through its clip (AU-6), the player's rule: from the placement's offset straight
- * to the clip's loop end, then round the loop, until the placement's frames are played. Each pass: the frame of the
- * block where it starts (from the block's first), the clip frame it reads from, and how many frames. At most `max`.
- */
 /** Whether the clip of an audio part has a valid loop (the player's rule): its placement may play past the clip's end. */
 export const loops = (audio: AudioPart): boolean => !!audio.looping && audio.looping.start < audio.looping.end && audio.looping.end <= audio.clipFrames
 
-export function audioPasses(audio: AudioPart, max = 256): { at: number; from: number; frames: number }[] {
+/**
+ * The passes of an audio block's read through its clip (AU-6), the player's rule: from the placement's offset straight
+ * to the clip's loop end, then round the loop, until the placement's frames are played. Each pass: the frame of the
+ * block where it starts (from the block's first), the clip frame it reads from, and how many frames. At most `max`,
+ * counted from the first pass that ends after the block's frame `seen` (a long placement of a short loop, #996: what
+ * scrolled away is skipped, not counted).
+ */
+export function audioPasses(audio: AudioPart, max = 256, seen = 0): { at: number; from: number; frames: number }[] {
   const out: { at: number; from: number; frames: number }[] = []
   const loop = loops(audio) ? audio.looping : null
   let at = 0
@@ -178,10 +180,13 @@ export function audioPasses(audio: AudioPart, max = 256): { at: number; from: nu
     const upto = loop && from < loop.end ? loop.end : audio.clipFrames
     const frames = Math.min(audio.frames - at, upto - from)
     if (frames <= 0) break
-    out.push({ at, from, frames })
+    if (at + frames > seen) out.push({ at, from, frames })
     at += frames
     if (!loop) break
     from = loop.start
+    // Every pass from here on is one whole loop: those that end before `seen` are jumped over at once.
+    const period = loop.end - loop.start
+    if (at + period <= seen) at += Math.floor((seen - at) / period) * period
   }
   return out
 }

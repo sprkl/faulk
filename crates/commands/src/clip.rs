@@ -248,8 +248,9 @@ domain! {
     /// the new length in the same command; a growing placement stops at the start of the
     /// next placement of its track; a placement that plays only part of the clip is left
     /// alone, and the command is refused when that would leave one ending past the new
-    /// length (an audio placement always ends inside its clip) or overlapping another
-    /// placement of the track: move or resize it first. Refused for a MIDI clip. Undo: set
+    /// length (this command keeps an audio placement inside its clip, a looped clip's too,
+    /// whose placement may play on past it after #996) or overlapping another placement of
+    /// the track: move or resize it first. Refused for a MIDI clip. Undo: set
     /// the range back, with the lengths of the placements.
     "clip.audio.set_range" (kind = "edit", undo = "inverse", destructive = false)
     AudioSetRange {
@@ -292,7 +293,9 @@ domain! {
     /// Set an audio clip's loop: `{"start": <frame>, "end": <frame>}` in frames from the
     /// clip's start (not from the file's), with `0 <= start < end <= frames` (the clip's
     /// length in frames), or `null` for no loop. Refused for a MIDI clip (`clip.set_loop`
-    /// sets its loop in ticks). Undo: set the previous loop back.
+    /// sets its loop in ticks), and refused when clearing the loop of a clip that has a
+    /// placement ending past the clip (one the loop plays on, #996): resize it first. Undo:
+    /// set the previous loop back.
     "clip.audio.set_loop" (kind = "edit", undo = "inverse", destructive = false)
     AudioSetLoop {
         clip: ClipId,
@@ -2163,6 +2166,22 @@ fn audio_set_loop(
     let output = Output::AudioSetLoop { previous };
     if previous == new {
         return Ok(unchanged(output));
+    }
+    // A placement longer than its clip plays on round the loop (#996): without one it would repeat
+    // the whole clip, intro included, and no restore could bring it back.
+    if new.is_none()
+        && let Some((id, _)) = track.placements.iter().find(|(_, p)| {
+            p.clip == *clip_id
+                && matches!(p.span, Span::Frames { length, offset }
+                    if offset.get().saturating_add(length.get()) > parts.frames.get())
+        })
+    {
+        return Err(invalid(
+            "looping",
+            format!(
+                "placement {id} plays past the end of the clip, round its loop: resize it to end inside the clip before clearing the loop"
+            ),
+        ));
     }
     *audio_content(track, clip_id)?.3 = new;
     Ok(edited(
