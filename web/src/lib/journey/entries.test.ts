@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { audioUrl, collect, ENTRIES, entryErrors, folderOf, midiUrl, packUrl, sheetUrl } from './entries'
+import { audioUrl, collect, ENTRIES, entryErrors, folderOf, midiUrl, packUrl, sectionBeats, sheetUrl } from './entries'
 import type { JourneyEntry } from './types'
 
 const files = readdirSync(new URL('./entries/', import.meta.url)).filter((f) => f.endsWith('.ts'))
@@ -66,6 +66,26 @@ describe('journey entries', () => {
     expect(broken({ journal: 'https://github.com/sprkl/faulk/issues/361#issuecomment-1' })[0]).toMatch(/^journal/)
     expect(broken({ tracks: [{ name: 'Bass', color: 'red' }] })[0]).toMatch(/^tracks\[0\]: colour/)
     expect(broken({ sections: [{ name: { en: 'A', fr: 'A' }, bars: 3, parts: 1 }] })).toEqual([`sections: 3 bars, the entry says ${base.bars}`])
+  })
+
+  it('takes a section length in beats as optional: a positive whole number, else bars × 4 (#1012)', () => {
+    const [first, ...rest] = base.sections
+    const withBeats = (beats: number | undefined) => broken({ sections: [{ ...first, beats }, ...rest] })
+    expect(withBeats(undefined)).toEqual([])
+    expect(withBeats(first.bars * 4 - 2)).toEqual([])
+    for (const beats of [0, -4, 2.5, NaN]) expect(withBeats(beats)[0], String(beats)).toMatch(/^sections\[0\]: beats/)
+    expect(sectionBeats({ ...first, beats: undefined })).toBe(first.bars * 4)
+    expect(sectionBeats({ ...first, beats: 7 })).toBe(7)
+  })
+
+  it('states the length of the section of the bar of 2/4 of Crue: 62 beats, and no other section states one (#1012)', () => {
+    const crue = ENTRIES.find((en) => en.date === '2026-11-29')!
+    expect(crue.sections.map((s) => s.beats)).toEqual([undefined, undefined, undefined, undefined, 62, undefined, undefined, undefined])
+    // Bars 49 to 64: fifteen bars of four beats and the bar of 2/4.
+    expect(crue.sections[4].bars).toBe(16)
+    expect(crue.sections[4].bars * 4 - 2).toBe(62)
+    // The earlier entries are untouched: none of their sections has a length of its own.
+    for (const entry of ENTRIES.filter((en) => en.date !== '2026-11-29')) for (const s of entry.sections) expect(s.beats, folderOf(entry)).toBeUndefined()
   })
 
   it('throws on a bad set: an invalid entry, or two entries on one day', () => {

@@ -306,8 +306,9 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   const form = page.locator(`[data-fk-form="${await first.getAttribute('data-fk-stage-id')}"]`)
   const current = form.locator('li[aria-current]')
   const bpm = Number(await form.getAttribute('data-bpm'))
-  const bars = await form.locator('li').evaluateAll((lis) => lis.map((li) => Number((li as HTMLElement).dataset.bars)))
-  const startOf = (i: number) => (bars.slice(0, i).reduce((a, b) => a + b, 0) * 4 * 60) / bpm
+  // The sections' lengths in beats: not always four a bar (the bar of 2/4 of Crue, #1012).
+  const bars = await form.locator('li').evaluateAll((lis) => lis.map((li) => Number((li as HTMLElement).dataset.beats)))
+  const startOf = (i: number) => (bars.slice(0, i).reduce((a, b) => a + b, 0) * 60) / bpm
   const audio = first.locator('audio')
   // The seeks below stay inside the generated track: the form's length plus a margin.
   long = tone(Math.ceil(startOf(bars.length)) + 10, 8000)
@@ -325,6 +326,17 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   await expect(current).toHaveCount(1)
   await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOf(bars.length - 1) + 0.5)
   await expect(form.locator('li').nth(bars.length - 1)).toHaveAttribute('aria-current', 'true')
+
+  // The section after one that holds a bar of another time signature (Crue's bar of 2/4): its own beats, not four a bar (#1012).
+  const lengths = await form
+    .locator('li')
+    .evaluateAll((lis) => lis.map((li) => [Number((li as HTMLElement).dataset.bars), Number((li as HTMLElement).dataset.beats)]))
+  const odd = lengths.findIndex(([b, beats]) => beats !== b * 4)
+  if (odd >= 0 && odd < bars.length - 1) {
+    // Just after the end of the odd section, 0.2 s: with four beats a bar the mark would still be on the odd section.
+    await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOf(odd + 1) + 0.2)
+    await expect(form.locator('li').nth(odd + 1)).toHaveAttribute('aria-current', 'true')
+  }
 
   // Pause: the mark stays; a seek while paused still moves it.
   await first.locator('button[data-fk-play]').click()

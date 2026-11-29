@@ -3,7 +3,7 @@
  * one file there (and its folder in `sprkl/faulk-journey`); nothing else lists the entries.
  */
 
-import { MODES, TONICS, type JourneyEntry, type Localized } from './types'
+import { MODES, TONICS, type JourneyEntry, type JourneySection, type Localized } from './types'
 
 /**
  * Where the audio, MIDI and pack live: raw.githubusercontent.com, with open CORS, types by extension and no
@@ -44,6 +44,11 @@ const COLOR = /^#[0-9a-f]{6}$/i
 /** A style profile's name: one line, 1 to 40 characters, no space around it. */
 const STYLE = /^\S(?:[^\r\n\p{Zl}\p{Zp}]{0,38}\S)?$/u
 const JOURNAL = /^https:\/\/github\.com\/sprkl\/faulk\/issues\/362#issuecomment-\d+$/
+
+/** The length of a section in beats: the one it states, else four beats a bar (#1012). */
+export function sectionBeats(section: Pick<JourneySection, 'bars' | 'beats'>): number {
+  return section.beats ?? section.bars * 4
+}
 
 /** A real calendar day (`2026-02-30` is not). */
 function isDay(value: string): boolean {
@@ -96,6 +101,7 @@ export function entryErrors(entry: JourneyEntry, stem: string): string[] {
   entry.sections?.forEach((s, i) => {
     e.push(...localizedErrors(s.name, `sections[${i}].name`))
     if (!(Number.isInteger(s.bars) && s.bars > 0)) e.push(`sections[${i}]: bars ${s.bars}`)
+    if (s.beats !== undefined && !(Number.isInteger(s.beats) && s.beats > 0)) e.push(`sections[${i}]: beats ${s.beats} is not a positive whole number`)
     if (!(Number.isInteger(s.parts) && s.parts > 0)) e.push(`sections[${i}]: parts ${s.parts}`)
   })
   const sum = entry.sections?.reduce((n, s) => n + s.bars, 0) ?? 0
