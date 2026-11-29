@@ -3243,8 +3243,8 @@ fn restore(state: &mut State, edits: &[TrackEdit], exact: bool) -> Result<Out, C
     commit(state, works, || Output::Restore {})
 }
 
-/// The tracks of a restore as they will be, checked entirely.
-/// The tracks as `edits` leave them. `exact` (an inverse): what was there is written back
+/// The tracks of a restore as they will be, checked entirely (a refusal changes nothing).
+/// `exact` (an inverse): what was there is written back
 /// without the rules that a project may break when it opens ([`Command::Restore`]'s `exact`);
 /// the model's own (`Project::validate`) always hold.
 fn restore_works(
