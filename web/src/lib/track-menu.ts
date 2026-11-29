@@ -26,9 +26,9 @@ export function duplicateAndSelect({ project, ui, dispatcher }: TrackStores, ent
 
 /** Gives a track a height by name (#198). A folded track is unfolded: its height would change out of sight. */
 export function setHeight({ project, dispatcher }: TrackStores, entry: TrackEntry, preset: HeightPreset) {
-  const height = presetHeight(preset)
   if (project.folded.includes(entry.id)) dispatcher.run(foldTrack(entry.id, false))
-  if ((entry.track.height ?? null) !== height) dispatcher.run(setTrackHeight(entry.id, height))
+  // The same height records nothing: the core says whether it is (the menu may have been open for a while).
+  dispatcher.run(setTrackHeight(entry.id, presetHeight(preset)))
 }
 
 /**

@@ -42,6 +42,28 @@ async function start(page: Page, count: number) {
   return ids(page)
 }
 
+/** The folded tracks of the session files the browser keeps (the draft's), sorted. */
+function savedFolds(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    type Entry = FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> }
+    const found: string[] = []
+    const walk = async (dir: Entry) => {
+      for await (const entry of dir.values()) {
+        if (entry.kind === 'directory') await walk(entry as Entry)
+        else if (entry.name === 'session.json')
+          found.push(...((JSON.parse(await (await (entry as FileSystemFileHandle).getFile()).text()) as { folded?: string[] }).folded ?? []))
+      }
+    }
+    try {
+      await walk((await navigator.storage.getDirectory()) as Entry)
+    } catch {
+      // A file being written: read again at the next poll.
+      return []
+    }
+    return found.sort()
+  })
+}
+
 /** Puts one clip of two bars on each track, at bar `1 + i`. */
 async function clips(page: Page, tracks: string[]) {
   for (const [i, track] of tracks.entries()) await core(page).run({ type: 'clip.create', track, at: { at: 'arrangement', start: i * BAR }, length: 2 * BAR })
@@ -110,8 +132,10 @@ test('a track folds to one line by its chevron, its key, its menu and an agent, 
   await core(page).run({ type: 'track.arm', track: b, armed: true })
   await expect(folded.getByTestId('arr-arm')).toBeVisible()
   await level(page)
-  await core(page).run({ type: 'track.arm', track: b, armed: false })
+  await folded.getByTestId('arr-arm').focus()
+  await page.keyboard.press('Enter')
   await expect(folded.getByTestId('arr-arm')).toHaveCount(0)
+  await expect(folded.getByTestId('arr-track')).toBeFocused()
 
   // Renamed on its one line, without leaving it.
   await folded.getByTestId('arr-track').focus()
@@ -175,24 +199,21 @@ test('the fold is found again after a reload, a deleted track leaves nothing, an
   await row(page, 0).getByTestId('track-fold').click()
   await row(page, 2).getByTestId('track-fold').click()
   expect(await heights(page)).toEqual([22, 44, 22])
-  await expect(page.getByTestId('save-state')).toHaveText(/^Draft saved at/, { timeout: 20_000 })
-  // The session is written with the next save; the edit below makes sure one comes after the folds.
-  await core(page).run({ type: 'track.rename', track: b, name: 'Middle' })
-  await expect(row(page, 1).getByTestId('track-name')).toHaveText('Middle')
-  await page.waitForTimeout(4_000)
+  // The folds reach the draft's `.faulk/session.json` by themselves: no edit of the project follows them.
+  await expect.poll(() => savedFolds(page), { timeout: 30_000 }).toEqual([a, c].sort())
   await page.reload()
   await expect(rows(page)).toHaveCount(3)
-  await expect(row(page, 1).getByTestId('track-name')).toHaveText('Middle')
   await expect.poll(() => heights(page)).toEqual([22, 44, 22])
-  // Unfolded, each has what it had: the lanes, the height.
+  // A command needs the engine (as M and S do). Unfolded, each has what it had: the lanes, the height.
+  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
+  await engineUp(page, 'Web')
+  expect(await heights(page)).toEqual([22, 44, 22])
   await row(page, 2).getByTestId('track-fold').click()
   await expect.poll(() => heights(page)).toEqual([22, 44, 120])
   await row(page, 0).getByTestId('track-fold').click()
   await expect(page.getByTestId('arr-lane')).toHaveCount(1)
 
   // A folded track whose automation is asked for from the mixer unfolds and shows it; the master's request folds nothing.
-  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
-  await engineUp(page, 'Web')
   await row(page, 0).getByTestId('track-fold').click()
   await expect(page.getByTestId('arr-lane')).toHaveCount(0)
   await page.getByTestId('nav-mixer').click()

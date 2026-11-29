@@ -800,7 +800,7 @@ fn fold_track_is_session_only_and_reports_what_changed() {
     let (project, history) = (s.project.clone(), s.history.clone());
 
     let out = fold(Some(&a), true).apply(&mut s, &mut c).unwrap();
-    assert_eq!(changed(&out.output), [a.clone()]);
+    assert_eq!(changed(&out.output), std::slice::from_ref(&a));
     assert_eq!(
         out.events,
         [ProjectEvent::TrackFolded {
@@ -838,7 +838,7 @@ fn fold_track_is_session_only_and_reports_what_changed() {
     s.session.folded.insert(ghost.clone());
     assert_eq!(code(&ghost, true, &mut s), "not_found");
     let cleared = fold(Some(&ghost), false).apply(&mut s, &mut c).unwrap();
-    assert_eq!(changed(&cleared.output), [ghost.clone()]);
+    assert_eq!(changed(&cleared.output), std::slice::from_ref(&ghost));
     s.session.folded.insert(ghost.clone());
     fold(None, false).apply(&mut s, &mut c).unwrap();
     assert!(s.session.folded.is_empty(), "every stale id goes too");

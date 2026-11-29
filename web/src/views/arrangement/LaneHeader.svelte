@@ -174,6 +174,12 @@
     )
   }
 
+  /** Arms or disarms. A folded row shows Rec only while armed: disarmed from there, the keyboard goes to the name. */
+  function arm() {
+    dispatcher.run(armTrack(entry.id, !armed))
+    if (folded) void tick().then(() => document.activeElement === document.body && head?.focus())
+  }
+
   // --- the height handle: a drag, the arrows, or a double click for the default -----------------------------------
   let resize: { id: number; y: number; from: number } | null = null
 
@@ -366,8 +372,7 @@
         aria-label={t('tracks.arm', { name })}
         title={t('tracks.armHint', { name })}
         data-testid="arr-arm"
-        onclick={() => dispatcher.run(armTrack(entry.id, !armed))}
-        ><svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--fk-rec)" /></svg>Rec</button
+        onclick={arm}><svg width="7" height="7" viewBox="0 0 8 8" aria-hidden="true"><circle cx="4" cy="4" r="3.5" fill="var(--fk-rec)" /></svg>Rec</button
       >
     {/if}
   </div>
