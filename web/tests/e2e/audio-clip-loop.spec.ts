@@ -346,3 +346,21 @@ test('a cell leads to the row from its menus, and the palette acts on the cell t
   await page.keyboard.press('Escape')
   expect(seen.errors).toEqual([])
 })
+
+test('a scene that is the looped clip alone leaves a loop that goes without a word, and undoes (#1021)', async ({ page }) => {
+  const seen = watch(page)
+  const { track, clip, loop } = await setUp(page, 'en')
+  const button = row(page, clip).getByTestId('pool-loop')
+  await button.click()
+  await page.getByTestId('pool-grid').click()
+  const scene = Object.keys((await view(page)).project.scenes)[0]!
+  const lengths = async () => Object.values((await view(page)).project.tracks[track]!.placements).map((p) => p.span.frames!.length)
+  await run(page, { type: 'arrangement.place_scene', scene, start: 0, linked: true })
+  expect(await lengths()).toEqual([FRAMES])
+  await button.click()
+  expect(await loop()).toBeNull()
+  await run(page, { type: 'history.undo' })
+  expect(await loop()).toEqual({ start: 0, end: FRAMES })
+  await expect(row(page, clip).getByTestId('pool-loop-said')).toHaveCount(0)
+  expect(seen.errors).toEqual([])
+})

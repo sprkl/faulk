@@ -178,6 +178,21 @@ describe('why a loop cannot be removed (#996)', () => {
     expect(loopRefusal(p, remove)).toEqual({ key: 'audio.loopKeptUnnamed', vars: { n: 1, from: 1, to: 3 } })
   })
 
+  it('is not a placement that ends on the tick of the clip: the command cuts it (#1021)', () => {
+    const at = (length: number, offset = 0) => loopRefusal(project({ looping: { start: 0, end: 10 }, placements: { b: placed(0, length, offset) } }), remove)
+    // Two bars: 176 411 frames still end on tick 7680, 176 412 on 7681.
+    expect(at(176_401)).toBeNull()
+    expect(at(176_411)).toBeNull()
+    expect(at(176_412)).not.toBeNull()
+    expect(at(88_211, 88_200)).toBeNull()
+    expect(at(88_212, 88_200)).not.toBeNull()
+    // Read from past the clip's end: nothing to keep.
+    expect(at(1, 176_400)).not.toBeNull()
+    // The one named is one that blocks, not an earlier one that is cut.
+    const both = project({ looping: { start: 0, end: 10 }, placements: { a: placed(0, 176_411), b: placed(4 * BAR, 400_000) } })
+    expect(loopBlocker(both, 'C')?.start).toBe(4 * BAR)
+  })
+
   it('counts the bars by the signatures in force', () => {
     const meter = [...meter44, { tick: 2 * BAR, signature: { numerator: 3, denominator: 4 } }]
     const p = project({ meter, looping: { start: 0, end: 10 }, placements: { b: placed(2 * BAR, 2 * 176_400) } })
@@ -188,7 +203,7 @@ describe('why a loop cannot be removed (#996)', () => {
   it('says nothing for a placement inside the clip, its offset counted, nor for another command', () => {
     const inside = project({ looping: { start: 0, end: 10 }, placements: { b: placed(0, 176_400), c: placed(4 * BAR, 100, 176_300) } })
     expect(loopRefusal(inside, remove)).toBeNull()
-    const past = project({ looping: { start: 0, end: 10 }, placements: { c: placed(4 * BAR, 101, 176_300) } })
+    const past = project({ looping: { start: 0, end: 10 }, placements: { c: placed(4 * BAR, 130, 176_300) } })
     expect(loopRefusal(past, remove)).not.toBeNull()
     expect(loopRefusal(past, { type: 'clip.audio.set_loop', clip: 'C', looping: { start: 0, end: 5 } })).toBeNull()
     expect(loopRefusal(past, { type: 'clip.set_loop', clip: 'C', looping: null })).toBeNull()
