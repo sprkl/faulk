@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { buildCommand, fieldLabel } from './command-palette'
+import { buildCommand, fieldHint, fieldLabel } from './command-palette'
 import { COMMAND_CATALOG, type CatalogEntry, type Note } from './generated/protocol'
 import { messages } from './i18n/app'
 import { translate, type MessageKey } from './i18n'
-import { positionText, parseTickText, resolveFields, tickUnit, type Need, type PaletteContext } from './palette-fields'
+import { playheadFields, positionText, parseTickText, resolveFields, tickUnit, type Need, type PaletteContext } from './palette-fields'
 import { HIDDEN_COMMANDS } from './palette-hidden'
 
 const sig = { numerator: 4, denominator: 4 }
@@ -297,5 +297,50 @@ describe('"Insert time" counts its length in the bars it lengthens (#962)', () =
   it('an empty or wrong position is still the problem', () => {
     expect(length('', '1')).toEqual({ ok: false, problems: { at: 'required' } })
     expect(length('soon', '1')).toEqual({ ok: false, problems: { at: 'invalid' } })
+  })
+})
+
+describe('"Insert time" and "Delete time" start at the bar of the playhead (#978)', () => {
+  const song = [
+    { tick: 0, signature: sig },
+    { tick: 2 * BAR, signature: { numerator: 6, denominator: 8 } },
+  ]
+  const start = (tick: number) => {
+    const current = playheadFields(song, tick)
+    const ctx = { ...empty, signature: song, current }
+    const text = (name: string) => resolveFields(entry(name), ctx).fields.find((f) => ['at', 'from'].includes(f.field.name))?.text
+    return [text('arrangement.insert_time'), text('arrangement.delete_time')]
+  }
+  it('fills the position and the start with the bar that holds the playhead', () => {
+    expect(start(0)).toEqual(['1', '1'])
+    expect(start(40 * BAR)).toEqual(['53', '53'])
+    // Mid-bar: the bar it is in, counted with the signature in force there.
+    expect(start(2 * BAR + 2880 + 100)).toEqual(['4', '4'])
+    expect(start(-5)).toEqual(['1', '1'])
+  })
+  it('builds the command from the filled text as typed', () => {
+    const [at] = start(2 * BAR + 2880 + 100)
+    expect(buildCommand(entry('arrangement.insert_time'), { at: at!, length: '1' }, song)).toEqual({
+      ok: true,
+      command: { type: 'arrangement.insert_time', at: 2 * BAR + 2880, length: 2880 },
+    })
+  })
+})
+
+describe('the end of "Delete time" says it is kept (#978)', () => {
+  const to = entry('arrangement.delete_time').fields.find((f) => f.name === 'to')!
+  const en = (key: MessageKey) => translate('en', key)
+  const fr = (key: MessageKey) => translate('fr', key)
+  it('labels the field as not removed and explains it with an example, in both languages', () => {
+    expect(fieldLabel(en, 'arrangement.delete_time', to)).toBe('Until (bar.beat, not removed)')
+    expect(fieldLabel(fr, 'arrangement.delete_time', to)).toBe('Jusqu’à (mesure.temps, non supprimée)')
+    expect(fieldHint(en, 'arrangement.delete_time', to)).toBe('The position typed here is kept: with a start of 41, 45 removes bars 41 to 44.')
+    expect(fieldHint(fr, 'arrangement.delete_time', to)).toBe('La position tapée ici est conservée : si tu pars de 41, 45 supprime les mesures 41 à 44.')
+  })
+  it('has no hint for any other field, and leaves the other commands’ labels alone', () => {
+    const from = entry('arrangement.delete_time').fields.find((f) => f.name === 'from')!
+    expect(fieldHint(en, 'arrangement.delete_time', from)).toBeNull()
+    expect(fieldHint(en, 'arrangement.insert_time', to)).toBeNull()
+    expect(fieldLabel(en, 'transport.seek', { ...to, name: 'to' })).toBe('To (bar.beat)')
   })
 })

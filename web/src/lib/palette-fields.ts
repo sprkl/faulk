@@ -8,7 +8,7 @@
 import type { MessageKey } from './i18n'
 import type { CatalogEntry, CommandField, Note } from './generated/protocol'
 import { loopTexts, type AudioLoopClip } from './audio/clip-loop'
-import { barTicks, beatTicks, meterOf, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
+import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
 
 /** What the page knows that can fill the fields in. */
 export interface PaletteContext {
@@ -31,6 +31,15 @@ export interface PaletteContext {
   signature: Meterish
   /** Current values: `<command>.<field>` to the text the field starts on. */
   current: Readonly<Record<string, string>>
+}
+
+/**
+ * The fields that start on the bar that holds the playhead (#978): where "Insert time" opens its gap and where "Delete time" starts,
+ * as the text the form shows (the bar, counted with the signature in force there; the first bar before the start).
+ */
+export function playheadFields(m: Meterish, tick: number): Record<string, string> {
+  const bar = String(Math.max(0, barPositionOf(m, Math.round(tick)).bar) + 1)
+  return { 'arrangement.insert_time.at': bar, 'arrangement.delete_time.from': bar }
 }
 
 /** What a field stands for: what the page fills in, or what the user is asked. */

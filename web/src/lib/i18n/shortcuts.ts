@@ -28,6 +28,9 @@ export const shortcuts = defineFeature(
     'shortcut.help': 'Open this list',
     'shortcut.goTo': 'Go to a bar, a bar.beat or a bar.beat.sixteenth: put the playhead there',
     'shortcut.palette': 'Open the command palette: find any command by typing and run it',
+    'shortcut.timeInsert': 'Insert time, a gap of bars in the whole song: no key, use the command palette or “Insert bars…” in the arrangement’s “…” menu',
+    'shortcut.timeDelete':
+      'Delete time, cut bars out of the whole song: no key, use the command palette or “Delete selected bars” in the arrangement’s “…” menu',
     'shortcut.playheadCursor': 'Put the playhead at the free cursor (Enter on the ruler row, reached with Up from the first track)',
     'shortcut.markerMove': 'On a section marker: move it by the snap step (a bar with the snap off)',
     'shortcut.tab': 'Go to the next or previous control',
@@ -136,6 +139,10 @@ export const shortcuts = defineFeature(
     'shortcut.help': 'Ouvrir cette liste',
     'shortcut.goTo': 'Aller à une mesure, une mesure.temps ou une mesure.temps.double-croche : y placer la tête de lecture',
     'shortcut.palette': 'Ouvrir la palette de commandes : trouver une commande en tapant, puis l’exécuter',
+    'shortcut.timeInsert':
+      'Insérer du temps, un vide de mesures dans tout le morceau : pas de touche, passe par la palette de commandes ou par « Insérer des mesures… » dans le menu « … » de l’arrangement',
+    'shortcut.timeDelete':
+      'Supprimer du temps, retirer des mesures de tout le morceau : pas de touche, passe par la palette de commandes ou par « Supprimer les mesures sélectionnées » dans le menu « … » de l’arrangement',
     'shortcut.playheadCursor': 'Placer la tête de lecture au curseur libre (Entrée sur la ligne de la règle, atteinte avec Haut depuis la première piste)',
     'shortcut.markerMove': 'Sur un repère de section : le déplacer du pas de la grille (une mesure sans grille)',
     'shortcut.tab': 'Aller au contrôle suivant ou précédent',

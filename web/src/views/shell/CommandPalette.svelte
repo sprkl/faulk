@@ -9,9 +9,19 @@
   import type { CatalogEntry, CommandField } from '../../lib/generated/protocol'
   import { audioClipOf, loopRefusal } from '../../lib/audio/clip-loop'
   import { poolNames, poolOf } from '../../lib/clip-pool'
-  import { buildCommand, fieldLabel, listFor, MAX_RESULTS, paletteEntries, parseQuery, type FieldProblem, type PaletteEntry } from '../../lib/command-palette'
+  import {
+    buildCommand,
+    fieldHint,
+    fieldLabel,
+    listFor,
+    MAX_RESULTS,
+    paletteEntries,
+    parseQuery,
+    type FieldProblem,
+    type PaletteEntry,
+  } from '../../lib/command-palette'
   import { runGesture } from '../../lib/palette-gestures'
-  import { LOOP_BOUND_REF, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
+  import { LOOP_BOUND_REF, playheadFields, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
   import { closedChoices, isListIndex, OTHER } from '../../lib/palette-choices'
   import { DEVICES } from '../../lib/generated/protocol'
   import { commandShortcutText, labelShortcutText } from '../../lib/shortcuts'
@@ -155,7 +165,10 @@
       run(item.entry, {})
       return
     }
-    const form = resolveFields(item.entry, context)
+    // The playhead is read here, once, when the form opens: not in `context`, which would be rebuilt at each report of the engine.
+    const view = project.view
+    const playhead = view ? playheadFields(view.project.meter, engine.started ? (engine.feedback?.playheadTick ?? 0) : 0) : {}
+    const form = resolveFields(item.entry, { ...context, current: { ...context.current, ...playhead } })
     resolved = form.fields
     missing = form.missing
     texts = Object.fromEntries(form.fields.map((f) => [f.field.name, f.text]))
@@ -389,6 +402,7 @@
                   )}
                 </p>
               {/if}
+              {#if fieldHint(t, chosen.entry.name, field)}<p class="note">{fieldHint(t, chosen.entry.name, field)}</p>{/if}
               {#if field.ref === LOOP_BOUND_REF}<p class="note">{t(field.name === 'loop_start' ? 'palette.hintLoopStart' : 'palette.hintLoopEnd')}</p>{/if}
               {#if isListIndex(field)}<p class="note">{t('palette.hintIndex')}</p>{/if}
               {#if field.nullable && field.required && !list}<p class="note">{t('palette.nullable')}</p>{/if}
