@@ -103,8 +103,9 @@ describe('journey entries', () => {
   })
 
   it('never states a form longer than its audio: the beats of the sections fit in the duration, to a beat (#1019)', () => {
-    // The player marks the section playing from the beats, from the start: a form that outlasts the audio drifts. The audio may
-    // be longer (the tail of the last note), never shorter than the form.
+    // The player marks the section playing from the beats, from the start, and holds the last one to the end: a form that outlasts
+    // the audio leaves the progress of its last section short. The audio may be longer (the tail of the last note), never shorter
+    // than the form. Only the total is checked: a middle section wrongly announced and hidden by a long tail is not seen here.
     for (const entry of ENTRIES) {
       const form = entry.sections.reduce((n, s) => n + sectionBeats(s), 0)
       expect((entry.duration * entry.bpm) / 60, folderOf(entry)).toBeGreaterThanOrEqual(form - 1)
