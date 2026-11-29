@@ -504,3 +504,148 @@ fn a_group_keeps_the_parameter_only_when_every_command_agrees() {
     assert_eq!(subject.param.as_ref().unwrap().key, "attack");
     assert_eq!(subject.value, None, "two values, none said");
 }
+
+/// Inserted and deleted time are said by where and how much, in the bars the musician counts (#978).
+#[test]
+fn a_time_edit_says_its_position_and_its_length_in_bars() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    let bar = 3840;
+    placed_clip(&mut s, &mut ctx, &track, 60 * bar);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * bar),
+            length: Tick(4 * bar),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.insert_time");
+    assert_eq!(subject.at.as_deref(), Some("41"));
+    assert_eq!(subject.value, Some(4.0));
+    // Off a bar line: the beat, then the sixteenth.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * bar + 960 + 240),
+            length: Tick(bar / 2),
+        }),
+    );
+    let (_, subject, _) = top(&s);
+    assert_eq!(subject.at.as_deref(), Some("41.2.2"));
+    assert_eq!(subject.value, Some(0.5));
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::DeleteTime {
+            from: Tick(40 * bar),
+            to: Tick(44 * bar),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.delete_time");
+    assert_eq!(subject.at.as_deref(), Some("41"));
+    assert_eq!(subject.to.as_deref(), Some("45"));
+}
+
+#[test]
+fn inserted_time_counts_in_the_signature_in_force_before_its_position() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 100 * 3840);
+    // 3/4 from bar 5: a bar there is 2880 ticks.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::SetTimeSignatureChange {
+            tick: Tick(4 * 3840),
+            numerator: 3,
+            denominator: 4,
+        }),
+    );
+    let at = 4 * 3840 + 4 * 2880;
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(at),
+            length: Tick(4 * 2880),
+        }),
+    );
+    let (_, subject, _) = top(&s);
+    assert_eq!(subject.at.as_deref(), Some("9"));
+    assert_eq!(subject.value, Some(4.0));
+}
+
+#[test]
+fn a_time_edit_off_the_sixteenth_grid_says_nothing_of_its_place() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 60 * 3840);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::InsertTime {
+            at: Tick(40 * 3840 + 10),
+            length: Tick(3840),
+        }),
+    );
+    let entry = s.history.undo.last().unwrap();
+    assert_eq!(entry.name, "arrangement.insert_time");
+    assert_eq!(
+        entry.subject, None,
+        "a bar line it is not: the page keeps the generic words"
+    );
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Arrangement(arrangement::Command::DeleteTime {
+            from: Tick(40 * 3840 + 10),
+            to: Tick(44 * 3840 + 100),
+        }),
+    );
+    assert_eq!(s.history.undo.last().unwrap().subject, None);
+}
+
+#[test]
+fn several_time_edits_of_one_group_do_not_state_the_amount_of_one() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let track = create_track(&mut s, &mut ctx, "Lead");
+    placed_clip(&mut s, &mut ctx, &track, 100 * 3840);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::BeginGroup {}),
+    );
+    for _ in 0..2 {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Arrangement(arrangement::Command::DeleteTime {
+                from: Tick(40 * 3840),
+                to: Tick(41 * 3840),
+            }),
+        );
+    }
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::EndGroup {}),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "arrangement.delete_time");
+    assert_eq!(
+        subject.at, None,
+        "two bars went: the entry must not say one"
+    );
+}

@@ -63,8 +63,6 @@ describe('history labels', () => {
       'arrangement.time_signature_change.remove',
       'project.open',
       'project.new',
-      'arrangement.insert_time',
-      'arrangement.delete_time',
       'transport.set_launch_quantize',
       'transport.set_loop',
       'mixer.set_master_volume',

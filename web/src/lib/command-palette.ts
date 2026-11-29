@@ -53,6 +53,12 @@ export function fieldLabel(t: (key: MessageKey) => string, command: string, fiel
   return field.name.replace(/_/g, ' ')
 }
 
+/** What a field needs said beyond its label (`palette.hint.<command>.<field>`), or `null` (#978: the end of "Delete time" is kept). */
+export function fieldHint(t: (key: MessageKey) => string, command: string, field: CommandField): string | null {
+  const key = `palette.hint.${command}.${field.name}`
+  return key in messages.en ? t(key as MessageKey) : null
+}
+
 /** The one-line summary the palette shows for a command: the page's own, else the catalogue's. */
 export function summaryOfCommand(t: (key: MessageKey) => string, entry: CatalogEntry): string {
   const key = SUMMARY_PREFIX + entry.name
