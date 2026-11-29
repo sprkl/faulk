@@ -1,0 +1,326 @@
+//! `arrangement.time_signature_change.*`: the time-signature changes of the timeline (#990):
+//! set, move, remove and list. Declared in the arrangement domain (`arrangement.rs`, the
+//! sixteen domains are frozen); applied here. From the bar that starts at a change's tick the
+//! project counts in its signature, until the next change; the starting signature is
+//! `transport.set_time_signature`'s. A tick keeps its duration and the tempo does not change:
+//! only the count of bars and beats does (4/4 to 6/8 keeps the eighth note).
+//!
+//! The contract, repeated in the descriptions for agents:
+//!
+//! - **Changes are `edit`s**: undoable and saved with the project (`project.json`, the
+//!   `meter` list after its starting point).
+//! - A change stands at the start of a bar after the first (a bar line of the meter in force,
+//!   [`engine::time::Meter`]), at most 2^40 ticks; one change per tick; at most
+//!   [`MAX_SIGNATURE_CHANGES`].
+//! - Changes are stored at their tick and never move by themselves: an edit of the meter
+//!   (this module's, and `transport.set_time_signature`) that would leave a later
+//!   time-signature change, or a key change that stood on a bar line, off a bar line is
+//!   refused with a message naming its bar ([`check_meter`]).
+//! - A change is identified by its tick. `set` on an occupied tick replaces it; `move` onto
+//!   an occupied tick is refused, so that every undo is a plain inverse command.
+//! - Time edits (`arrangement.insert_time`, `delete_time`) do not move them.
+//! - A command that changes nothing returns no inverse and no event.
+
+use crate::arrangement::{Command, Output};
+use crate::contract::{CommandError, Outcome, ProjectEvent, State, Undo};
+use engine::time::{Meter, MeterError};
+use project::limits::{MAX_SIGNATURE_CHANGES, MAX_TICK};
+use project::{MeterPoint, Project, Tick, TimeSignature};
+
+/// A time-signature change as `arrangement.time_signature_change.list` answers it.
+#[derive(
+    Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(deny_unknown_fields)]
+pub struct SignatureChangeInfo {
+    /// Where it stands, in ticks.
+    pub tick: Tick,
+    /// The bar it starts, 1 being the first, counted by the signatures in force.
+    pub bar: u32,
+    /// Beats per bar from there.
+    pub numerator: u8,
+    /// The note value of one beat from there (4 = quarter note).
+    pub denominator: u8,
+}
+
+type Out = Outcome<Command, Output>;
+
+fn invalid(field: &str, message: impl Into<String>) -> CommandError {
+    CommandError::Invalid {
+        field: field.into(),
+        message: message.into(),
+    }
+}
+
+/// The 1-based bar of `tick` under `meter`, for a message.
+fn bar_number(meter: Meter<'_>, tick: Tick) -> i64 {
+    meter.bar_position(tick).bar.saturating_add(1)
+}
+
+/// Whether the meter `after` (the starting signature and the changes an edit leaves) keeps
+/// every later time-signature change on a bar line, and every key change that stood on a bar
+/// line of `before` on one; otherwise the refusal, on `field`, names the bar (as `before`
+/// counts it) of the first change that would fall inside a bar.
+pub(crate) fn check_meter(
+    project: &Project,
+    field: &str,
+    start: TimeSignature,
+    changes: &[MeterPoint],
+) -> Result<(), CommandError> {
+    let before = project.meter_map();
+    let after = Meter::new(start, changes);
+    match Meter::check(start, changes) {
+        Ok(()) => {}
+        Err(MeterError::OffBar(i)) => {
+            return Err(invalid(
+                field,
+                format!(
+                    "the time-signature change at bar {} would no longer start a bar: move or remove it first",
+                    bar_number(before, changes[i].tick)
+                ),
+            ));
+        }
+        Err(MeterError::Order(_)) => {
+            return Err(invalid(
+                field,
+                "time-signature changes stand after the first bar, one per bar",
+            ));
+        }
+    }
+    if let Some(key) = project
+        .key_changes
+        .iter()
+        .find(|k| before.is_bar_start(k.tick) && !after.is_bar_start(k.tick))
+    {
+        return Err(invalid(
+            field,
+            format!(
+                "the key change at bar {} would no longer start a bar: move or remove it first",
+                bar_number(before, key.tick)
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn signature(numerator: u8, denominator: u8) -> Result<TimeSignature, CommandError> {
+    TimeSignature::new(numerator, denominator).ok_or_else(|| {
+        invalid(
+            "numerator",
+            format!(
+                "a numerator is 1 to 32 and a denominator a power of two from 1 to 32, not {numerator}/{denominator}"
+            ),
+        )
+    })
+}
+
+/// The tick must be the start of a bar after the first, of the meter `meter`.
+fn check_tick(meter: Meter<'_>, field: &str, tick: Tick) -> Result<(), CommandError> {
+    if tick.get() == 0 {
+        return Err(invalid(
+            field,
+            "the starting signature is not a change: set it with transport.set_time_signature",
+        ));
+    }
+    if tick.get() < 0 || tick.get() > MAX_TICK || !meter.is_bar_start(tick) {
+        let floor = meter.bar_floor(tick).get();
+        return Err(invalid(
+            field,
+            format!(
+                "a time-signature change is at the start of a bar (the bar holding tick {} starts at {floor}), up to {MAX_TICK}",
+                tick.get()
+            ),
+        ));
+    }
+    Ok(())
+}
+
+fn not_found(tick: Tick) -> CommandError {
+    CommandError::NotFound {
+        entity: "time signature change".into(),
+        id: tick.get().to_string(),
+    }
+}
+
+fn edited(output: Output, inverse: Command) -> Out {
+    Outcome {
+        output,
+        undo: Undo::Inverse(Box::new(inverse)),
+        events: vec![ProjectEvent::SignatureChangesChanged {}],
+        control: vec![],
+    }
+}
+
+fn unchanged(output: Output) -> Out {
+    Outcome {
+        output,
+        undo: Undo::None,
+        events: vec![],
+        control: vec![],
+    }
+}
+
+/// The changes with `change` in its place (replacing the one at its tick).
+fn with(changes: &[MeterPoint], change: MeterPoint) -> Vec<MeterPoint> {
+    let mut list = changes.to_vec();
+    match list.binary_search_by_key(&change.tick, |c| c.tick) {
+        Ok(i) => list[i] = change,
+        Err(i) => list.insert(i, change),
+    }
+    list
+}
+
+fn without(changes: &[MeterPoint], tick: Tick) -> Vec<MeterPoint> {
+    changes.iter().filter(|c| c.tick != tick).copied().collect()
+}
+
+/// Writes the changes after the starting point of the project's meter.
+fn store(state: &mut State, changes: Vec<MeterPoint>) {
+    let start = state.project.time_signature();
+    let meter = &mut state.project.meter;
+    // The starting point first (a project always has it; `validate` refuses one without).
+    if meter.first().is_none_or(|p| p.tick != Tick::ZERO) {
+        meter.insert(
+            0,
+            MeterPoint {
+                tick: Tick::ZERO,
+                signature: start,
+            },
+        );
+    }
+    meter.truncate(1);
+    meter.extend(changes);
+}
+
+fn set_command(change: MeterPoint) -> Command {
+    Command::SetTimeSignatureChange {
+        tick: change.tick,
+        numerator: change.signature.numerator(),
+        denominator: change.signature.denominator(),
+    }
+}
+
+/// Applies a time-signature change command of the arrangement domain; `None` for any other
+/// command.
+pub(crate) fn apply(command: &Command, state: &mut State) -> Option<Result<Out, CommandError>> {
+    matches!(
+        command,
+        Command::SetTimeSignatureChange { .. }
+            | Command::MoveTimeSignatureChange { .. }
+            | Command::RemoveTimeSignatureChange { .. }
+            | Command::ListTimeSignatureChanges {}
+    )
+    .then(|| run(command, state))
+}
+
+fn run(command: &Command, state: &mut State) -> Result<Out, CommandError> {
+    let start = state.project.time_signature();
+    let changes = state.project.signature_changes().to_vec();
+    match command {
+        Command::SetTimeSignatureChange {
+            tick,
+            numerator,
+            denominator,
+        } => {
+            let new = signature(*numerator, *denominator)?;
+            // The bar line is the one of the meter before the change: a change at a tick
+            // never moves the bar lines before it.
+            check_tick(state.project.meter_map(), "tick", *tick)?;
+            let existing = changes.iter().find(|c| c.tick == *tick).copied();
+            if existing.is_none() && changes.len() >= MAX_SIGNATURE_CHANGES {
+                return Err(CommandError::Limit {
+                    entity: "time signature changes".into(),
+                    max: MAX_SIGNATURE_CHANGES as u64,
+                });
+            }
+            let previous = existing.map_or(start, |c| c.signature);
+            let output = Output::SetTimeSignatureChange {
+                replaced: existing.is_some(),
+                previous_numerator: previous.numerator(),
+                previous_denominator: previous.denominator(),
+            };
+            if existing.is_some_and(|c| c.signature == new) {
+                return Ok(unchanged(output));
+            }
+            let change = MeterPoint {
+                tick: *tick,
+                signature: new,
+            };
+            let list = with(&changes, change);
+            check_meter(&state.project, "tick", start, &list)?;
+            store(state, list);
+            let inverse = match existing {
+                Some(old) => set_command(old),
+                None => Command::RemoveTimeSignatureChange { tick: *tick },
+            };
+            Ok(edited(output, inverse))
+        }
+        Command::MoveTimeSignatureChange { from_tick, to_tick } => {
+            let Some(change) = changes.iter().find(|c| c.tick == *from_tick).copied() else {
+                return Err(not_found(*from_tick));
+            };
+            if from_tick == to_tick {
+                return Ok(unchanged(Output::MoveTimeSignatureChange {}));
+            }
+            if changes.iter().any(|c| c.tick == *to_tick) {
+                return Err(invalid(
+                    "to_tick",
+                    "a time-signature change already stands there: remove it first",
+                ));
+            }
+            // Where it goes must be a bar start of the meter without it.
+            let rest = without(&changes, *from_tick);
+            check_tick(Meter::new(start, &rest), "to_tick", *to_tick)?;
+            let list = with(
+                &rest,
+                MeterPoint {
+                    tick: *to_tick,
+                    signature: change.signature,
+                },
+            );
+            check_meter(&state.project, "to_tick", start, &list)?;
+            store(state, list);
+            Ok(edited(
+                Output::MoveTimeSignatureChange {},
+                Command::MoveTimeSignatureChange {
+                    from_tick: *to_tick,
+                    to_tick: *from_tick,
+                },
+            ))
+        }
+        Command::RemoveTimeSignatureChange { tick } => {
+            let change = changes
+                .iter()
+                .find(|c| c.tick == *tick)
+                .copied()
+                .ok_or_else(|| not_found(*tick))?;
+            let list = without(&changes, *tick);
+            check_meter(&state.project, "tick", start, &list)?;
+            store(state, list);
+            Ok(edited(
+                Output::RemoveTimeSignatureChange {
+                    numerator: change.signature.numerator(),
+                    denominator: change.signature.denominator(),
+                },
+                set_command(change),
+            ))
+        }
+        Command::ListTimeSignatureChanges {} => {
+            let meter = state.project.meter_map();
+            Ok(crate::query::answer(Output::ListTimeSignatureChanges {
+                time_signature_changes: changes
+                    .iter()
+                    .map(|c| SignatureChangeInfo {
+                        tick: c.tick,
+                        bar: u32::try_from(bar_number(meter, c.tick)).unwrap_or(u32::MAX),
+                        numerator: c.signature.numerator(),
+                        denominator: c.signature.denominator(),
+                    })
+                    .collect(),
+            }))
+        }
+        _ => Err(CommandError::Unsupported {
+            command: command.name().into(),
+        }),
+    }
+}

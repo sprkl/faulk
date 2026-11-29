@@ -1767,6 +1767,12 @@
               ],
               "description": "The selected track (session state); `null` when none."
             },
+            "signature_change_count": {
+              "description": "How many time-signature changes the project holds after its starting signature\n(#990): `arrangement.time_signature_change.list` reads them.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "tempo_bpm": {
               "description": "The tempo in BPM.",
               "format": "double",
@@ -1790,6 +1796,7 @@
             "scale_mode",
             "scale_pitch_classes",
             "key_change_count",
+            "signature_change_count",
             "master",
             "track_count",
             "scene_count",
@@ -6676,7 +6683,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Create an empty MIDI clip in a MIDI track, in the launch grid (`{\"at\": \"slot\",\n\"scene\": <scene id>}`: the slot must exist and be free) or in the arrangement\n(`{\"at\": \"arrangement\", \"start\": <tick>}`: also places the whole clip there, and\nis refused when it would overlap another placement of the track). `length` is in\nticks (960 per quarter note), one bar of the project's time signature by default.\n`name` is optional (trimmed, at most 200 characters): without one the clip gets the\nnext default name of its track, the track's name and the first number no clip of\nthe track has with it (\"Bass 3\"); it is stored and never changes when other clips\nmove, are copied or deleted, nor when the track is renamed. Undo:\n`clip.delete`.",
+        "description": "Create an empty MIDI clip in a MIDI track, in the launch grid (`{\"at\": \"slot\",\n\"scene\": <scene id>}`: the slot must exist and be free) or in the arrangement\n(`{\"at\": \"arrangement\", \"start\": <tick>}`: also places the whole clip there, and\nis refused when it would overlap another placement of the track). `length` is in\nticks (960 per quarter note), one bar by default: of the time signature in force at\n`start` for an arrangement clip, of the starting one for a clip of the launch grid.\n`name` is optional (trimmed, at most 200 characters): without one the clip gets the\nnext default name of its track, the track's name and the first number no clip of\nthe track has with it (\"Bass 3\"); it is stored and never changes when other clips\nmove, are copied or deleted, nor when the track is renamed. Undo:\n`clip.delete`.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -12233,7 +12240,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Insert `length` ticks of empty time at the timeline tick `at`, in every track and in\nthe master, in one history entry (bar-level editing: a bar is 3840 ticks in 4/4).\nA placement that starts at or after `at` moves `length` ticks later; one that\nstraddles `at` is split there, the right part (a new placement of the same clip, so\nlinked) moving later and resuming the clip where the left part stops, round the clip.\nThe points of every automation lane at or after `at` move too (a ramp that straddles\n`at` stretches), so do the section markers at or after `at` (#473), and so do the\nloop region's boundaries after `at` (a loop that contains `at` grows). Tempo and time\nsignature hold one point at tick 0 and do not move; the playhead and the launch grid\ndo not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less\nthan 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,\nand with `limit` when the splits pass the placement limits. An audio placement moves\nand splits like the others, in whole frames (a part where not even one frame fits\ngoes). Changes nothing\n(no history entry) when nothing lies at or after `at`. Undo: `arrangement.restore_time`.",
+        "description": "Insert `length` ticks of empty time at the timeline tick `at`, in every track and in\nthe master, in one history entry (bar-level editing: a bar is 3840 ticks in 4/4).\nA placement that starts at or after `at` moves `length` ticks later; one that\nstraddles `at` is split there, the right part (a new placement of the same clip, so\nlinked) moving later and resuming the clip where the left part stops, round the clip.\nThe points of every automation lane at or after `at` move too (a ramp that straddles\n`at` stretches), so do the section markers at or after `at` (#473), and so do the\nloop region's boundaries after `at` (a loop that contains `at` grows). The tempo, the\ntime-signature changes and the key changes do not move (the bar lines stay where they\nare); the playhead and the launch grid do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less\nthan 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,\nand with `limit` when the splits pass the placement limits. An audio placement moves\nand splits like the others, in whole frames (a part where not even one frame fits\ngoes). Changes nothing\n(no history entry) when nothing lies at or after `at`. Undo: `arrangement.restore_time`.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -12297,7 +12304,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Delete the time `[from, to)` ticks from every track and from the master,\nand close the gap, in one history entry. Placements are cut at both edges: what lies\ninside is removed (a placement that straddles the whole range is split in two, the\nright part a new placement resuming the clip where the range ends), what starts at or\nafter `to` moves `to - from` ticks earlier; a clip that loses its last placement stays\nin its track's pool. The points of every automation lane inside the range are removed and the\nlater ones move back, so the last point before the cut links straight to the first\none after it (a `step` point keeps holding its value up to the cut, then the next\nvalue applies: the lane is not smoothed). The section markers after the range move\nback, one inside it goes to `from` (#473). The loop region follows (a boundary inside\nthe range falls to `from`;\na loop left empty is cleared and switched off). Tempo and time signature hold one\npoint at tick 0 and do not move; the playhead and the launch grid do not move.\nRefused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or\npasses 2^40, and with `limit` when the cuts pass the placement limits. An audio\nplacement is cut and moves like the others, in whole frames. Changes nothing (no\nhistory entry) when nothing lies at or after `from`. Undo:\n`arrangement.restore_time`.",
+        "description": "Delete the time `[from, to)` ticks from every track and from the master,\nand close the gap, in one history entry. Placements are cut at both edges: what lies\ninside is removed (a placement that straddles the whole range is split in two, the\nright part a new placement resuming the clip where the range ends), what starts at or\nafter `to` moves `to - from` ticks earlier; a clip that loses its last placement stays\nin its track's pool. The points of every automation lane inside the range are removed and the\nlater ones move back, so the last point before the cut links straight to the first\none after it (a `step` point keeps holding its value up to the cut, then the next\nvalue applies: the lane is not smoothed). The section markers after the range move\nback, one inside it goes to `from` (#473). The loop region follows (a boundary inside\nthe range falls to `from`;\na loop left empty is cleared and switched off). The tempo, the time-signature changes\nand the key changes do not move; the playhead and the launch grid do not move.\nRefused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or\npasses 2^40, and with `limit` when the cuts pass the placement limits. An audio\nplacement is cut and moves like the others, in whole frames. Changes nothing (no\nhistory entry) when nothing lies at or after `from`. Undo:\n`arrangement.restore_time`.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -14228,6 +14235,234 @@
         "undo": "none"
       },
       {
+        "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change, or a key change that starts\na bar, inside a bar (the message names the bar): move or remove that one first. A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
+        "destructive": false,
+        "input_schema": {
+          "$defs": {
+            "Tick": {
+              "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "denominator": {
+              "format": "uint8",
+              "maximum": 32,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "numerator": {
+              "format": "uint8",
+              "maximum": 32,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "tick": {
+              "$ref": "#/$defs/Tick"
+            }
+          },
+          "required": [
+            "tick",
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
+        },
+        "kind": "edit",
+        "name": "arrangement.time_signature_change.set",
+        "output_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "previous_denominator": {
+              "description": "The denominator in force at `tick` before the command.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "previous_numerator": {
+              "description": "The numerator in force at `tick` before the command (the replaced change's, or\nthe signature before it).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "replaced": {
+              "description": "Whether a change already stood at `tick` (and was replaced).",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "replaced",
+            "previous_numerator",
+            "previous_denominator"
+          ],
+          "type": "object"
+        },
+        "undo": "inverse"
+      },
+      {
+        "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change or a key change inside a bar (the\nmessage names the bar). Undo: move it back.",
+        "destructive": false,
+        "input_schema": {
+          "$defs": {
+            "Tick": {
+              "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "from_tick": {
+              "$ref": "#/$defs/Tick"
+            },
+            "to_tick": {
+              "$ref": "#/$defs/Tick"
+            }
+          },
+          "required": [
+            "from_tick",
+            "to_tick"
+          ],
+          "type": "object"
+        },
+        "kind": "edit",
+        "name": "arrangement.time_signature_change.move",
+        "output_schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "undo": "inverse"
+      },
+      {
+        "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change or a key change inside\na bar (the message names the bar). Not destructive: undo puts it back.",
+        "destructive": false,
+        "input_schema": {
+          "$defs": {
+            "Tick": {
+              "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "tick": {
+              "$ref": "#/$defs/Tick"
+            }
+          },
+          "required": [
+            "tick"
+          ],
+          "type": "object"
+        },
+        "kind": "edit",
+        "name": "arrangement.time_signature_change.remove",
+        "output_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "denominator": {
+              "description": "Its denominator.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "numerator": {
+              "description": "The numerator of the removed change.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
+        },
+        "undo": "inverse"
+      },
+      {
+        "description": "List the time-signature changes in timeline order: each with its tick, its bar (1 is\nthe first, counted by the signatures in force), its numerator and denominator. The\nstarting signature is not in the list (`transport.get`). A query: changes nothing and\nnever enters the history.",
+        "destructive": false,
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object"
+        },
+        "kind": "query",
+        "name": "arrangement.time_signature_change.list",
+        "output_schema": {
+          "$defs": {
+            "SignatureChangeInfo": {
+              "additionalProperties": false,
+              "description": "A time-signature change as `arrangement.time_signature_change.list` answers it.",
+              "properties": {
+                "bar": {
+                  "description": "The bar it starts, 1 being the first, counted by the signatures in force.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "denominator": {
+                  "description": "The note value of one beat from there (4 = quarter note).",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "numerator": {
+                  "description": "Beats per bar from there.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "tick": {
+                  "$ref": "#/$defs/Tick",
+                  "description": "Where it stands, in ticks."
+                }
+              },
+              "required": [
+                "tick",
+                "bar",
+                "numerator",
+                "denominator"
+              ],
+              "type": "object"
+            },
+            "Tick": {
+              "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "time_signature_changes": {
+              "description": "The time-signature changes, in timeline order.",
+              "items": {
+                "$ref": "#/$defs/SignatureChangeInfo"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "time_signature_changes"
+          ],
+          "type": "object"
+        },
+        "undo": "none"
+      },
+      {
         "description": "Create an empty automation lane on a parameter of a track or of the master. Name the\nowner with `track` (a track's identifier) or with `master: true` (the master),\nexactly one of the two. `target` is\n`{\"device\": {\"device\": <device id>, \"param\": <parameter key>}}` for a parameter of\none of the owner's devices (the keys are in the device descriptors of the schema\nbundle; the device must be in the owner's chain: a track's, or the master's effects)\nor `{\"mixer\": {\"param\": \"gain\"}}` / `{\"mixer\": {\"param\": \"pan\"}}` for the owner's\nvolume or pan (there is no mute lane). Refused with `not_found` for an unknown track,\nfor a device that is not in the owner's chain (another track's, or the master's for a\ntrack's lane) or a parameter the device lacks, with `invalid` when both or neither of\n`track` and `master` are given or when the owner already has a lane on that parameter,\nand with `limit` at the safety limit of lanes.\nA new lane has no point yet and has no effect on the sound until points are added\nwith `automation.points.add`: create the lane, then add its points. Once it has points,\nit holds the first point's value from the start of the timeline until that point, and the engine applies\nits value at the playhead when the transport stops and at every seek, so a lane with a\nsingle point at bar 9 already sets its parameter from bar 1. A lane belongs to the\ntrack, not to its clips. Undo: `automation.lane.delete`.",
         "destructive": false,
         "input_schema": {
@@ -15608,7 +15843,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Set the project's time signature: numerator 1 to 32, denominator a power of two\nfrom 1 to 32 (4 and 4 is common time). Anything else is refused. Undo: set the\nprevious signature back.",
+        "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change or a key\nchange that starts a bar inside a bar (the changes stay at their ticks; the message\nnames the bar). Undo: set the previous signature back.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
@@ -18478,7 +18713,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Insert `length` ticks of empty time at the timeline tick `at`, in every track and in\nthe master, in one history entry (bar-level editing: a bar is 3840 ticks in 4/4).\nA placement that starts at or after `at` moves `length` ticks later; one that\nstraddles `at` is split there, the right part (a new placement of the same clip, so\nlinked) moving later and resuming the clip where the left part stops, round the clip.\nThe points of every automation lane at or after `at` move too (a ramp that straddles\n`at` stretches), so do the section markers at or after `at` (#473), and so do the\nloop region's boundaries after `at` (a loop that contains `at` grows). Tempo and time\nsignature hold one point at tick 0 and do not move; the playhead and the launch grid\ndo not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less\nthan 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,\nand with `limit` when the splits pass the placement limits. An audio placement moves\nand splits like the others, in whole frames (a part where not even one frame fits\ngoes). Changes nothing\n(no history entry) when nothing lies at or after `at`. Undo: `arrangement.restore_time`.",
+              "description": "Insert `length` ticks of empty time at the timeline tick `at`, in every track and in\nthe master, in one history entry (bar-level editing: a bar is 3840 ticks in 4/4).\nA placement that starts at or after `at` moves `length` ticks later; one that\nstraddles `at` is split there, the right part (a new placement of the same clip, so\nlinked) moving later and resuming the clip where the left part stops, round the clip.\nThe points of every automation lane at or after `at` move too (a ramp that straddles\n`at` stretches), so do the section markers at or after `at` (#473), and so do the\nloop region's boundaries after `at` (a loop that contains `at` grows). The tempo, the\ntime-signature changes and the key changes do not move (the bar lines stay where they\nare); the playhead and the launch grid do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less\nthan 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,\nand with `limit` when the splits pass the placement limits. An audio placement moves\nand splits like the others, in whole frames (a part where not even one frame fits\ngoes). Changes nothing\n(no history entry) when nothing lies at or after `at`. Undo: `arrangement.restore_time`.",
               "properties": {
                 "at": {
                   "$ref": "#/$defs/Tick"
@@ -18503,7 +18738,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Delete the time `[from, to)` ticks from every track and from the master,\nand close the gap, in one history entry. Placements are cut at both edges: what lies\ninside is removed (a placement that straddles the whole range is split in two, the\nright part a new placement resuming the clip where the range ends), what starts at or\nafter `to` moves `to - from` ticks earlier; a clip that loses its last placement stays\nin its track's pool. The points of every automation lane inside the range are removed and the\nlater ones move back, so the last point before the cut links straight to the first\none after it (a `step` point keeps holding its value up to the cut, then the next\nvalue applies: the lane is not smoothed). The section markers after the range move\nback, one inside it goes to `from` (#473). The loop region follows (a boundary inside\nthe range falls to `from`;\na loop left empty is cleared and switched off). Tempo and time signature hold one\npoint at tick 0 and do not move; the playhead and the launch grid do not move.\nRefused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or\npasses 2^40, and with `limit` when the cuts pass the placement limits. An audio\nplacement is cut and moves like the others, in whole frames. Changes nothing (no\nhistory entry) when nothing lies at or after `from`. Undo:\n`arrangement.restore_time`.",
+              "description": "Delete the time `[from, to)` ticks from every track and from the master,\nand close the gap, in one history entry. Placements are cut at both edges: what lies\ninside is removed (a placement that straddles the whole range is split in two, the\nright part a new placement resuming the clip where the range ends), what starts at or\nafter `to` moves `to - from` ticks earlier; a clip that loses its last placement stays\nin its track's pool. The points of every automation lane inside the range are removed and the\nlater ones move back, so the last point before the cut links straight to the first\none after it (a `step` point keeps holding its value up to the cut, then the next\nvalue applies: the lane is not smoothed). The section markers after the range move\nback, one inside it goes to `from` (#473). The loop region follows (a boundary inside\nthe range falls to `from`;\na loop left empty is cleared and switched off). The tempo, the time-signature changes\nand the key changes do not move; the playhead and the launch grid do not move.\nRefused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or\npasses 2^40, and with `limit` when the cuts pass the placement limits. An audio\nplacement is cut and moves like the others, in whole frames. Changes nothing (no\nhistory entry) when nothing lies at or after `from`. Undo:\n`arrangement.restore_time`.",
               "properties": {
                 "from": {
                   "$ref": "#/$defs/Tick"
@@ -18826,6 +19061,104 @@
               "properties": {
                 "type": {
                   "const": "arrangement.key_change.list",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "query",
+              "x-undo": "none"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Put a time-signature change on the timeline: from the bar that starts at `tick`, the\nproject counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;\nthe beat is that note value) per bar, until the next change. The signature before the\nfirst change is the starting one that `transport.set_time_signature` sets. A tick keeps\nits duration and the tempo does not change: only the count of bars and beats does\n(4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first\n(a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per\nquarter note, counted from the last change before it), at most 2^40; tick 0 is refused\n(use `transport.set_time_signature`). A change already at that tick is replaced.\nRefused when it would leave a later time-signature change, or a key change that starts\na bar, inside a bar (the message names the bar): move or remove that one first. A\nchange inside an arrangement placement does not cut it. From the change on, the bar\nand beat numbers, the metronome's beats and accents, the launch quantization (`beat`\nand the bars counted from the change, which is always a boundary; `sixteenth` stays a\nsixteenth note from tick 0), a recording's count-in and the bar-counted commands\n(`arrangement.key_change.*`, an arrangement clip's default length, the export of\nbars, a recording's new clips) follow it; a clip of the launch grid has no place in\nthe song and counts in the starting signature, and so do the devices' synced\ndivisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.\nRefused with `limit` past 256 changes. Setting the signature the change at that tick\nalready has changes nothing. Undo: put the previous change back, or remove this one.",
+              "properties": {
+                "denominator": {
+                  "format": "uint8",
+                  "maximum": 32,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "numerator": {
+                  "format": "uint8",
+                  "maximum": 32,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "tick": {
+                  "$ref": "#/$defs/Tick"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.set",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "tick",
+                "numerator",
+                "denominator"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "edit",
+              "x-undo": "inverse"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Move a time-signature change from the bar that starts at `from_tick` to the one that\nstarts at `to_tick` (a bar line of the signatures in force without the moved change;\nsame rules as `arrangement.time_signature_change.set`). Refused when none stands at\n`from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the\nmove would leave a later time-signature change or a key change inside a bar (the\nmessage names the bar). Undo: move it back.",
+              "properties": {
+                "from_tick": {
+                  "$ref": "#/$defs/Tick"
+                },
+                "to_tick": {
+                  "$ref": "#/$defs/Tick"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.move",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "from_tick",
+                "to_tick"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "edit",
+              "x-undo": "inverse"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Remove the time-signature change at the bar that starts at `tick`: the signature\nbefore it applies again from there. Refused when none stands at `tick` (`not_found`)\nor when the removal would leave a later time-signature change or a key change inside\na bar (the message names the bar). Not destructive: undo puts it back.",
+              "properties": {
+                "tick": {
+                  "$ref": "#/$defs/Tick"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.remove",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "tick"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "edit",
+              "x-undo": "inverse"
+            },
+            {
+              "additionalProperties": false,
+              "description": "List the time-signature changes in timeline order: each with its tick, its bar (1 is\nthe first, counted by the signatures in force), its numerator and denominator. The\nstarting signature is not in the list (`transport.get`). A query: changes nothing and\nnever enters the history.",
+              "properties": {
+                "type": {
+                  "const": "arrangement.time_signature_change.list",
                   "type": "string"
                 }
               },
@@ -19490,7 +19823,7 @@
           "oneOf": [
             {
               "additionalProperties": false,
-              "description": "Create an empty MIDI clip in a MIDI track, in the launch grid (`{\"at\": \"slot\",\n\"scene\": <scene id>}`: the slot must exist and be free) or in the arrangement\n(`{\"at\": \"arrangement\", \"start\": <tick>}`: also places the whole clip there, and\nis refused when it would overlap another placement of the track). `length` is in\nticks (960 per quarter note), one bar of the project's time signature by default.\n`name` is optional (trimmed, at most 200 characters): without one the clip gets the\nnext default name of its track, the track's name and the first number no clip of\nthe track has with it (\"Bass 3\"); it is stored and never changes when other clips\nmove, are copied or deleted, nor when the track is renamed. Undo:\n`clip.delete`.",
+              "description": "Create an empty MIDI clip in a MIDI track, in the launch grid (`{\"at\": \"slot\",\n\"scene\": <scene id>}`: the slot must exist and be free) or in the arrangement\n(`{\"at\": \"arrangement\", \"start\": <tick>}`: also places the whole clip there, and\nis refused when it would overlap another placement of the track). `length` is in\nticks (960 per quarter note), one bar by default: of the time signature in force at\n`start` for an arrangement clip, of the starting one for a clip of the launch grid.\n`name` is optional (trimmed, at most 200 characters): without one the clip gets the\nnext default name of its track, the track's name and the first number no clip of\nthe track has with it (\"Bass 3\"); it is stored and never changes when other clips\nmove, are copied or deleted, nor when the track is renamed. Undo:\n`clip.delete`.",
               "properties": {
                 "at": {
                   "$ref": "#/$defs/ClipTarget"
@@ -24642,7 +24975,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set the project's time signature: numerator 1 to 32, denominator a power of two\nfrom 1 to 32 (4 and 4 is common time). Anything else is refused. Undo: set the\nprevious signature back.",
+              "description": "Set the project's starting time signature (from bar 1 to the first\n`arrangement.time_signature_change`, the whole song when there is none): numerator 1\nto 32, denominator a power of two from 1 to 32 (4 and 4 is common time). Anything else\nis refused, and so is a signature that would leave a time-signature change or a key\nchange that starts a bar inside a bar (the changes stay at their ticks; the message\nnames the bar). Undo: set the previous signature back.",
               "properties": {
                 "denominator": {
                   "format": "uint8",
@@ -25518,6 +25851,103 @@
               "required": [
                 "type",
                 "key_changes"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "previous_denominator": {
+                  "description": "The denominator in force at `tick` before the command.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "previous_numerator": {
+                  "description": "The numerator in force at `tick` before the command (the replaced change's, or\nthe signature before it).",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replaced": {
+                  "description": "Whether a change already stood at `tick` (and was replaced).",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.set",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "replaced",
+                "previous_numerator",
+                "previous_denominator"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "arrangement.time_signature_change.move",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "denominator": {
+                  "description": "Its denominator.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "numerator": {
+                  "description": "The numerator of the removed change.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.remove",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "numerator",
+                "denominator"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time_signature_changes": {
+                  "description": "The time-signature changes, in timeline order.",
+                  "items": {
+                    "$ref": "#/$defs/SignatureChangeInfo"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.list",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "time_signature_changes"
               ],
               "type": "object"
             }
@@ -29009,6 +29439,12 @@
                   ],
                   "description": "The selected track (session state); `null` when none."
                 },
+                "signature_change_count": {
+                  "description": "How many time-signature changes the project holds after its starting signature\n(#990): `arrangement.time_signature_change.list` reads them.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "tempo_bpm": {
                   "description": "The tempo in BPM.",
                   "format": "double",
@@ -29037,6 +29473,7 @@
                 "scale_mode",
                 "scale_pitch_classes",
                 "key_change_count",
+                "signature_change_count",
                 "master",
                 "track_count",
                 "scene_count",
@@ -29521,6 +29958,43 @@
             "smooth"
           ],
           "type": "string"
+        },
+        "SignatureChangeInfo": {
+          "additionalProperties": false,
+          "description": "A time-signature change as `arrangement.time_signature_change.list` answers it.",
+          "properties": {
+            "bar": {
+              "description": "The bar it starts, 1 being the first, counted by the signatures in force.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "denominator": {
+              "description": "The note value of one beat from there (4 = quarter note).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "numerator": {
+              "description": "Beats per bar from there.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tick": {
+              "$ref": "#/$defs/Tick",
+              "description": "Where it stands, in ticks."
+            }
+          },
+          "required": [
+            "tick",
+            "bar",
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
         },
         "Span": {
           "description": "The extent of a placement: in ticks for a MIDI clip, in source frames for an audio\nclip.",
@@ -36085,7 +36559,7 @@
         },
         "MeterPoint": {
           "additionalProperties": false,
-          "description": "A time signature from a tick on.",
+          "description": "A time signature from a tick on: one point of the meter map (#990).",
           "properties": {
             "signature": {
               "$ref": "#/$defs/TimeSignature"
@@ -36368,7 +36842,7 @@
               "type": "object"
             },
             "meter": {
-              "description": "The time-signature map, sorted by tick. Exactly one point at tick 0 in the MVP.",
+              "description": "The time-signature map, sorted by tick: the starting signature at tick 0, then the\ntime-signature changes (#990), each from the bar that starts at its tick. A project\nwithout a change holds the one point, as before.",
               "items": {
                 "$ref": "#/$defs/MeterPoint"
               },
@@ -37606,6 +38080,103 @@
               "required": [
                 "type",
                 "key_changes"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "previous_denominator": {
+                  "description": "The denominator in force at `tick` before the command.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "previous_numerator": {
+                  "description": "The numerator in force at `tick` before the command (the replaced change's, or\nthe signature before it).",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "replaced": {
+                  "description": "Whether a change already stood at `tick` (and was replaced).",
+                  "type": "boolean"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.set",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "replaced",
+                "previous_numerator",
+                "previous_denominator"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "type": {
+                  "const": "arrangement.time_signature_change.move",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "denominator": {
+                  "description": "Its denominator.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "numerator": {
+                  "description": "The numerator of the removed change.",
+                  "format": "uint8",
+                  "maximum": 255,
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.remove",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "numerator",
+                "denominator"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "time_signature_changes": {
+                  "description": "The time-signature changes, in timeline order.",
+                  "items": {
+                    "$ref": "#/$defs/SignatureChangeInfo"
+                  },
+                  "type": "array"
+                },
+                "type": {
+                  "const": "arrangement.time_signature_change.list",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "time_signature_changes"
               ],
               "type": "object"
             }
@@ -41287,7 +41858,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "The time signature changed (the project's one signature).",
+              "description": "The starting time signature changed (the one before any time-signature change).",
               "properties": {
                 "denominator": {
                   "format": "uint8",
@@ -41670,6 +42241,20 @@
               "properties": {
                 "type": {
                   "const": "key_changes_changed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The time-signature changes changed (#990): put, moved or removed. The page reads them\nfrom its own copy of the project (`meter` after its first point).",
+              "properties": {
+                "type": {
+                  "const": "signature_changes_changed",
                   "type": "string"
                 }
               },
@@ -42456,6 +43041,12 @@
                   ],
                   "description": "The selected track (session state); `null` when none."
                 },
+                "signature_change_count": {
+                  "description": "How many time-signature changes the project holds after its starting signature\n(#990): `arrangement.time_signature_change.list` reads them.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
                 "tempo_bpm": {
                   "description": "The tempo in BPM.",
                   "format": "double",
@@ -42484,6 +43075,7 @@
                 "scale_mode",
                 "scale_pitch_classes",
                 "key_change_count",
+                "signature_change_count",
                 "master",
                 "track_count",
                 "scene_count",
@@ -42984,6 +43576,43 @@
             "smooth"
           ],
           "type": "string"
+        },
+        "SignatureChangeInfo": {
+          "additionalProperties": false,
+          "description": "A time-signature change as `arrangement.time_signature_change.list` answers it.",
+          "properties": {
+            "bar": {
+              "description": "The bar it starts, 1 being the first, counted by the signatures in force.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "denominator": {
+              "description": "The note value of one beat from there (4 = quarter note).",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "numerator": {
+              "description": "Beats per bar from there.",
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "tick": {
+              "$ref": "#/$defs/Tick",
+              "description": "Where it stands, in ticks."
+            }
+          },
+          "required": [
+            "tick",
+            "bar",
+            "numerator",
+            "denominator"
+          ],
+          "type": "object"
         },
         "Span": {
           "description": "The extent of a placement: in ticks for a MIDI clip, in source frames for an audio\nclip.",
@@ -44101,7 +44730,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 63,
+  "protocol_version": 64,
   "scale_intervals": [
     {
       "intervals": [

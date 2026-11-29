@@ -57,6 +57,7 @@ fn variant(rt: &RtMsg) -> &'static str {
         RtMsg::SetMaster { .. } => "SetMaster",
         RtMsg::SetScale(_) => "SetScale",
         RtMsg::SetKeyChanges(_) => "SetKeyChanges",
+        RtMsg::SetSignatureChanges(_) => "SetSignatureChanges",
         RtMsg::TrackPut(_) => "TrackPut",
         RtMsg::TrackRemove(_) => "TrackRemove",
         RtMsg::TrackSetMix { .. } => "TrackSetMix",
@@ -87,14 +88,15 @@ fn variant(rt: &RtMsg) -> &'static str {
     }
 }
 
-/// Every name [`variant`] returns (30 variants).
-const ALL_VARIANTS: [&str; 31] = [
+/// Every name [`variant`] returns (32 variants).
+const ALL_VARIANTS: [&str; 32] = [
     "Reset",
     "SetTransport",
     "SetMetronome",
     "SetMaster",
     "SetScale",
     "SetKeyChanges",
+    "SetSignatureChanges",
     "TrackPut",
     "TrackRemove",
     "TrackSetMix",
@@ -186,6 +188,12 @@ fn every_rt_message_applies_without_allocating() {
         },
         M::SetKeyChanges {
             changes: vec![(Tick(3840), 0x0AB5), (Tick(7680), 0)],
+        },
+        M::SetSignatureChanges {
+            changes: vec![
+                (Tick(3840), six_eight()),
+                (Tick(6720), TimeSignature::COMMON),
+            ],
         },
         create(0),
         create(1),
@@ -1129,6 +1137,41 @@ fn a_refused_allocation_is_a_typed_error() {
         Table::<Note>::try_with_capacity(huge),
         Err(MsgError::OutOfMemory { .. })
     ));
+}
+
+fn six_eight() -> TimeSignature {
+    TimeSignature::new(6, 8).expect("6/8")
+}
+
+/// The time-signature changes (#990): a table in, the next one swaps it and the old one comes
+/// back as the one garbage item; an empty list clears; an unsorted list is refused by
+/// `prepare`, nothing reaches the audio side.
+#[test]
+fn signature_changes_swap_whole_and_the_old_table_is_the_garbage() {
+    let (mut p, mut e) = sides();
+    let list = |ticks: &[i64]| M::SetSignatureChanges {
+        changes: ticks.iter().map(|t| (Tick(*t), six_eight())).collect(),
+    };
+    assert_eq!(
+        cycle(&mut p, &mut e, list(&[3840, 6720])),
+        "SetSignatureChanges"
+    );
+    assert_eq!(p.collect(), 0, "nothing was replaced");
+    assert_eq!(cycle(&mut p, &mut e, list(&[3840])), "SetSignatureChanges");
+    assert_eq!(p.collect(), 0, "the first table was collected by `cycle`");
+    assert_eq!(cycle(&mut p, &mut e, list(&[])), "SetSignatureChanges");
+    assert_eq!(cycle(&mut p, &mut e, list(&[])), "SetSignatureChanges");
+    for bad in [
+        list(&[6720, 3840]),
+        list(&[3840, 3840]),
+        list(&[0]),
+        list(&[-1]),
+    ] {
+        assert!(matches!(p.prepare(bad), Err(MsgError::BadPayload { .. })));
+    }
+    let too_many: Vec<i64> = (1..=limits::MAX_SIGNATURE_CHANGES as i64 + 1).collect();
+    assert!(p.prepare(list(&too_many)).is_err());
+    assert_eq!(e.leaked(), 0);
 }
 
 /// The key changes (#953): a table in, the next one swaps it and the old one comes back as the one

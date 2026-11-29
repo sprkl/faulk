@@ -37,6 +37,7 @@
 //! | `Reset { epoch }` | `Reset`: a fresh engine state, the old one is one garbage item (its tracks first fade out in the graph and come back through the retire ring, MO-3) |
 //! | `SetTransport`, `SetMetronome`, `SetMaster`, `SetScale` | the same, copied |
 //! | `SetKeyChanges` | `SetKeyChanges`: the table built by `prepare` (`None` when empty); the old one is the garbage (#953) |
+//! | `SetSignatureChanges` | `SetSignatureChanges`: the table built by `prepare` (`None` when empty); the old one is the garbage (#990) |
 //! | `TrackCreate` | `TrackPut`: the new track, and the grown track table when the slot is beyond it (a track it replaces fades out, then comes back through the retire ring, MO-3) |
 //! | `TrackRemove` | `TrackRemove`: the track owns its devices and tables; it fades out in the graph, then comes back through the retire ring (MO-3), not the garbage ring |
 //! | `TrackSetMix/Solo/Arm/Monitor`, `HoldMix`, `SelectTrack`, `DeviceSetEnabled`, `ParamSet` | the same, copied |
@@ -230,6 +231,8 @@ pub const MSG_ALIGN: usize = 4;
 pub mod limits {
     /// Key changes of a project (#953), the table the audio side reads.
     pub const MAX_KEY_CHANGES: u32 = 256;
+    /// Time-signature changes of a project (#990), the table the audio side reads.
+    pub const MAX_SIGNATURE_CHANGES: u32 = 256;
     /// Tracks in a project.
     pub const MAX_TRACKS: u32 = 4096;
     /// The largest shift of a take's notes (`ControlMsg::SetRecording`), in microseconds,
@@ -493,6 +496,15 @@ pub enum ControlMsg {
     SetKeyChanges {
         changes: Vec<(Tick, u16)>,
     },
+    /// The project's time-signature changes (#990), the whole list each time: `(tick,
+    /// signature)`, strictly increasing in tick, after tick 0, at most
+    /// [`limits::MAX_SIGNATURE_CHANGES`]. From each tick the signature replaces the one before
+    /// (the starting one is `SetTransport`'s): the metronome's beats and accents, the launch
+    /// grid and the count-in follow the one in force; the devices keep reading the starting
+    /// signature (`device::Transport::signature`). An empty list: none. A `Reset` clears it.
+    SetSignatureChanges {
+        changes: Vec<(Tick, TimeSignature)>,
+    },
     /// Metronome (TR-2): on or off, its level (a linear gain, 1.0 the reference level of the
     /// click, 0 to 4; the project's `gain_db` is converted by the sender), bars of count-in
     /// before a recording.
@@ -745,6 +757,7 @@ pub enum Tag {
     SetMaster = 3,
     SetScale = 4,
     SetKeyChanges = 5,
+    SetSignatureChanges = 6,
     TrackCreate = 10,
     TrackRemove = 11,
     TrackSetMix = 12,
@@ -787,13 +800,14 @@ pub enum Tag {
 
 impl Tag {
     /// Every tag, in declaration order (for exhaustive tests and generated tables).
-    pub const ALL: [Tag; 44] = [
+    pub const ALL: [Tag; 45] = [
         Tag::Reset,
         Tag::SetTransport,
         Tag::SetMetronome,
         Tag::SetMaster,
         Tag::SetScale,
         Tag::SetKeyChanges,
+        Tag::SetSignatureChanges,
         Tag::TrackCreate,
         Tag::TrackRemove,
         Tag::TrackSetMix,
@@ -856,6 +870,7 @@ impl ControlMsg {
             ControlMsg::SetMaster { .. } => Tag::SetMaster,
             ControlMsg::SetScale { .. } => Tag::SetScale,
             ControlMsg::SetKeyChanges { .. } => Tag::SetKeyChanges,
+            ControlMsg::SetSignatureChanges { .. } => Tag::SetSignatureChanges,
             ControlMsg::TrackCreate { .. } => Tag::TrackCreate,
             ControlMsg::TrackRemove { .. } => Tag::TrackRemove,
             ControlMsg::TrackSetMix { .. } => Tag::TrackSetMix,
@@ -1093,6 +1108,11 @@ impl ControlMsg {
                 "key changes",
                 changes.len() as u64,
                 u64::from(MAX_KEY_CHANGES) + 1,
+            ),
+            ControlMsg::SetSignatureChanges { changes } => below(
+                "time signature changes",
+                changes.len() as u64,
+                u64::from(MAX_SIGNATURE_CHANGES) + 1,
             ),
             ControlMsg::Reset { .. }
             | ControlMsg::SetTransport { .. }
@@ -1522,6 +1542,8 @@ pub enum Garbage {
     Scenes(Slots<ClipSlot>),
     /// The replaced table of key changes (#953), if there was one.
     KeyChanges(Option<Box<crate::keymap::KeyMap>>),
+    /// The replaced table of time-signature changes (#990), if there was one.
+    SignatureChanges(Option<Box<crate::meter::SignatureTable>>),
 }
 
 /// Transport order carried to the audio thread.
@@ -1563,6 +1585,9 @@ pub enum RtMsg {
     SetScale(crate::device::PitchSet),
     /// The key changes (#953); `None` for none. The old table goes to [`Garbage::KeyChanges`].
     SetKeyChanges(Option<Box<crate::keymap::KeyMap>>),
+    /// The time-signature changes (#990); `None` for none. The old table goes to
+    /// [`Garbage::SignatureChanges`].
+    SetSignatureChanges(Option<Box<crate::meter::SignatureTable>>),
     SetMetronome {
         enabled: bool,
         volume: f32,

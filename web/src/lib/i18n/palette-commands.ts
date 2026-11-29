@@ -131,6 +131,9 @@ export const paletteCommands = defineFeature(
     'palette.sum.arrangement.key_change.set': 'Put a key change at a bar: from there the key and scale change.',
     'palette.sum.arrangement.key_change.move': 'Move a key change to another bar.',
     'palette.sum.arrangement.key_change.remove': 'Remove a key change.',
+    'palette.sum.arrangement.time_signature_change.set': 'Put a time signature change at a bar: from there the bars count in it.',
+    'palette.sum.arrangement.time_signature_change.move': 'Move a time signature change to another bar.',
+    'palette.sum.arrangement.time_signature_change.remove': 'Remove a time signature change.',
     'palette.sum.arrangement.marker.add': 'Add a section marker at a position.',
     'palette.sum.arrangement.marker.rename': 'Give a marker another name.',
     'palette.sum.arrangement.marker.move': 'Move a marker to another position.',
@@ -282,6 +285,10 @@ export const paletteCommands = defineFeature(
     'palette.sum.arrangement.key_change.set': 'Poser un changement de tonalité à une mesure : à partir de là, la tonalité et la gamme changent.',
     'palette.sum.arrangement.key_change.move': 'Déplacer un changement de tonalité à une autre mesure.',
     'palette.sum.arrangement.key_change.remove': 'Retirer un changement de tonalité.',
+    'palette.sum.arrangement.time_signature_change.set':
+      'Poser un changement de signature rythmique à une mesure : à partir de là, les mesures se comptent dans cette signature.',
+    'palette.sum.arrangement.time_signature_change.move': 'Déplacer un changement de signature rythmique à une autre mesure.',
+    'palette.sum.arrangement.time_signature_change.remove': 'Retirer un changement de signature rythmique.',
     'palette.sum.arrangement.marker.add': 'Ajouter un marqueur de section à une position.',
 
     'palette.sum.arrangement.marker.rename': 'Donner un autre nom à un marqueur.',

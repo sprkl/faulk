@@ -554,6 +554,7 @@ fn kind_name(kind: &ViolationKind) -> &'static str {
         BadPreset => "BadPreset",
         ScaleRoot(_) => "ScaleRoot",
         KeyChangeTick => "KeyChangeTick",
+        SignatureChangeTick => "SignatureChangeTick",
         SidechainUnknownTrack => "SidechainUnknownTrack",
         SidechainSelf => "SidechainSelf",
         SidechainOnMaster => "SidechainOnMaster",
@@ -563,7 +564,7 @@ fn kind_name(kind: &ViolationKind) -> &'static str {
     }
 }
 
-const ALL_KINDS: [&str; 43] = [
+const ALL_KINDS: [&str; 44] = [
     "SidechainUnknownTrack",
     "SidechainSelf",
     "SidechainOnMaster",
@@ -573,6 +574,7 @@ const ALL_KINDS: [&str; 43] = [
     "MidiEffectOnAudioTrack",
     "ScaleRoot",
     "KeyChangeTick",
+    "SignatureChangeTick",
     "BadPreset",
     "MissingInstrument",
     "BadSampleRate",
@@ -714,6 +716,19 @@ fn cases() -> Vec<(&'static str, Mutation, &'static str)> {
                 }]
             }),
             "KeyChangeTick",
+        ),
+        (
+            "no meter point at tick 0",
+            Box::new(|fx| fx.project.meter[0].tick = Tick(3840)),
+            "MeterMap",
+        ),
+        (
+            "a time-signature change at tick 0",
+            Box::new(|fx| {
+                let first = fx.project.meter[0];
+                fx.project.meter.push(first);
+            }),
+            "SignatureChangeTick",
         ),
         (
             "project preset with an untrimmed name",

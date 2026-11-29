@@ -70,6 +70,12 @@ fn samples() -> Vec<ControlMsg> {
         ControlMsg::SetKeyChanges {
             changes: vec![(Tick(3840), 0x0AB5), (Tick(7680), 0)],
         },
+        ControlMsg::SetSignatureChanges {
+            changes: vec![
+                (Tick(3840), TimeSignature::new(6, 8).unwrap()),
+                (Tick(6720), TimeSignature::COMMON),
+            ],
+        },
         ControlMsg::TrackCreate {
             track: t,
             kind: TrackKind::Midi,

@@ -36,6 +36,7 @@ pub mod project;
 pub mod query;
 pub mod record;
 pub mod scene;
+pub mod signature_change;
 pub mod track;
 pub mod transport;
 pub mod view;

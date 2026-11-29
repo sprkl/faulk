@@ -63,7 +63,9 @@ pub struct Project {
     /// The tempo map, sorted by tick. Exactly one point at tick 0 in the MVP (constant
     /// tempo); the map shape keeps the format ready for tempo changes.
     pub tempo: Vec<TempoPoint>,
-    /// The time-signature map, sorted by tick. Exactly one point at tick 0 in the MVP.
+    /// The time-signature map, sorted by tick: the starting signature at tick 0, then the
+    /// time-signature changes (#990), each from the bar that starts at its tick. A project
+    /// without a change holds the one point, as before.
     pub meter: Vec<MeterPoint>,
     /// Saved transport settings.
     pub transport: TransportSettings,
@@ -146,13 +148,8 @@ pub struct TempoPoint {
     pub bpm: Tempo,
 }
 
-/// A time signature from a tick on.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct MeterPoint {
-    pub tick: Tick,
-    pub signature: TimeSignature,
-}
+/// A time signature from a tick on: the time contract's (#990).
+pub use engine::time::MeterPoint;
 
 /// The transport settings saved with the project (§ 1.3). Play state and the playhead
 /// are ephemeral and never saved.
@@ -705,11 +702,21 @@ impl Project {
             .map_or(Tempo::clamped(Tempo::DEFAULT_BPM), |p| p.bpm)
     }
 
-    /// The project's time signature: the first point of the map (the only one in the MVP).
+    /// The project's starting time signature: the first point of the map.
     pub fn time_signature(&self) -> TimeSignature {
         self.meter
             .first()
             .map_or(TimeSignature::COMMON, |p| p.signature)
+    }
+
+    /// The time-signature changes after the starting signature (#990), in tick order.
+    pub fn signature_changes(&self) -> &[MeterPoint] {
+        self.meter.get(1..).unwrap_or(&[])
+    }
+
+    /// The meter in force (#990): the starting signature and the changes after it.
+    pub fn meter_map(&self) -> engine::time::Meter<'_> {
+        engine::time::Meter::new(self.time_signature(), self.signature_changes())
     }
 
     /// Whether an entity of the project already has this id: the project itself, a scene,

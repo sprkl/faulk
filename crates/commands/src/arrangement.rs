@@ -68,9 +68,9 @@
 //!   - the loop region follows: a boundary at or after the cut moves (an end exactly at the
 //!     insertion point stays), a boundary inside a deleted range falls to its start; a loop
 //!     that is left empty is cleared and switched off;
-//!   - the tempo and the time-signature maps hold one point at tick 0 (the project format
-//!     refuses others), so there is nothing of them to move; the playhead and the launch grid
-//!     are not on the timeline and stay.
+//!   - the tempo map holds one point at tick 0, and the time-signature changes (#990) and
+//!     the key changes (#953) do not move: no change ever moves by itself; the playhead and
+//!     the launch grid are not on the timeline and stay.
 //!
 //!   Audio placements move, split and are cut in frames like the others (AU-6). The
 //!   playhead stays at its tick.
@@ -517,9 +517,9 @@ domain! {
     /// linked) moving later and resuming the clip where the left part stops, round the clip.
     /// The points of every automation lane at or after `at` move too (a ramp that straddles
     /// `at` stretches), so do the section markers at or after `at` (#473), and so do the
-    /// loop region's boundaries after `at` (a loop that contains `at` grows). Tempo and time
-    /// signature hold one point at tick 0 and do not move; the playhead and the launch grid
-    /// do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
+    /// loop region's boundaries after `at` (a loop that contains `at` grows). The tempo, the
+    /// time-signature changes and the key changes do not move (the bar lines stay where they
+    /// are); the playhead and the launch grid do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
     /// than 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,
     /// and with `limit` when the splits pass the placement limits. An audio placement moves
     /// and splits like the others, in whole frames (a part where not even one frame fits
@@ -548,8 +548,8 @@ domain! {
     /// value applies: the lane is not smoothed). The section markers after the range move
     /// back, one inside it goes to `from` (#473). The loop region follows (a boundary inside
     /// the range falls to `from`;
-    /// a loop left empty is cleared and switched off). Tempo and time signature hold one
-    /// point at tick 0 and do not move; the playhead and the launch grid do not move.
+    /// a loop left empty is cleared and switched off). The tempo, the time-signature changes
+    /// and the key changes do not move; the playhead and the launch grid do not move.
     /// Refused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or
     /// passes 2^40, and with `limit` when the cuts pass the placement limits. An audio
     /// placement is cut and moves like the others, in whole frames. Changes nothing (no
@@ -714,6 +714,75 @@ domain! {
     ListKeyChanges {} => {
         /// The key changes, in timeline order.
         key_changes: Vec<crate::key_change::KeyChangeInfo>,
+    };
+
+    /// Put a time-signature change on the timeline: from the bar that starts at `tick`, the
+    /// project counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;
+    /// the beat is that note value) per bar, until the next change. The signature before the
+    /// first change is the starting one that `transport.set_time_signature` sets. A tick keeps
+    /// its duration and the tempo does not change: only the count of bars and beats does
+    /// (4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first
+    /// (a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per
+    /// quarter note, counted from the last change before it), at most 2^40; tick 0 is refused
+    /// (use `transport.set_time_signature`). A change already at that tick is replaced.
+    /// Refused when it would leave a later time-signature change, or a key change that starts
+    /// a bar, inside a bar (the message names the bar): move or remove that one first. A
+    /// change inside an arrangement placement does not cut it. From the change on, the bar
+    /// and beat numbers, the metronome's beats and accents, the launch quantization (`beat`
+    /// and the bars counted from the change, which is always a boundary; `sixteenth` stays a
+    /// sixteenth note from tick 0), a recording's count-in and the bar-counted commands
+    /// (`arrangement.key_change.*`, an arrangement clip's default length, the export of
+    /// bars, a recording's new clips) follow it; a clip of the launch grid has no place in
+    /// the song and counts in the starting signature, and so do the devices' synced
+    /// divisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.
+    /// Refused with `limit` past 256 changes. Setting the signature the change at that tick
+    /// already has changes nothing. Undo: put the previous change back, or remove this one.
+    "arrangement.time_signature_change.set" (kind = "edit", undo = "inverse", destructive = false)
+    SetTimeSignatureChange {
+        tick: Tick,
+        #[schemars(range(min = 1, max = 32))]
+        numerator: u8,
+        #[schemars(range(min = 1, max = 32))]
+        denominator: u8,
+    } => {
+        /// Whether a change already stood at `tick` (and was replaced).
+        replaced: bool,
+        /// The numerator in force at `tick` before the command (the replaced change's, or
+        /// the signature before it).
+        previous_numerator: u8,
+        /// The denominator in force at `tick` before the command.
+        previous_denominator: u8,
+    };
+
+    /// Move a time-signature change from the bar that starts at `from_tick` to the one that
+    /// starts at `to_tick` (a bar line of the signatures in force without the moved change;
+    /// same rules as `arrangement.time_signature_change.set`). Refused when none stands at
+    /// `from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the
+    /// move would leave a later time-signature change or a key change inside a bar (the
+    /// message names the bar). Undo: move it back.
+    "arrangement.time_signature_change.move" (kind = "edit", undo = "inverse", destructive = false)
+    MoveTimeSignatureChange { from_tick: Tick, to_tick: Tick } => {};
+
+    /// Remove the time-signature change at the bar that starts at `tick`: the signature
+    /// before it applies again from there. Refused when none stands at `tick` (`not_found`)
+    /// or when the removal would leave a later time-signature change or a key change inside
+    /// a bar (the message names the bar). Not destructive: undo puts it back.
+    "arrangement.time_signature_change.remove" (kind = "edit", undo = "inverse", destructive = false)
+    RemoveTimeSignatureChange { tick: Tick } => {
+        /// The numerator of the removed change.
+        numerator: u8,
+        /// Its denominator.
+        denominator: u8,
+    };
+
+    /// List the time-signature changes in timeline order: each with its tick, its bar (1 is
+    /// the first, counted by the signatures in force), its numerator and denominator. The
+    /// starting signature is not in the list (`transport.get`). A query: changes nothing and
+    /// never enters the history.
+    "arrangement.time_signature_change.list" (kind = "query", undo = "none", destructive = false)
+    ListTimeSignatureChanges {} => {
+        /// The time-signature changes, in timeline order.
+        time_signature_changes: Vec<crate::signature_change::SignatureChangeInfo>,
     };
 }
 
@@ -1646,6 +1715,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
         } => restore_time(state, edits, lanes, *transport, markers),
         // The section markers (#473): their own module.
         _ => crate::key_change::apply(command, state)
+            .or_else(|| crate::signature_change::apply(command, state))
             .or_else(|| crate::marker::apply(command, state, ctx))
             .unwrap_or_else(|| {
                 Err(CommandError::Unsupported {

@@ -164,7 +164,8 @@ domain! {
     /// "scene": <scene id>}`: the slot must exist and be free) or in the arrangement
     /// (`{"at": "arrangement", "start": <tick>}`: also places the whole clip there, and
     /// is refused when it would overlap another placement of the track). `length` is in
-    /// ticks (960 per quarter note), one bar of the project's time signature by default.
+    /// ticks (960 per quarter note), one bar by default: of the time signature in force at
+    /// `start` for an arrangement clip, of the starting one for a clip of the launch grid.
     /// `name` is optional (trimmed, at most 200 characters): without one the clip gets the
     /// next default name of its track, the track's name and the first number no clip of
     /// the track has with it ("Bass 3"); it is stored and never changes when other clips
@@ -1412,7 +1413,15 @@ fn create(
 ) -> Result<Out, CommandError> {
     let project = &state.project;
     let track = midi_track(project, track_id)?;
-    let length = length.unwrap_or_else(|| project.time_signature().ticks_per_bar());
+    // One bar: of the signature in force where an arrangement clip starts (#990), of the
+    // starting one for a clip of the launch grid, which has no place in the song.
+    let length = length.unwrap_or_else(|| {
+        match at {
+            ClipTarget::Arrangement { start } => project.meter_map().signature_at(*start),
+            ClipTarget::Slot { .. } => project.time_signature(),
+        }
+        .ticks_per_bar()
+    });
     check_length(length, "length")?;
     let name = name.map(str::trim).unwrap_or_default();
     check_name(name, "name")?;

@@ -12,7 +12,9 @@
 //!   block at that offset.
 //!
 //! The tempo is constant per project at the MVP ([`Tempo`], 20 to 999 BPM); the grid
-//! ([`TimeSignature`], [`Quantize`]) is anchored at tick 0. Nothing here allocates, locks
+//! ([`TimeSignature`], [`Quantize`]) is anchored at tick 0, and the time signature may change
+//! at a bar line ([`Meter`], #990): a tick keeps its duration, only the count of bars and
+//! beats changes. Nothing here allocates, locks
 //! or panics: every function is total, out-of-range results saturate.
 //!
 //! # Rounding rules
@@ -476,6 +478,279 @@ impl From<TimeSignature> for TimeSignatureRaw {
 }
 
 // ---------------------------------------------------------------------------------------
+// Meter
+// ---------------------------------------------------------------------------------------
+
+/// A time signature from a tick on: one point of the meter map (#990).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize, Deserialize),
+    serde(deny_unknown_fields)
+)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct MeterPoint {
+    pub tick: Tick,
+    pub signature: TimeSignature,
+}
+
+/// A position as bars, beats and ticks, all zero-based (the UI adds one to the first two).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BarPosition {
+    pub bar: i64,
+    pub beat: u32,
+    pub tick: u32,
+}
+
+/// Why a list of time-signature changes was refused ([`Meter::check`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MeterError {
+    /// The change at this index is not after the one before it (or not after tick 0).
+    Order(usize),
+    /// The change at this index does not stand on a bar line of the signature before it.
+    OffBar(usize),
+}
+
+/// The meter map (#990): the starting signature, from tick 0 (and before it: a count-in
+/// counts in it), and the changes after it, each a signature from its tick on. Borrowed, so
+/// that the engine reads its fixed table and the project its list without a copy.
+///
+/// A valid map ([`Meter::check`]) has its changes strictly increasing, after tick 0, each on
+/// a bar line of the signature before it (the commands keep it so). A change off a bar line
+/// still starts a bar, the bar before it being short (a project file may hold one: it is read,
+/// not refused). Every function is total on any list: on one that is not sorted the results
+/// are unspecified but finite, and nothing panics.
+///
+/// Bars accumulate section by section: a section's bars are counted from its change, so a
+/// change is always a bar line, and its bar number is the one after the last bar of the
+/// section before (cost: one step per change before the position, at most 256).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Meter<'a> {
+    start: TimeSignature,
+    changes: &'a [MeterPoint],
+}
+
+/// One section of a [`Meter`]: a signature from `start` to the next change (`end`, `None`
+/// for the last section, which runs on).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Section {
+    pub start: Tick,
+    pub signature: TimeSignature,
+    pub end: Option<Tick>,
+    /// The zero-based number of the bar that starts at `start` (0 for the first section).
+    pub first_bar: i64,
+}
+
+impl Section {
+    fn bar(self) -> i64 {
+        self.signature.ticks_per_bar().0.max(1)
+    }
+}
+
+impl Meter<'static> {
+    /// A meter of one signature, without changes: the grid of a project without changes.
+    pub const fn constant(signature: TimeSignature) -> Self {
+        Meter {
+            start: signature,
+            changes: &[],
+        }
+    }
+}
+
+impl<'a> Meter<'a> {
+    /// The meter of `start` and these `changes` (not checked: [`Meter::check`]).
+    pub const fn new(start: TimeSignature, changes: &'a [MeterPoint]) -> Self {
+        Meter { start, changes }
+    }
+
+    /// Whether `changes` after `start` make a valid map: strictly increasing ticks after 0,
+    /// each change on a bar line of the signature before it.
+    pub fn check(start: TimeSignature, changes: &[MeterPoint]) -> Result<(), MeterError> {
+        let (mut from, mut sig) = (0i64, start);
+        for (i, change) in changes.iter().enumerate() {
+            if change.tick.0 <= from {
+                return Err(MeterError::Order(i));
+            }
+            if (change.tick.0 - from) % sig.ticks_per_bar().0.max(1) != 0 {
+                return Err(MeterError::OffBar(i));
+            }
+            (from, sig) = (change.tick.0, change.signature);
+        }
+        Ok(())
+    }
+
+    /// The starting signature.
+    pub const fn start(self) -> TimeSignature {
+        self.start
+    }
+
+    /// The changes after the start, in tick order.
+    pub const fn changes(self) -> &'a [MeterPoint] {
+        self.changes
+    }
+
+    /// Index of the first change after `tick`: the number of changes at or before it.
+    fn after(self, tick: Tick) -> usize {
+        self.changes.partition_point(|c| c.tick <= tick)
+    }
+
+    /// The signature in force at `tick`: the last change at or before it, else the start.
+    pub fn signature_at(self, tick: Tick) -> TimeSignature {
+        match self.after(tick).checked_sub(1) {
+            Some(i) => self.changes[i].signature,
+            None => self.start,
+        }
+    }
+
+    /// The sections in tick order: the starting one, then one per change, each with the
+    /// number of its first bar. No allocation.
+    fn sections(self) -> impl Iterator<Item = Section> + 'a {
+        let changes = self.changes;
+        let first = Section {
+            start: Tick::ZERO,
+            signature: self.start,
+            end: changes.first().map(|c| c.tick),
+            first_bar: 0,
+        };
+        let mut i = 0usize;
+        core::iter::successors(Some(first), move |before: &Section| {
+            let change = changes.get(i)?;
+            let span = change.tick.0.saturating_sub(before.start.0).max(0);
+            i += 1;
+            Some(Section {
+                start: change.tick,
+                signature: change.signature,
+                end: changes.get(i).map(|c| c.tick),
+                // A change starts a bar: the bar before it is short when the change is off
+                // a bar line (a list the commands would refuse), and still counts.
+                first_bar: before.first_bar.saturating_add(
+                    span.saturating_add(before.bar() - 1)
+                        .div_euclid(before.bar()),
+                ),
+            })
+        })
+    }
+
+    /// The section of the change of index `index` (`None`: the starting section).
+    fn section_of(self, index: Option<usize>) -> Section {
+        let n = index.map_or(0, |i| i + 1);
+        self.sections()
+            .nth(n)
+            .or_else(|| self.sections().last())
+            .unwrap_or(Section {
+                start: Tick::ZERO,
+                signature: self.start,
+                end: None,
+                first_bar: 0,
+            })
+    }
+
+    /// The section in force at `tick` (the starting one also runs before tick 0).
+    pub fn section_at(self, tick: Tick) -> Section {
+        self.section_of(self.after(tick).checked_sub(1))
+    }
+
+    /// The span in force at `tick`: where its section starts, its signature and where it
+    /// ends (the next change), without its bar number. One binary search: what the audio
+    /// side reads (the metronome, the launch grid).
+    pub fn span_at(self, tick: Tick) -> (Tick, TimeSignature, Option<Tick>) {
+        let after = self.after(tick);
+        let end = self.changes.get(after).map(|c| c.tick);
+        match after.checked_sub(1) {
+            Some(i) => (self.changes[i].tick, self.changes[i].signature, end),
+            None => (Tick::ZERO, self.start, end),
+        }
+    }
+
+    /// The bar, beat and tick of `tick` (bars from 0 at tick 0, negative before it; the beat
+    /// is the denominator's note value of the signature in force).
+    pub fn bar_position(self, tick: Tick) -> BarPosition {
+        let section = self.section_at(tick);
+        let bar_len = section.bar();
+        let beat_len = section.signature.ticks_per_beat().0.max(1);
+        let from = tick.0.saturating_sub(section.start.0);
+        let in_bar = from.rem_euclid(bar_len);
+        BarPosition {
+            bar: section.first_bar.saturating_add(from.div_euclid(bar_len)),
+            beat: (in_bar / beat_len) as u32,
+            tick: (in_bar % beat_len) as u32,
+        }
+    }
+
+    /// The tick where the zero-based bar `bar` starts (negative bars count back from tick 0
+    /// in the starting signature); `None` beyond `i64`.
+    pub fn bar_start(self, bar: i64) -> Option<Tick> {
+        // The last section whose first bar is at or before `bar`.
+        let section = self
+            .sections()
+            .take_while(|s| s.first_bar <= bar)
+            .last()
+            .unwrap_or_else(|| self.section_of(None));
+        bar.checked_sub(section.first_bar)
+            .and_then(|n| n.checked_mul(section.bar()))
+            .and_then(|t| t.checked_add(section.start.0))
+            .map(Tick)
+    }
+
+    /// Whether `tick` is the start of a bar.
+    pub fn is_bar_start(self, tick: Tick) -> bool {
+        let section = self.section_at(tick);
+        tick.0
+            .saturating_sub(section.start.0)
+            .rem_euclid(section.bar())
+            == 0
+    }
+
+    /// The start of the bar that holds `tick`.
+    pub fn bar_floor(self, tick: Tick) -> Tick {
+        let (start, signature, _) = self.span_at(tick);
+        let from = tick.0.saturating_sub(start.0);
+        Tick(
+            tick.0
+                .saturating_sub(from.rem_euclid(signature.ticks_per_bar().0.max(1))),
+        )
+    }
+
+    /// The first bar start at or after `tick`; `None` beyond `i64`.
+    pub fn bar_ceil(self, tick: Tick) -> Option<Tick> {
+        let floor = self.bar_floor(tick);
+        if floor == tick {
+            return Some(tick);
+        }
+        let (_, signature, end) = self.span_at(tick);
+        let next = floor.0.checked_add(signature.ticks_per_bar().0.max(1))?;
+        Some(Tick(end.map_or(next, |end| next.min(end.0))))
+    }
+
+    /// The tick `bars` bars before `tick` along the meter, at the same distance from its
+    /// bar's start as `tick` from its own (a count-in: before a cue on a bar line, the bars
+    /// before it as they are; with one signature, `tick - bars * bar`). When that distance
+    /// does not fit in the bar counted back to (a shorter bar), the count-in starts on that
+    /// bar's line instead, so it never starts inside a later bar. Saturates.
+    pub fn bars_back(self, tick: Tick, bars: u32) -> Tick {
+        let offset = tick.0.saturating_sub(self.bar_floor(tick).0);
+        let bar = self.bar_position(tick).bar.saturating_sub(i64::from(bars));
+        let Some(start) = self.bar_start(bar) else {
+            return Tick(i64::MIN);
+        };
+        let length = self.signature_at(start).ticks_per_bar().0;
+        let next = self.bar_ceil(start.saturating_add(Tick(1)));
+        let fits = offset < length && next.is_none_or(|n| start.0.saturating_add(offset) < n.0);
+        if fits {
+            Tick(start.0.saturating_add(offset))
+        } else {
+            start
+        }
+    }
+}
+
+impl From<TimeSignature> for Meter<'static> {
+    fn from(signature: TimeSignature) -> Self {
+        Meter::constant(signature)
+    }
+}
+
+// ---------------------------------------------------------------------------------------
 // Quantize
 // ---------------------------------------------------------------------------------------
 
@@ -538,19 +813,39 @@ impl Quantize {
         }
     }
 
+    /// The grid of `pos` under `meter`: its step and its anchor. [`Quantize::Sixteenth`] is
+    /// anchored at tick 0 whatever the meter; [`Quantize::Beat`] and the bars at the start of
+    /// the section in force (#990: a change restarts the count of 2, 4 and 8 bars), the
+    /// section's end being a grid point too (a change is a bar line). `None` for
+    /// [`Quantize::None`].
+    fn grid_at(self, pos: Tick, meter: Meter<'_>) -> Option<(i64, i64, Option<i64>)> {
+        if self == Quantize::Sixteenth {
+            return self.grid(meter.start()).map(|g| (g.0.max(1), 0, None));
+        }
+        let (start, signature, end) = meter.span_at(pos);
+        let grid = self.grid(signature)?;
+        Some((grid.0.max(1), start.0, end.map(|e| e.0)))
+    }
+
     /// The first grid point at or after `pos`: a launch asked exactly on a boundary happens
     /// now. [`Quantize::None`] has no grid and gives `Some(pos)` (launch at once). Negative
-    /// positions (count-in) use the same grid anchored at tick 0. `None` when the next
-    /// grid point lies beyond `i64::MAX`.
-    pub fn next_boundary_at_or_after(self, pos: Tick, sig: TimeSignature) -> Option<Tick> {
-        match self.grid(sig) {
+    /// positions (count-in) use the starting signature's grid anchored at tick 0. The grid
+    /// follows the signature in force at `pos` (see `grid_at`). `None` when the next grid
+    /// point lies beyond `i64::MAX`.
+    pub fn next_boundary_at_or_after<'m>(
+        self,
+        pos: Tick,
+        meter: impl Into<Meter<'m>>,
+    ) -> Option<Tick> {
+        match self.grid_at(pos, meter.into()) {
             None => Some(pos),
-            Some(grid) => {
-                let rem = pos.0.rem_euclid(grid.0);
+            Some((grid, anchor, end)) => {
+                let rem = pos.0.saturating_sub(anchor).rem_euclid(grid);
                 if rem == 0 {
                     Some(pos)
                 } else {
-                    pos.0.checked_add(grid.0 - rem).map(Tick)
+                    let next = pos.0.checked_add(grid - rem)?;
+                    Some(Tick(end.map_or(next, |e| next.min(e))))
                 }
             }
         }
@@ -560,11 +855,11 @@ impl Quantize {
     /// [`Quantize::None`] (no grid, so a loop that steps from boundary to boundary ends at
     /// once instead of spinning on `pos`) or when the next grid point lies beyond
     /// `i64::MAX`.
-    pub fn next_boundary_after(self, pos: Tick, sig: TimeSignature) -> Option<Tick> {
-        let grid = self.grid(sig)?;
-        pos.0
-            .checked_add(grid.0 - pos.0.rem_euclid(grid.0))
-            .map(Tick)
+    pub fn next_boundary_after<'m>(self, pos: Tick, meter: impl Into<Meter<'m>>) -> Option<Tick> {
+        let (grid, anchor, end) = self.grid_at(pos, meter.into())?;
+        let rem = pos.0.saturating_sub(anchor).rem_euclid(grid);
+        let next = pos.0.checked_add(grid - rem)?;
+        Some(Tick(end.map_or(next, |e| next.min(e))))
     }
 }
 

@@ -212,13 +212,16 @@ pub fn plan(project: &Project, settings: ExportSettings) -> Result<ExportPlan, C
     let (start, end) = match settings.region {
         ExportRegion::Song => (Tick(0), arrangement_end(project)),
         ExportRegion::Bars => {
-            let bar = project.time_signature().ticks_per_bar().0;
+            // Bars of the signatures in force (#990).
+            let meter = project.meter_map();
             let (from, to) = (
                 i64::from(settings.from_bar.unwrap_or(1)),
                 i64::from(settings.to_bar.unwrap_or(1)),
             );
-            let (Some(start), Some(end)) = ((from - 1).checked_mul(bar), to.checked_mul(bar))
-            else {
+            let (Some(start), Some(end)) = (
+                meter.bar_start(from - 1).map(|t| t.0),
+                meter.bar_start(to).map(|t| t.0),
+            ) else {
                 return Err(CommandError::Invalid {
                     field: "to_bar".into(),
                     message: "that bar is beyond the end of time".into(),
@@ -226,7 +229,8 @@ pub fn plan(project: &Project, settings: ExportSettings) -> Result<ExportPlan, C
             };
             let ends = arrangement_end(project).0;
             if start >= ends {
-                let bars = (ends + bar - 1) / bar;
+                // The bar the arrangement's last tick is in.
+                let bars = meter.bar_position(Tick(ends - 1)).bar + 1;
                 return Err(CommandError::Invalid {
                     field: "from_bar".into(),
                     message: if ends == 0 {

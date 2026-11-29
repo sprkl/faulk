@@ -183,26 +183,13 @@ impl Segment {
     }
 }
 
-/// A position as bars, beats and ticks, all zero-based (the UI adds one to the first two).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BarPosition {
-    pub bar: i64,
-    pub beat: u32,
-    pub tick: u32,
-}
+pub use crate::time::BarPosition;
 
 /// The bar, beat and tick of `tick` in `signature` (the grid is anchored at tick 0; a
 /// negative tick gives a negative bar). In compound meters one beat is the denominator's
-/// note value (`TimeSignature::ticks_per_beat`).
+/// note value (`TimeSignature::ticks_per_beat`). With changes: [`crate::time::Meter::bar_position`].
 pub fn bar_position(tick: Tick, signature: TimeSignature) -> BarPosition {
-    let bar_len = signature.ticks_per_bar().0.max(1);
-    let beat_len = signature.ticks_per_beat().0.max(1);
-    let in_bar = tick.0.rem_euclid(bar_len);
-    BarPosition {
-        bar: tick.0.div_euclid(bar_len),
-        beat: (in_bar / beat_len) as u32,
-        tick: (in_bar % beat_len) as u32,
-    }
+    crate::time::Meter::constant(signature).bar_position(tick)
 }
 
 /// Where the playhead was at the samples just behind it (#499): the anchor in force and the
