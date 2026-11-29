@@ -1187,6 +1187,8 @@
 
   /** The piano roll follows the MIDI clip a gesture picks (#470); an audio clip has no editor there (AU-6). */
   function followClip(block: Block) {
+    // The palette's audio clip commands follow it too, a clip that was selected already included (#1008).
+    ui.pickedAudioClip = block.clip
     if (!block.audio) ui.editClip(block.clip, block.id)
   }
 

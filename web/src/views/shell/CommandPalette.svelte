@@ -8,6 +8,7 @@
    */
   import type { CatalogEntry, CommandField } from '../../lib/generated/protocol'
   import { audioClipOf, loopRefusal } from '../../lib/audio/clip-loop'
+  import { poolNames, poolOf } from '../../lib/clip-pool'
   import { buildCommand, fieldLabel, listFor, MAX_RESULTS, paletteEntries, parseQuery, type FieldProblem, type PaletteEntry } from '../../lib/command-palette'
   import { runGesture } from '../../lib/palette-gestures'
   import { LOOP_BOUND_REF, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
@@ -30,6 +31,8 @@
   let chosen = $state<PaletteEntry | null>(null)
   let texts = $state<Record<string, string>>({})
   let problems = $state<Record<string, FieldProblem>>({})
+  /** The text fields the musician typed in, even to write what they showed. */
+  let typed = $state<Record<string, boolean>>({})
   /** The fields of a list the musician answered with "Other": the value is then typed in the field next to it. */
   let others = $state<Record<string, boolean>>({})
   let refused = $state(false)
@@ -47,6 +50,12 @@
   const shown = $derived(found.slice(0, MAX_RESULTS))
   const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
   const selectedTrack = $derived(project.selected?.id ?? null)
+  /** The audio clip last picked, named as its row of the Clips panel names it: a number tells two clips of one name apart. */
+  const pickedAudio = $derived.by(() => {
+    const clip = audioClipOf(project.view?.project, ui.pickedAudioClip)
+    if (!clip || !project.view) return null
+    return { ...clip, name: poolNames(poolOf(project.view.project, clip.track), t('clips.audio'))[clip.id] ?? clip.name }
+  })
   /** What fills the forms in: the selected track, the open clip, the selected clips and notes, the track's devices, current values. */
   const context = $derived.by<PaletteContext>(() => {
     const view = project.view
@@ -90,7 +99,7 @@
     return {
       selectedTrack,
       clip,
-      audioClip: audioClipOf(view?.project, ui.pickedAudioClip),
+      audioClip: pickedAudio,
       scenes,
       markers,
       lanes,
@@ -151,6 +160,7 @@
     missing = form.missing
     texts = Object.fromEntries(form.fields.map((f) => [f.field.name, f.text]))
     problems = {}
+    typed = {}
     others = {}
     refused = false
     chosen = item
@@ -159,10 +169,9 @@
   }
 
   function run(entry: CatalogEntry, given: Record<string, string>): boolean {
-    const shown = (name: string) => resolved.find((f) => f.field.name === name)?.text ?? ''
     const built = buildCommand(entry, given, project.view?.project.meter ?? signature, {
       clip: audioClipOf(project.view?.project, given['clip'] ?? null),
-      shown: { start: shown('loop_start'), end: shown('loop_end') },
+      typed: { start: typed['loop_start'] ?? false, end: typed['loop_end'] ?? false },
     })
     if (!built.ok) {
       problems = built.problems
@@ -361,6 +370,7 @@
                   aria-describedby={problems[field.name] ? `${id}-error` : undefined}
                   bind:value={texts[field.name]}
                   oninput={() => {
+                    typed[field.name] = true
                     delete problems[field.name]
                     refused = false
                   }}
@@ -390,7 +400,7 @@
             </div>
           {:else if item.source !== 'none' && item.source !== 'ask'}
             <p class="note" data-testid="palette-uses">
-              {t(usesKey(item.source, item.count ?? 0), { count: item.count ?? 0, name: item.name || t('clips.audio') })}
+              {t(usesKey(item.source, item.count ?? 0), { count: item.count ?? 0, name: item.name ?? '' })}
             </p>
           {/if}
         {/each}

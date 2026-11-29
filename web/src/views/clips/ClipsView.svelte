@@ -292,6 +292,7 @@
         <li
           class="row"
           class:unused={entry.uses === 0}
+          class:audio={audioClip !== null}
           tabindex="-1"
           data-testid="pool-clip"
           data-clip={entry.id}
@@ -392,12 +393,15 @@
   }
   .row {
     display: grid;
-    /* The name keeps its room: the actions wrap first. */
-    grid-template-columns: minmax(10rem, 1fr) auto auto minmax(0, auto);
+    grid-template-columns: minmax(0, 1fr) 72px minmax(9rem, auto) auto;
     align-items: center;
     gap: var(--fk-space-3);
     padding: var(--fk-space-1) var(--fk-space-3);
     border-bottom: 1px solid var(--fk-line);
+  }
+  /* An audio clip has more actions: its name keeps its room, and the actions wrap. A pool holds one kind of clip. */
+  .row.audio {
+    grid-template-columns: minmax(10rem, 1fr) auto auto minmax(0, auto);
   }
   .handle {
     display: flex;
@@ -420,8 +424,10 @@
     height: 10px;
     border-radius: 2px;
   }
-  .name {
+  .row.audio .name {
     min-width: 3rem;
+  }
+  .name {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

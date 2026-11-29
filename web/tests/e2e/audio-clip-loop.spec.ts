@@ -77,7 +77,7 @@ const TEXTS = {
     past: 'Loop not changed: the clip ends at 3.1.',
     empty: 'Loop not changed: it must end after it starts.',
     kept: 'Loop kept: on Guitar, the clip at bars 1 to 8 plays past the end of its audio. Shorten it in the arrangement first.',
-    uses: 'On the audio clip riff.',
+    uses: /^On the audio clip riff \(\d\)\.$/,
     label: 'Change an audio clip loop',
   },
   fr: {
@@ -86,7 +86,7 @@ const TEXTS = {
     past: 'Boucle inchangée : le clip finit à 3.1.',
     empty: 'Boucle inchangée : elle doit finir après son début.',
     kept: 'Boucle gardée : sur Guitar, le clip des mesures 1 à 8 joue au-delà de la fin de son audio. Raccourcissez-le d’abord dans l’arrangement.',
-    uses: 'Sur le clip audio riff.',
+    uses: /^Sur le clip audio riff \(\d\)\.$/,
     label: "Changer la boucle d'un clip audio",
   },
 }
@@ -132,6 +132,20 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(start).toHaveValue('1.3')
     expect(await done(page)).toBe(entries + 2)
 
+    // A bound off the sixteenths shows the one before; typing just that puts it there, and a bound nobody types in does not move.
+    await run(page, { type: 'clip.audio.set_loop', clip, looping: { start: RATE, end: 3 * RATE + 3_000 } })
+    await expect(end).toHaveValue('2.3')
+    await start.fill('1.4')
+    await start.press('Enter')
+    expect(await loop()).toEqual({ start: 1.5 * RATE, end: 3 * RATE + 3_000 })
+    await end.fill('2.3')
+    await end.press('Enter')
+    expect(await loop()).toEqual({ start: 1.5 * RATE, end: 3 * RATE })
+    await start.fill('1.3')
+    await start.press('Enter')
+    expect(await loop()).toEqual({ start: RATE, end: 3 * RATE })
+    const settled = await done(page)
+
     // A bound past the clip, an end before the start: said, nothing sent, the text kept to correct it, put back on leaving.
     const said = row(page, clip).getByTestId('pool-loop-said')
     await end.fill('3.2')
@@ -152,7 +166,7 @@ for (const lang of ['en', 'fr'] as const) {
     await button.click()
     expect(await loop()).toBeNull()
     await expect(said).toHaveCount(0)
-    expect(await done(page)).toBe(entries + 3)
+    expect(await done(page)).toBe(settled + 1)
     await page.keyboard.press('Control+z')
     expect(await loop()).toEqual({ start: RATE, end: 3 * RATE })
 
@@ -243,10 +257,35 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(form).toBeHidden()
     expect(await loop(copy)).toEqual({ start: RATE, end: FRAMES })
 
+    // The other clip's row, then the placement selected already, clicked again: the palette acts on the placement's clip.
+    const named = async (id: string) => {
+      const text = await row(page, id)
+        .getByText(/^riff \(/)
+        .innerText()
+      await page.keyboard.press('Control+k')
+      await page.getByTestId('palette-search').fill('clip.audio.set_loop')
+      await page.keyboard.press('Enter')
+      await expect(form.getByTestId('palette-uses')).toContainText(`${text}.`)
+      await page.keyboard.press('Escape')
+      await expect(form).toBeHidden()
+    }
+    const box = (await page.locator(`[data-testid=arr-item][data-block="${placement}"]`).boundingBox())!
+    for (let again = 0; again < 2; again++) {
+      await row(page, clip).focus()
+      await named(clip)
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+      await named(copy)
+    }
+
     // Shortened inside the clip, the placement no longer keeps the loop: the message goes, and the loop is removed.
     await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: BAR })
     await expect.poll(async () => (await placements())[0]![1].span.frames!.length).toBeLessThan(FRAMES)
     await expect(row(page, copy).getByTestId('pool-loop-said')).toHaveCount(0)
+    // Lengthened again without another try, it says nothing.
+    await run(page, { type: 'history.undo' })
+    await expect.poll(async () => (await placements())[0]![1].span.frames!.length).toBeGreaterThan(FRAMES)
+    await expect(row(page, copy).getByTestId('pool-loop-said')).toHaveCount(0)
+    await run(page, { type: 'history.redo' })
     await row(page, copy).getByTestId('pool-loop').click()
     expect(await loop(copy)).toBeNull()
     await expect(row(page, copy).getByTestId('loop-mark')).toHaveCount(0)

@@ -138,7 +138,7 @@ describe('the forms of the palette fill themselves from the selection (#926)', (
 describe('the loop of an audio clip is asked in bars and beats (#1008)', () => {
   const loop = entry('clip.audio.set_loop')
   const filled = (ctx: PaletteContext) => Object.fromEntries(resolveFields(loop, ctx).fields.map((f) => [f.field.name, f.text]))
-  const form = (over: object = {}) => ({ clip: { ...full.audioClip!, ...over }, shown: { start: '1.2', end: '2.1' } })
+  const form = (over: object = {}) => ({ clip: { ...full.audioClip!, ...over }, typed: { start: true, end: true } })
   const build = (texts: Record<string, string>, f: Parameters<typeof buildCommand>[3] = form()) => buildCommand(loop, { ...filled(full), ...texts }, sig, f)
 
   it('is listed, and filled from the audio clip picked: its name, its loop, never frames nor JSON', () => {
@@ -167,9 +167,10 @@ describe('the loop of an audio clip is asked in bars and beats (#1008)', () => {
   it('sends the loop typed in frames, keeping the exact frames of an untouched bound', () => {
     expect(build({ loop_end: '3.1' })).toEqual({ ok: true, command: { type: 'clip.audio.set_loop', clip: 'A1', looping: { start: 22_050, end: 176_400 } } })
     // The project moved the start off the grid while the form was open: an untouched text does not move it back.
-    expect(build({ loop_end: '3.1' }, form({ looping: { start: 23_001, end: 88_200 } }))).toMatchObject({
-      command: { looping: { start: 23_001, end: 176_400 } },
-    })
+    const moved = { ...form({ looping: { start: 23_001, end: 88_200 } }), typed: { start: false, end: true } }
+    expect(build({ loop_end: '3.1' }, moved)).toMatchObject({ command: { looping: { start: 23_001, end: 176_400 } } })
+    // Typed again as it is shown, it is that position: a bound off the sixteenths is put on it.
+    expect(build({}, form({ looping: { start: 23_001, end: 88_200 } }))).toMatchObject({ command: { looping: { start: 22_050, end: 88_200 } } })
     expect(build({ loop_start: '', loop_end: '' })).toMatchObject({ command: { looping: { start: 0, end: 176_400 } } })
   })
 

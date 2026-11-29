@@ -24,6 +24,15 @@
   const kept = $derived(keptAsked ? loopRefusal(project.view?.project, remove) : null)
   const said = $derived(problem ? t(problem.key, problem.vars) : kept ? t(kept.key, kept.vars) : null)
 
+  // A reason does not outlive what it was about: a removal that became possible, a loop that changed.
+  $effect(() => {
+    if (keptAsked && !kept) keptAsked = false
+  })
+  const loopKey = $derived(clip.looping ? `${clip.looping.start}-${clip.looping.end}` : '')
+  $effect(() => {
+    void loopKey
+    problem = null
+  })
   /** The reason is read where it shows: a row at the bottom of the panel scrolls to it. */
   let saidEl = $state<HTMLElement | null>(null)
   $effect(() => {
@@ -35,7 +44,8 @@
   }
 
   function type(field: 'start' | 'end', text: string) {
-    typed[field] = text === texts[field] ? null : text
+    // Typing what is shown is typing it: a bound off the sixteenths shows the one before, which it then takes.
+    typed[field] = text
     problem = null
     keptAsked = false
   }

@@ -144,10 +144,10 @@ export function initialText(field: CommandField, context: Context): string {
 /** What is wrong with a field: it needs an answer, its answer cannot be read as what it takes, or why its loop is none. */
 export type FieldProblem = 'required' | 'invalid' | Pick<LoopProblem, 'key' | 'vars'>
 
-/** The audio clip a loop is asked for, as the project holds it now, and the bounds the form started on (a text still equal to one was not typed). */
+/** The audio clip a loop is asked for, as the project holds it now, and which of its bounds were typed in. */
 export interface LoopForm {
   clip: AudioLoopClip | null
-  shown: LoopTexts
+  typed: LoopTexts<boolean>
 }
 
 /** The answers of the loop's three fields as the loop they stand for: `null` for none. It is never left out (that would remove the loop). */
@@ -155,8 +155,10 @@ function loopField(texts: Readonly<Record<string, string>>, form: LoopForm | nul
   if (texts['looped'] === 'false') return { value: null }
   if (texts['looped'] !== 'true') return { name: 'looped', problem: 'required' }
   if (!form?.clip) return { name: 'looped', problem: 'invalid' }
-  const typed = (text: string | undefined, shown: string) => (text === undefined || text === shown ? null : text)
-  const read = loopOfTexts(form.clip, { start: typed(texts['loop_start'], form.shown.start), end: typed(texts['loop_end'], form.shown.end) })
+  const read = loopOfTexts(form.clip, {
+    start: form.typed.start ? (texts['loop_start'] ?? '') : null,
+    end: form.typed.end ? (texts['loop_end'] ?? '') : null,
+  })
   return 'looping' in read ? { value: read.looping } : { name: `loop_${read.field}`, problem: { key: read.key, vars: read.vars } }
 }
 
