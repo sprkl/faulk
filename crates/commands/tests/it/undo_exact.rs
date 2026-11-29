@@ -9,7 +9,7 @@ use ::project::{
     AutomationLane, AutomationPoint, AutomationTarget, ClipContent, DeviceId, Frame, IdGenerator,
     LaneId, Marker, MarkerId, Placement, PlacementId, Shape, Span, Tick, TrackId,
 };
-use commands::arrangement::{Command as A, IfOccupied, TrackMove};
+use commands::arrangement::{Command as A, Edge, IfOccupied, TrackMove};
 use commands::testing::{check, check_refusal, context};
 use commands::{Author, Command, CommandError, Context, State, Undo, arrangement, history, run};
 use serde_json::{Value, json};
@@ -300,7 +300,7 @@ fn a_restore_sent_by_hand_keeps_every_check() {
         sent["exact"] = json!(true);
         let err = serde_json::from_value::<Command>(sent).unwrap_err();
         assert!(err.to_string().contains("unknown field `exact`"), "{err}");
-        // The undo itself, then the same refusals again on the state before.
+        // The undo itself is not refused.
         undo(&mut s).unwrap();
         assert_eq!(s.project, from.project);
     }
@@ -352,11 +352,24 @@ fn a_cut_after_the_end_of_the_clip_leaves_no_placement_out_of_it() {
     }
     let at = Tick(5 * BAR + 1500);
     let split = a(A::Split {
-        placement: past,
+        placement: past.clone(),
         at,
     });
     let err = check_refusal(&split, &f.state, &fresh()).unwrap();
     assert!(err.to_string().contains("not even one frame"), "{err}");
+    // So is its start dragged there; dragged to where the clip plays, it is undone exactly.
+    let start = |to: i64| {
+        a(A::Resize {
+            placement: past.clone(),
+            edge: Edge::Start,
+            to: Tick(to),
+            if_occupied: IfOccupied::Replace,
+            clip_length: None,
+        })
+    };
+    let err = check_refusal(&start(5 * BAR + 1500), &f.state, &fresh()).unwrap();
+    assert!(err.to_string().contains("not even one frame"), "{err}");
+    check(&start(5 * BAR + 300), &f.state, &fresh()).unwrap();
 }
 
 #[test]
@@ -424,12 +437,13 @@ impl Rng {
     }
 }
 
-const COMMANDS: [&str; 10] = [
+const COMMANDS: [&str; 11] = [
     "insert_time",
     "delete_time",
     "move",
     "move_to_track",
     "split",
+    "resize",
     "delete",
     "duplicate",
     "repeat",
@@ -469,6 +483,19 @@ fn random(rng: &mut Rng, f: &Fx, s: &State, name: &str) -> Option<Command> {
             let at = Tick(track.placements[&placement].start.get() + 1 + rng.tick(1500));
             a(A::Split { placement, at })
         }
+        // Of an audio placement: the inverse of a MIDI one is not always a restore (#1040).
+        "resize" if pair[0] == f.audio[0] => {
+            let placement = rng.pick(&placements)?;
+            let start = track.placements[&placement].start.get();
+            a(A::Resize {
+                placement,
+                edge: rng.pick(&[Edge::Start, Edge::End])?,
+                to: Tick((start + rng.tick(4000) - 1000).max(0)),
+                if_occupied,
+                clip_length: None,
+            })
+        }
+        "resize" => return None,
         "delete" => a(A::Delete {
             placements: vec![rng.pick(&placements)?],
         }),
@@ -576,14 +603,14 @@ fn held(f: &Fx, s: &State) -> Vec<Bad> {
 }
 
 /// Random edits of the user and of an agent over projects that hold the bad values: every
-/// accepted edit is undone and redone exactly, and a refusal changes nothing. Two commands that
-/// place from the launch grid (`place_from_slot`, `place_scene`) and `resize`, whose inverse is
-/// not always a restore, are not drawn.
+/// accepted edit is undone and redone exactly, and a refusal changes nothing. The two commands that
+/// place from the launch grid (`place_from_slot`, `place_scene`) and the `resize` of a MIDI
+/// placement, whose inverse is not always a restore, are not drawn.
 #[test]
 fn every_accepted_edit_is_undone_and_redone_exactly() {
     let mut accepted = BTreeMap::<&str, u32>::new();
     let mut with_bad = BTreeMap::<(Bad, bool), u32>::new();
-    for seed in 1u64..=60 {
+    for seed in 1u64..=150 {
         let mut rng = Rng(0x9E37_79B9_7F4A_7C15u64.wrapping_mul(seed));
         let bad: Vec<Bad> = ALL.into_iter().filter(|_| rng.below(3) > 0).collect();
         let f = fx(&bad);
