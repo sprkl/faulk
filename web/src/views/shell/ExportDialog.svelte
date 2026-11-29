@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * Exporting the song as a WAV file (issue #297). The project menu (or an agent's
-   * `project.export_audio`) opens it with the settings to check; Export asks where the file goes
+   * Exporting the song as a WAV file (issue #297). The project menu (or the palette's
+   * `project.export_audio`; an agent's call is refused, it needs this click) opens it with the settings to check; Export asks where the file goes
    * (in Boost, with the project's folder open in the helper, the helper writes it into that folder's
    * `exports/`, #319), then shows the render's progress with a way to cancel it; the end says what was written, how
    * loud, and whether the mix was pushed into the output limiter (#402).
