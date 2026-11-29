@@ -14,13 +14,15 @@
 //! - **An audio placement (AU-6)** plays `length` frames of an audio clip of its track from
 //!   the clip's frame `offset`, from the timeline tick `start`; its end is `start` plus those
 //!   frames at the project's tempo (at least one tick). It stays inside its clip (`offset +
-//!   length` at most the clip's frames), looped or not: a looped clip's placement plays the
-//!   loop for that length. Every command below takes audio placements under the same rules,
+//!   length` at most the clip's frames) unless its clip has a loop (#996): the placement
+//!   then plays the clip's start once and the loop round and round for that length, as the
+//!   launch grid plays it. Every command below takes audio placements under the same rules,
 //!   cut in whole frames: a cut at tick `t` keeps the frames that play before `t`
 //!   (`floor(t × frames per tick)`, the player's rule) on the left, the rest from there on the
 //!   right (trimmed at the front so it never ends past where it did, through the clip's
 //!   loop), so a cut never makes an overlap or plays a frame twice; a part where not even one
-//!   frame fits goes. An edge resized past the clip stops at its first or last frame. A clip
+//!   frame fits goes. An edge resized past the clip stops at its first or last frame, the end
+//!   of a looped clip's placement apart. A clip
 //!   only moves to a track of its kind (MIDI to MIDI, audio to audio). The commands that
 //!   change what an audio span measures without putting a placement down refuse to make an
 //!   overlap or a span past its clip (#703): `clip.audio.set_range`; `transport.set_tempo` never
@@ -68,9 +70,9 @@
 //!   - the loop region follows: a boundary at or after the cut moves (an end exactly at the
 //!     insertion point stays), a boundary inside a deleted range falls to its start; a loop
 //!     that is left empty is cleared and switched off;
-//!   - the tempo and the time-signature maps hold one point at tick 0 (the project format
-//!     refuses others), so there is nothing of them to move; the playhead and the launch grid
-//!     are not on the timeline and stay.
+//!   - the tempo map holds one point at tick 0, and the time-signature changes (#990) and
+//!     the key changes (#953) do not move: no change ever moves by itself; the playhead and
+//!     the launch grid are not on the timeline and stay.
 //!
 //!   Audio placements move, split and are cut in frames like the others (AU-6). The
 //!   playhead stays at its tick.
@@ -345,8 +347,10 @@ domain! {
     /// the left shows earlier content and is refused beyond the clip's start (offset 0).
     /// An audio placement is resized in whole frames and stays inside its clip: its end
     /// stops at the clip's last frame and its start at the clip's first (offset 0) instead
-    /// of being refused; its end is kept when its start moves (at most a tick earlier, the
-    /// frames being whole). The resized placement wins on overlap (the others it now covers are carved,
+    /// of being refused, unless the clip has a loop (`clip.audio.set_loop`): then the end
+    /// goes where it is asked and the placement plays on round the loop, the start of the
+    /// clip once and then the loop, as the launch grid plays it (#996); its end is kept
+    /// when its start moves (at most a tick earlier, the frames being whole). The resized placement wins on overlap (the others it now covers are carved,
     /// `overwritten` counts them); with `if_occupied: "refuse"` (default `replace`) the
     /// command is refused, and nothing changes, when it would carve another (`skip` is
     /// refused). Moving the edge where it is changes nothing, except that an empty clip
@@ -487,12 +491,26 @@ domain! {
     };
 
     /// `arrangement.place_from_slot` for a whole scene of the launch grid, in one command
-    /// and one history entry: every clip of the scene (MIDI and audio) is placed on its own
-    /// track at the same tick `start`, as a copy (default) or linked to the grid clip. Empty
-    /// slots place nothing. Refused when the scene has no clip.
-    /// The placements win on overlap. With `if_occupied: "refuse"` (default `replace`) the
-    /// command is refused, and nothing changes, when any placement would land on another
-    /// (`skip` is refused). Undo: `arrangement.restore`.
+    /// and one history entry: it places a section. Every clip of the scene (MIDI and audio)
+    /// is placed on its own track from the same tick `start`, as a copy (default) or linked
+    /// to the grid clip, and every clip is extended to one common length (#987): `length`
+    /// ticks when given, else the length of the longest clip of the scene (each clip counted
+    /// whole; an audio clip by its frames at the project's tempo). A MIDI clip becomes one
+    /// placement of that length, as a placement lengthened with `arrangement.resize`: its
+    /// content plays again round its loop and stops at the end, so a clip whose length does
+    /// not divide the common length is cut there. An audio clip with a loop
+    /// (`clip.audio.set_loop`) is one placement of that length too, as the launch grid plays
+    /// it: its start once, then its loop, to the end of the section. An audio clip without a
+    /// loop, which a resize never extends past its last frame, is placed again end to end
+    /// (new placements of the same clip, as `arrangement.repeat` does), the last one cut at
+    /// the end. The unlinked variant
+    /// uses one independent copy per clip for all its placements. Empty slots place nothing.
+    /// Refused when the scene has no clip, when `length` is below 1 or when the section
+    /// would leave the timeline or pass a limit of placements. The output's `length` is the
+    /// common length used. The placements win on overlap. With `if_occupied: "refuse"`
+    /// (default `replace`) the command is refused, and nothing changes, when any placement
+    /// would land on another (`skip` is refused). Undo: `arrangement.restore`, once for the
+    /// whole section.
     "arrangement.place_scene" (kind = "edit", undo = "inverse", destructive = false)
     PlaceScene {
         scene: SceneId,
@@ -501,13 +519,18 @@ domain! {
         linked: bool,
         #[serde(default, skip_serializing_if = "IfOccupied::is_replace")]
         if_occupied: IfOccupied,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Option<Tick>,
     } => {
-        /// The new placements, in the order of the tracks.
+        /// The new placements, in the order of the tracks, then of time: one per clip, more
+        /// for an audio clip repeated.
         placements: Vec<PlacementId>,
         /// The independent copies created (none when `linked`).
         clips: Vec<ClipId>,
         /// How many other placements were carved.
         overwritten: u32,
+        /// The common length of the section, in ticks.
+        length: Tick,
     };
 
     /// Insert `length` ticks of empty time at the timeline tick `at`, in every track and in
@@ -517,9 +540,9 @@ domain! {
     /// linked) moving later and resuming the clip where the left part stops, round the clip.
     /// The points of every automation lane at or after `at` move too (a ramp that straddles
     /// `at` stretches), so do the section markers at or after `at` (#473), and so do the
-    /// loop region's boundaries after `at` (a loop that contains `at` grows). Tempo and time
-    /// signature hold one point at tick 0 and do not move; the playhead and the launch grid
-    /// do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
+    /// loop region's boundaries after `at` (a loop that contains `at` grows). The tempo, the
+    /// time-signature changes and the key changes do not move (the bar lines stay where they
+    /// are); the playhead and the launch grid do not move. Refused with `invalid` when `at` is not in [0, 2^40], `length` is less
     /// than 1 or the cut would pass 2^40, or when a placement or a point would pass 2^40,
     /// and with `limit` when the splits pass the placement limits. An audio placement moves
     /// and splits like the others, in whole frames (a part where not even one frame fits
@@ -548,8 +571,8 @@ domain! {
     /// value applies: the lane is not smoothed). The section markers after the range move
     /// back, one inside it goes to `from` (#473). The loop region follows (a boundary inside
     /// the range falls to `from`;
-    /// a loop left empty is cleared and switched off). Tempo and time signature hold one
-    /// point at tick 0 and do not move; the playhead and the launch grid do not move.
+    /// a loop left empty is cleared and switched off). The tempo, the time-signature changes
+    /// and the key changes do not move; the playhead and the launch grid do not move.
     /// Refused with `invalid` when `from` is not in [0, 2^40], `to` is not after `from` or
     /// passes 2^40, and with `limit` when the cuts pass the placement limits. An audio
     /// placement is cut and moves like the others, in whole frames. Changes nothing (no
@@ -604,7 +627,8 @@ domain! {
     /// (a record with `frames`) and the clips it brings back are audio ones (`audio_clips`,
     /// a snapshot as `clip.restore_audio` takes; `clips` is refused there, and `audio_clips`
     /// in a MIDI track); an audio placement must end inside its clip (`offset + length` at
-    /// most the clip's frames) and never overlap another placement of the track.
+    /// most the clip's frames), unless the clip has a loop, which plays on (#996), and never
+    /// overlap another placement of the track.
     /// Undo: the restore of what it changed.
     "arrangement.restore" (kind = "edit", undo = "inverse", destructive = false)
     Restore { edits: Vec<TrackEdit> } => {};
@@ -714,6 +738,76 @@ domain! {
     ListKeyChanges {} => {
         /// The key changes, in timeline order.
         key_changes: Vec<crate::key_change::KeyChangeInfo>,
+    };
+
+    /// Put a time-signature change on the timeline: from the bar that starts at `tick`, the
+    /// project counts `numerator` beats (1 to 32) of `denominator` (a power of two, 1 to 32;
+    /// the beat is that note value) per bar, until the next change. The signature before the
+    /// first change is the starting one that `transport.set_time_signature` sets. A tick keeps
+    /// its duration and the tempo does not change: only the count of bars and beats does
+    /// (4/4 to 6/8 keeps the eighth note). `tick` must be the start of a bar after the first
+    /// (a bar line of the signatures in force: in 4/4 a multiple of 3840 ticks, 960 per
+    /// quarter note, counted from the last change before it), at most 2^40; tick 0 is refused
+    /// (use `transport.set_time_signature`). A change already at that tick is replaced.
+    /// Refused when it would leave a later time-signature change inside a bar (the message
+    /// names the bar): move or remove that one first. Key changes stay at their ticks (they
+    /// may then stand inside a bar, and still apply from there). A
+    /// change inside an arrangement placement does not cut it. From the change on, the bar
+    /// and beat numbers, the metronome's beats and accents, the launch quantization (`beat`
+    /// and the bars counted from the change, which is always a boundary; `sixteenth` stays a
+    /// sixteenth note from tick 0), a recording's count-in and the bar-counted commands
+    /// (`arrangement.key_change.*`, an arrangement clip's default length, the export of
+    /// bars, a recording's new clips) follow it; a clip of the launch grid has no place in
+    /// the song and counts in the starting signature, and so do the devices' synced
+    /// divisions. Not moved by `arrangement.insert_time` or `arrangement.delete_time`.
+    /// Refused with `limit` past 256 changes. Setting the signature the change at that tick
+    /// already has changes nothing. Undo: put the previous change back, or remove this one.
+    "arrangement.time_signature_change.set" (kind = "edit", undo = "inverse", destructive = false)
+    SetTimeSignatureChange {
+        tick: Tick,
+        #[schemars(range(min = 1, max = 32))]
+        numerator: u8,
+        #[schemars(range(min = 1, max = 32))]
+        denominator: u8,
+    } => {
+        /// Whether a change already stood at `tick` (and was replaced).
+        replaced: bool,
+        /// The numerator in force at `tick` before the command (the replaced change's, or
+        /// the signature before it).
+        previous_numerator: u8,
+        /// The denominator in force at `tick` before the command.
+        previous_denominator: u8,
+    };
+
+    /// Move a time-signature change from the bar that starts at `from_tick` to the one that
+    /// starts at `to_tick` (a bar line of the signatures in force without the moved change;
+    /// same rules as `arrangement.time_signature_change.set`). Refused when none stands at
+    /// `from_tick` (`not_found`), when one stands at `to_tick` (remove it first), or when the
+    /// move would leave a later time-signature change inside a bar (the message names the
+    /// bar). Undo: move it back.
+    "arrangement.time_signature_change.move" (kind = "edit", undo = "inverse", destructive = false)
+    MoveTimeSignatureChange { from_tick: Tick, to_tick: Tick } => {};
+
+    /// Remove the time-signature change at the bar that starts at `tick`: the signature
+    /// before it applies again from there. Refused when none stands at `tick` (`not_found`)
+    /// or when the removal would leave a later time-signature change inside a bar (the
+    /// message names the bar). Not destructive: undo puts it back.
+    "arrangement.time_signature_change.remove" (kind = "edit", undo = "inverse", destructive = false)
+    RemoveTimeSignatureChange { tick: Tick } => {
+        /// The numerator of the removed change.
+        numerator: u8,
+        /// Its denominator.
+        denominator: u8,
+    };
+
+    /// List the time-signature changes in timeline order: each with its tick, its bar (1 is
+    /// the first, counted by the signatures in force), its numerator and denominator. The
+    /// starting signature is not in the list (`transport.get`). A query: changes nothing and
+    /// never enters the history.
+    "arrangement.time_signature_change.list" (kind = "query", undo = "none", destructive = false)
+    ListTimeSignatureChanges {} => {
+        /// The time-signature changes, in timeline order.
+        time_signature_changes: Vec<crate::signature_change::SignatureChangeInfo>,
     };
 }
 
@@ -1556,7 +1650,14 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             if_occupied,
         } => {
             no_skip(*if_occupied, "a placement has no other place to go")?;
-            let sent = send_from_grid(state, ctx, std::slice::from_ref(clip), *start, *linked)?;
+            let sent = send_from_grid(
+                state,
+                ctx,
+                std::slice::from_ref(clip),
+                *start,
+                *linked,
+                Fill::Own,
+            )?;
             let (placement, copy) = sent
                 .placed
                 .into_iter()
@@ -1575,17 +1676,19 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             start,
             linked,
             if_occupied,
+            length,
         } => {
             no_skip(*if_occupied, "a placement has no other place to go")?;
             let clips = scene_clips(&state.project, scene)?;
-            let sent = send_from_grid(state, ctx, &clips, *start, *linked)?;
-            let overwritten = sent.overwritten;
+            let sent = send_from_grid(state, ctx, &clips, *start, *linked, Fill::Common(*length))?;
+            let (overwritten, length) = (sent.overwritten, Tick(sent.length));
             refuse_if_carved(*if_occupied, overwritten)?;
             let (placements, copies): (Vec<_>, Vec<_>) = sent.placed.into_iter().unzip();
             commit(state, sent.works, || Output::PlaceScene {
                 placements,
                 clips: copies.into_iter().flatten().collect(),
                 overwritten,
+                length,
             })
         }
         Command::Move {
@@ -1646,6 +1749,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
         } => restore_time(state, edits, lanes, *transport, markers),
         // The section markers (#473): their own module.
         _ => crate::key_change::apply(command, state)
+            .or_else(|| crate::signature_change::apply(command, state))
             .or_else(|| crate::marker::apply(command, state, ctx))
             .unwrap_or_else(|| {
                 Err(CommandError::Unsupported {
@@ -1843,6 +1947,18 @@ struct Sent {
     /// Per clip, in order: the placement and the independent copy (none when linked).
     placed: Vec<(PlacementId, Option<ClipId>)>,
     overwritten: u32,
+    /// The common length of a section, in ticks (0 for `Fill::Own`).
+    length: i64,
+}
+
+/// How long a clip sent from the grid plays.
+#[derive(Clone, Copy)]
+enum Fill {
+    /// The clip once, whole.
+    Own,
+    /// A section (#987): every clip fills the common length, the given one or the longest
+    /// clip's.
+    Common(Option<Tick>),
 }
 
 /// The clips of a scene (MIDI and audio ones), one per track, in the order of the tracks.
@@ -1905,6 +2021,114 @@ fn whole(clip_id: &ClipId, clip: &Clip, start: Tick) -> Placement {
     }
 }
 
+/// The common length of a section sent from the grid (#987), in ticks: the one asked for,
+/// else the length of the longest clip of the scene, each placed whole at `start`. The
+/// clips themselves are checked by the caller; one that cannot be measured counts for 0 here.
+fn common_length(
+    project: &Project,
+    ids: &[ClipId],
+    start: Tick,
+    given: Option<Tick>,
+) -> Result<i64, CommandError> {
+    let length = match given {
+        Some(length) => length.get(),
+        None => {
+            let mut longest = 0;
+            for id in ids {
+                let Ok(track_id) = locate(project, id) else {
+                    continue;
+                };
+                let Some(clip) = project.tracks.get(&track_id).and_then(|t| t.clips.get(id)) else {
+                    continue;
+                };
+                let work = TrackWork::new(project, &track_id)?;
+                if let Ok((s, e)) = work.span(&whole(id, clip, start)) {
+                    longest = longest.max(e - s);
+                }
+            }
+            longest
+        }
+    };
+    check_extent(start.get(), length, "length")?;
+    Ok(length)
+}
+
+/// The placements of one clip over a section that ends at the tick `until`. A MIDI clip is
+/// one placement of the section's length (its content plays again and stops at the end, as
+/// after `arrangement.resize`). An audio clip is the whole clip, then the same clip again
+/// end to end, the last one cut at `until`.
+fn section_pieces(
+    work: &TrackWork,
+    first: Placement,
+    until: i64,
+) -> Result<Vec<Placement>, CommandError> {
+    let start = first.start.get();
+    if let Span::Ticks { offset, .. } = first.span {
+        return Ok(vec![Placement {
+            span: Span::Ticks {
+                length: Tick(until - start),
+                offset,
+            },
+            ..first
+        }]);
+    }
+    // An audio clip with a loop is one placement that plays its start once, then its loop,
+    // to the end of the section: the grid's rule, and what `arrangement.resize` makes of it.
+    if work
+        .audio
+        .get(&first.clip)
+        .is_some_and(|g| g.looping.is_some())
+        && let Span::Frames { offset, .. } = first.span
+    {
+        let g = work.audio[&first.clip];
+        let frames = frames_within(
+            work.tempo,
+            g.rate,
+            until - start,
+            i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX),
+        );
+        if frames < 1 {
+            return Err(invalid(
+                "length",
+                "the section is too short to hold a frame of a clip",
+            ));
+        }
+        return Ok(vec![Placement {
+            span: Span::Frames {
+                length: frame_of(frames),
+                offset,
+            },
+            ..first
+        }]);
+    }
+    let mut pieces = Vec::new();
+    let mut at = start;
+    while at < until {
+        let piece = Placement {
+            start: Tick(at),
+            ..first.clone()
+        };
+        let (_, end) = work.span(&piece)?;
+        let piece = if end > until {
+            work.part(&piece, at, until).ok_or_else(|| {
+                invalid(
+                    "length",
+                    "the section is too short to hold a frame of a clip",
+                )
+            })?
+        } else {
+            piece
+        };
+        let (_, end) = work.checked_span(&piece, "length")?;
+        pieces.push(piece);
+        if end <= at {
+            break;
+        }
+        at = end;
+    }
+    Ok(pieces)
+}
+
 /// Puts each clip of the grid in the arrangement of its own track at `start`, whole, as
 /// an independent copy or linked. The clips are checked and placed all or none.
 fn send_from_grid(
@@ -1913,8 +2137,13 @@ fn send_from_grid(
     ids: &[ClipId],
     start: Tick,
     linked: bool,
+    fill: Fill,
 ) -> Result<Sent, CommandError> {
     let project = &state.project;
+    let common = match fill {
+        Fill::Own => 0,
+        Fill::Common(given) => common_length(project, ids, start, given)?,
+    };
     let mut works = Works::new();
     let mut placed = Vec::new();
     let mut overwritten = 0;
@@ -1953,6 +2182,20 @@ fn send_from_grid(
             .get_mut(&track_id)
             .ok_or_else(|| not_found("track", &track_id))?;
         let (s, e) = work.checked_span(&whole(id, clip, start), "start")?;
+        // A section: an audio clip is placed again end to end, so count its placements first.
+        let loops = AudioGeo::of(&clip.content).is_some_and(|g| g.looping.is_some());
+        if matches!(fill, Fill::Common(_))
+            && !loops
+            && matches!(clip.content, ClipContent::Audio { .. })
+        {
+            let count = (common + (e - s) - 1) / (e - s);
+            check_total(
+                "placements per track",
+                track.placements.len(),
+                usize::try_from(count).unwrap_or(usize::MAX),
+                MAX_PLACEMENTS_PER_TRACK,
+            )?;
+        }
         let mut copy = None;
         let target = if linked {
             id.clone()
@@ -1979,16 +2222,28 @@ fn send_from_grid(
             copy = Some(copy_id.clone());
             copy_id
         };
-        overwritten += work.carve(&mut ctx.ids, s, e)?;
-        let placement = PlacementId::generate(&mut ctx.ids);
-        work.placements
-            .insert(placement.clone(), whole(&target, clip, start));
-        placed.push((placement, copy));
+        let first = whole(&target, clip, start);
+        let pieces = match fill {
+            Fill::Own => vec![first],
+            Fill::Common(_) => section_pieces(work, first, start.get() + common)?,
+        };
+        // The range the pieces cover, not the whole clip's: a section shorter than the clip carves no further.
+        let mut last_end = s;
+        for piece in &pieces {
+            last_end = last_end.max(work.checked_span(piece, "length")?.1);
+        }
+        overwritten += work.carve(&mut ctx.ids, s, last_end)?;
+        for (i, piece) in pieces.into_iter().enumerate() {
+            let placement = PlacementId::generate(&mut ctx.ids);
+            work.placements.insert(placement.clone(), piece);
+            placed.push((placement, if i == 0 { copy.take() } else { None }));
+        }
     }
     Ok(Sent {
         works,
         placed,
         overwritten,
+        length: common,
     })
 }
 
@@ -2481,7 +2736,13 @@ fn resize_audio(
             if to <= s {
                 return Err(invalid("to", "the end must stay after the start"));
             }
-            let kept = frames_before(work.tempo, g.rate, to - s, g.frames - o);
+            // A clip with a loop plays on round it: only the project's limit stops the end.
+            let cap = if g.looping.is_some() {
+                i64::try_from(project::limits::MAX_FRAME).unwrap_or(i64::MAX)
+            } else {
+                g.frames - o
+            };
+            let kept = frames_before(work.tempo, g.rate, to - s, cap);
             if kept < 1 {
                 return Err(invalid(
                     "to",
@@ -3051,7 +3312,8 @@ fn restore_works(project: &Project, edits: &[TrackEdit]) -> Result<Works, Comman
 
 /// The audio placement a restore record describes, checked like `clip.restore_audio`
 /// checks one: an audio clip of the track (`clip`, one it keeps or one the restore brings
-/// back), a span of at least one frame that ends on the timeline, inside the clip.
+/// back), a span of at least one frame that ends on the timeline, inside the clip (past it when the
+/// clip has a loop).
 fn audio_placement(
     project: &Project,
     clip: Option<&Clip>,
@@ -3064,7 +3326,13 @@ fn audio_placement(
             "an audio track holds audio placements: give `frames`",
         ));
     };
-    let Some(ClipContent::Audio { media, frames, .. }) = clip.map(|c| &c.content) else {
+    let Some(ClipContent::Audio {
+        media,
+        frames,
+        looping,
+        ..
+    }) = clip.map(|c| &c.content)
+    else {
         return Err(invalid(
             format!("{field}.clip"),
             format!("clip {} is not an audio clip of the track", rec.clip),
@@ -3090,10 +3358,11 @@ fn audio_placement(
     if span.offset >= frames.get() {
         return Err(invalid(field, "a placement's offset is inside the clip"));
     }
-    if span.offset.saturating_add(span.length) > frames.get() {
+    // A clip with a loop plays on round it: its placement may be longer than the clip (#996).
+    if looping.is_none() && span.offset.saturating_add(span.length) > frames.get() {
         return Err(invalid(
             field,
-            "a placement ends inside the clip: `offset + length` is at most the clip's frames",
+            "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
         ));
     }
     Ok(Placement {

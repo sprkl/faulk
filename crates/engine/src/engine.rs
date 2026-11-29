@@ -458,6 +458,8 @@ pub struct State {
     pub scale: crate::device::PitchSet,
     /// The project's key changes (`SetKeyChanges`, #953); `None` for none.
     pub key_changes: Option<Box<crate::keymap::KeyMap>>,
+    /// The project's time-signature changes (`SetSignatureChanges`, #990); `None` for none.
+    pub signature_changes: Option<Box<crate::meter::SignatureTable>>,
     pub metronome: Metronome,
     pub master: Master,
     /// The master's timed gain, pan and mute ([`crate::mixer`], MX-1): set off the audio
@@ -478,6 +480,15 @@ pub struct State {
 }
 
 impl State {
+    /// The meter in force (#990): the transport's signature from tick 0 and the changes
+    /// after it. No allocation.
+    pub fn meter(&self) -> crate::time::Meter<'_> {
+        match self.signature_changes.as_deref() {
+            Some(table) => table.meter(self.transport.signature),
+            None => crate::time::Meter::constant(self.transport.signature),
+        }
+    }
+
     /// Puts `schedule` on the master (its timed gain, pan and mute, [`crate::mixer`]) and
     /// returns the one it replaces, to be freed off the audio path. No message fills it:
     /// the master's automation is #378's; the tests set it.
@@ -500,6 +511,7 @@ impl State {
             transport: TransportSettings::default(),
             scale: crate::device::PitchSet::EMPTY,
             key_changes: None,
+            signature_changes: None,
             metronome: Metronome::default(),
             master: Master::default(),
             master_schedule: None,
@@ -1163,6 +1175,16 @@ impl Preparer {
                     None
                 } else {
                     Some(try_box(map)?)
+                })
+            }
+            ControlMsg::SetSignatureChanges { changes } => {
+                let tag = Tag::SetSignatureChanges as u16;
+                let table = crate::meter::SignatureTable::new(&changes)
+                    .ok_or(MsgError::BadPayload { tag })?;
+                RtMsg::SetSignatureChanges(if table.is_empty() {
+                    None
+                } else {
+                    Some(try_box(table)?)
                 })
             }
             ControlMsg::TrackCreate { track, kind } => self.prepare_track(track, kind)?,
@@ -2480,7 +2502,7 @@ impl Engine {
                 };
                 self.clicker.render(
                     &metronome,
-                    self.state.transport.signature,
+                    self.state.meter(),
                     self.segments.as_slice(),
                     click_until,
                     click_left,
@@ -2752,27 +2774,23 @@ impl Engine {
     fn start_clock(&mut self, frames: usize) {
         let state = &mut *self.state;
         let m = state.metronome;
-        let p = &mut state.playback;
+        let p = &state.playback;
         // A recording started from a stopped clock begins `count_in_bars` early (the spec
         // of recording, § 5: whatever the metronome's setting): the playhead runs through
         // the bars before the cue, clicking, and the recorder waits for the cue.
-        if p.playing
-            && p.recording
-            && m.count_in_bars > 0
-            && !self.transport.is_running()
-            && let Some(cue) = p.cue
-            // A cue at or past the end of the loop plays on past it (TR-1): a pre-roll
-            // that starts inside the loop would wrap and never reach the cue.
-            && p.loop_region.is_none_or(|r| cue.0 < r.end().0)
-        {
-            let bars = i64::from(m.count_in_bars.min(MAX_COUNT_IN_BARS));
-            let ticks = state
-                .transport
-                .signature
-                .ticks_per_bar()
-                .0
-                .saturating_mul(bars);
-            p.cue = Some(cue.saturating_sub(Tick(ticks)));
+        let counted =
+            if p.playing && p.recording && m.count_in_bars > 0 && !self.transport.is_running() {
+                // A cue at or past the end of the loop plays on past it (TR-1): a pre-roll
+                // that starts inside the loop would wrap and never reach the cue.
+                p.cue
+                    .filter(|cue| p.loop_region.is_none_or(|r| cue.0 < r.end().0))
+            } else {
+                None
+            };
+        if let Some(cue) = counted {
+            // Whole bars of the meter back, at the cue's place in its bar (#990).
+            let bars = u32::from(m.count_in_bars.min(MAX_COUNT_IN_BARS));
+            state.playback.cue = Some(state.meter().bars_back(cue, bars));
             self.recorder.count_in(cue);
         }
         self.transport.begin_block(state, frames);
@@ -2937,6 +2955,13 @@ impl Engine {
             RtMsg::SetScale(scale) => {
                 state.scale = scale;
                 None
+            }
+            RtMsg::SetSignatureChanges(table) => {
+                // The old table is the one garbage item of this message.
+                Some(Garbage::SignatureChanges(core::mem::replace(
+                    &mut state.signature_changes,
+                    table,
+                )))
             }
             RtMsg::SetKeyChanges(map) => {
                 // The old table is the one garbage item of this message.
@@ -3862,6 +3887,7 @@ fn garbage_is_empty(garbage: &Garbage) -> bool {
         Garbage::Segment(s) => s.is_none(),
         Garbage::Ring(r) => r.is_none(),
         Garbage::KeyChanges(k) => k.is_none(),
+        Garbage::SignatureChanges(s) => s.is_none(),
         Garbage::State(_) | Garbage::Placements(_) | Garbage::Scenes(_) => false,
     }
 }

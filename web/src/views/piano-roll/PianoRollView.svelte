@@ -52,7 +52,7 @@
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
   import { useStores } from '../../lib/stores'
-  import { MAX_GOTO_BAR, barTicks, beatTicks, PPQ } from '../transport/time'
+  import { MAX_GOTO_BAR, barNumberOf, barTicks, beatTicks, signatureAt } from '../transport/time'
   import { cursorJumpKey, itemAt, jumpCursor, moveCursor, rovingKey, step as stepItem, zoomKey, type RovingKey } from '../../lib/roving'
   import { sortedScenes } from '../grid/cells'
   import {
@@ -184,7 +184,11 @@
   const trackColor = $derived(track ? colorOfTrack(track.track.color, track.index) : '')
   let showOthers = $state(true)
   const others = $derived(showOthers && track ? ghostNotes(project.tracks, track.id, edited, track.track, placement?.id ?? null) : [])
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /**
+   * The signature the roll counts in (#990): the one in force where the placement it was opened from starts, the same rule
+   * as the key (#953); the starting one for a clip with no placement.
+   */
+  const signature = $derived(signatureAt(project.view?.project.meter ?? [], placement?.start ?? 0))
   const bar = $derived(barTicks(signature))
   const clipLength = $derived(edited?.length ?? bar)
   const totalBars = $derived(Math.max(1, Math.ceil(clipLength / bar)))
@@ -203,7 +207,7 @@
       entry,
       {
         grid: (id) => t('pianoRoll.originGrid', { scene: sceneLabel(id) }),
-        arrangement: (at) => t('pianoRoll.originArrangement', { n: Math.floor(at / bar) + 1 }),
+        arrangement: (at) => t('pianoRoll.originArrangement', { n: barNumberOf(project.view?.project.meter ?? [], at) }),
         pool: () => t('pianoRoll.originPool'),
       },
       start,
@@ -794,16 +798,13 @@
     (focusKey && noteItems.some((i) => i.id === focusKey) ? focusKey : null) ?? (chosenNotes[0] ? noteKey(chosenNotes[0]) : null) ?? noteItems[0]?.id ?? null,
   )
   function lengthText(ticks: number): string {
-    const beats = ticks / PPQ
+    const beats = ticks / beatTicks(signature)
     return beats === 1 ? t('pianoRoll.noteBeat') : t('pianoRoll.noteBeats', { n: Number(beats.toFixed(2)) })
   }
   function noteText(n: Note): string {
-    const beatsPerBar = bar / PPQ
-    const beat = n.start / PPQ
     const base = t('pianoRoll.noteItem', {
       pitch: nameOf(n.pitch),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      ...barBeat(n.start, signature),
       length: lengthText(n.length),
       velocity: n.velocity,
     })
@@ -867,7 +868,7 @@
   /** What the letters do now, shown beside the note counter (#899): write notes (step entry), play them, or nothing (musical typing off). */
   const lettersMode = $derived<'write' | 'play' | 'mute' | 'off'>(ui.typing !== 'notes' ? 'off' : ui.stepEntry ? 'write' : engine.started ? 'play' : 'mute')
   const cursorText = $derived.by(() => {
-    return t('pianoRoll.cursorItem', { pitch: nameOf(cursorPos.pitch), ...barBeat(cursorPos.tick, PPQ, bar / PPQ) })
+    return t('pianoRoll.cursorItem', { pitch: nameOf(cursorPos.pitch), ...barBeat(cursorPos.tick, signature) })
   })
   // Another clip: the cursor starts again where the view looks, and the notes have the tab stop again.
   // The mode is global like musical typing (#899) and stays armed whatever the track (#916): with no clip to write into (no clip,
@@ -956,7 +957,7 @@
   }
 
   /** Where a tick is, as the words say it: bar and beat. */
-  const place = (tick: number) => barBeat(tick, PPQ, bar / PPQ)
+  const place = (tick: number) => barBeat(tick, signature)
   const cursorWords = (tick: number) => {
     const { bar: cbar, beat: cbeat } = place(tick)
     return { cbar, cbeat }
@@ -1812,13 +1813,10 @@
   const euclidPlan = $derived(euclid && euclidSettings && !euclidFault ? euclideanPlan(notes, euclidMade, euclidSettings, euclid.start, clipLength) : null)
   const euclidSummary = $derived.by(() => {
     if (!euclid || !euclidSettings || !euclidPlan) return ''
-    const beatsPerBar = bar / PPQ
-    const beat = euclid.start / PPQ
     const vars = {
       n: euclidMade.length,
       pitch: nameOf(euclidSettings.pitch!),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      ...barBeat(euclid.start, signature),
       m: euclidPlan.remove.length,
     }
     return t(euclidPlan.remove.length > 0 ? 'pianoRoll.euclideanSummaryReplace' : 'pianoRoll.euclideanSummary', vars)
@@ -1957,9 +1955,7 @@
     if (!done.ok) return announce(t(done.rolledBack ? 'pianoRoll.saidNonePasted' : 'pianoRoll.saidPastePartial'))
     picked = new Set(pasted.map(noteKey))
     const first = [...pasted].sort((a, b) => a.start - b.start || b.pitch - a.pitch)[0]!
-    const beatsPerBar = bar / PPQ
-    const beat = first.start / PPQ
-    const where = { bar: Math.floor(beat / beatsPerBar) + 1, beat: Number(((beat % beatsPerBar) + 1).toFixed(2)) }
+    const where = barBeat(first.start, signature)
     // The notes pasted, already there or not: they are the selection.
     announce(pasted.length === 1 ? t('pianoRoll.saidPastedOne', where) : t('pianoRoll.saidPasted', { n: pasted.length, ...where }))
     if (anchor.cell) void focusNote(noteKey(first))

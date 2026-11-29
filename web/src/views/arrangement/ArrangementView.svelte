@@ -7,7 +7,6 @@
    */
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import {
-    barStart,
     createClipAt,
     deletePlacements,
     deleteTime,
@@ -34,8 +33,12 @@
     DEFAULT_TOTAL_BARS,
     SNAP_SETTINGS,
     clampView,
+    snapBy,
+    snapIn,
     snapStep,
-    snapTick,
+    keyStepAt,
+    keyTargetAt,
+    type Snap,
     tickToX,
     totalTicksOf,
     visibleRange,
@@ -59,19 +62,22 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap } from '../piano-roll/roll'
-  import { MAX_GOTO_BAR, PPQ, barTicks, beatTicks } from '../transport/time'
   import {
-    cursorJumpKey,
-    itemAt,
-    moveCursor,
-    rovingKey,
-    step as stepItem,
-    timelineCursorStep,
-    zoomKey,
-    type Cursor,
-    type Direction,
-    type RovingKey,
-  } from '../../lib/roving'
+    MAX_GOTO_BAR,
+    barCeilOf,
+    barFloorOf,
+    barNumberOf,
+    barPositionOf,
+    barStartOf,
+    barTicks,
+    barsUntil,
+    beatTicks,
+    hasChanges,
+    isBarStart,
+    signatureAt,
+  } from '../transport/time'
+  import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
+  import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
   import { addMarker, deleteMarker, moveKeyChange, moveMarker, removeKeyChange, renameMarker, setKeyChange } from '../../lib/arrangement-commands'
   import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
@@ -83,6 +89,7 @@
     copyShift,
     landingOn,
     repeatCovers,
+    loops,
     freeRows,
     hitBlock,
     isFree,
@@ -133,20 +140,7 @@
   import { putItem } from '../../lib/browser/put'
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
-  import {
-    CURVE_CODE,
-    POINT_CODE,
-    RAMP_CODE,
-    entryIndex,
-    goIndex,
-    laneKey,
-    nextShape,
-    nudgedTick,
-    pointKey,
-    rampPlan,
-    shapeAt,
-    stepValue,
-  } from './automation/keys'
+  import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
   import { SHAPE_NAMES } from './automation/shapes'
   import {
     lanesOf,
@@ -262,7 +256,10 @@
   const waveforms = $derived(blocks.map((b) => (b.audio ? peaks.of(b.audio.media).state : '')).join())
   /** The tracks that make no sound: muted, or silenced by another track's solo. */
   const silent = $derived(new Set(entries.filter((e) => e.track.mixer.mute || project.silencedBySolo(e.id)).map((e) => e.id)))
+  /** The meter (#990): the starting signature and the changes after it; the ruler, the snap and every bar said follow it. */
+  const meter = $derived(project.view?.project.meter ?? [])
   const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /** The starting signature's bar: a size for fitting the view, not a place in the song, nor a keyboard step (those follow the signature in force: `keyTargetAt`, `signatureAt`). */
   const bar = $derived(barTicks(signature))
   /** The tick of the last point of any lane: a lane may reach further than the clips (an agent, a fade-out), and must stay in reach. */
   const lastPoint = $derived.by(() => {
@@ -274,7 +271,7 @@
     }
     return last
   })
-  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, Math.ceil(Math.max(lastEnd(blocks), lastPoint) / bar) + SPARE_BARS))
+  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, Math.max(lastEnd(blocks), lastPoint)) + SPARE_BARS))
   const transport = $derived(project.view?.project.transport ?? null)
   /** The section markers (#473), in timeline order. */
   const markers = $derived<MarkerView[]>(
@@ -286,8 +283,10 @@
   const keyChanges = $derived(
     (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleShort(c.scale ?? null, t) })),
   )
-  /** Where the song ends: its last clip, automation point, marker or key change. */
-  const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0))
+  /** The time-signature changes (#990), in timeline order, each with its bar and its short name ("6/8"). */
+  const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
+  /** Where the song ends: its last clip, automation point, marker, key or time-signature change. */
+  const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0, sigChanges.at(-1)?.tick ?? 0))
 
   // View state.
   // The snap is kept for the session across every view change (#925): the view is built again when another view is shown,
@@ -325,8 +324,10 @@
   /** Whether the view follows the play position while the transport runs. A hand scroll ends it; Follow or the next Play restores it. */
   let follow = $state(true)
 
-  const shown = $derived(clampView(view, stageW, totalBars * bar))
+  const shown = $derived(clampView(view, stageW, totalTicksOf(totalBars, meter)))
   const step = $derived(snapStep(snap, signature, shown.pxPerTick))
+  /** How the gestures snap (#990): the step of tick 0 without a change, else the bars and beats of the section in force. */
+  const snapper = $derived<Snap>(!hasChanges(meter) || step === null ? step : (tick: number) => snapIn(tick, snap, meter, shown.pxPerTick))
   // --- the automation lanes (AM-4) -----------------------------------------------------------------
   // Which tracks show their lanes is the page's view state; the lanes themselves are in the project.
   // The open lanes of the project's layout, kept to the tracks it still has (and the master).
@@ -432,6 +433,19 @@
     return () => (ui.pickedPlacements = [])
   })
   const selectedIds = $derived(new Set(selection.map((b) => b.id)))
+  // The placements a scene just sent from the grid made (#987): selected as soon as the timeline holds them, the first brought
+  // into view. A request none of whose placements exist (an undo before the timeline opened) waits: identifiers are never reused.
+  $effect(() => {
+    const wanted = ui.pendingPick
+    if (!wanted) return
+    const found = blocks.filter((b) => wanted.includes(b.id))
+    // Kept until some of them show: the project may be read a moment after the send, and identifiers are never reused.
+    if (found.length === 0) return
+    ui.pendingPick = null
+    picked = new Set(found.map((b) => b.id))
+    const first = [...found].sort((x, y) => x.start - y.start || x.row - y.row)[0]
+    if (first) void focusItem(first.id)
+  })
   /** The selected points, kept to the points the lane still has, earliest first. */
   const autoSel = $derived.by(() => {
     const pick = autoPick
@@ -468,7 +482,7 @@
   const drawnNow = $derived.by<{ span: { start: number; length: number }; ghost: Block } | null>(() => {
     const g = gesture
     if (g?.kind !== 'draw' || !g.moved) return null
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     const entry = entries[g.row]
     if (!span || !entry) return null
     const ghost: Block = {
@@ -520,7 +534,8 @@
     }
     // A clip being drawn (#615): its length, the snap, the key that frees it.
     if (g?.kind === 'draw' && g.moved && pointer && drawnNow) {
-      const lines = [lengthText(t, signature, drawnNow.span.length), snapText(t, signature, g.free ? null : step, names)]
+      const here = signatureAt(meter, drawnNow.span.start)
+      const lines = [lengthText(t, here, drawnNow.span.length), snapText(t, here, g.free ? null : stepAt(drawnNow.span.start), names)]
       if (!g.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
       return lines
     }
@@ -528,8 +543,8 @@
     const first = g.kind === 'resize' ? ghosts[0] : ghosts.find((b) => b.id === g.grabbed.id)
     if (!first) return null
     const lines = [
-      g.kind === 'resize' ? lengthText(t, signature, first.end - first.start) : positionText(t, signature, first.start),
-      snapText(t, signature, pointer.free ? null : step, names),
+      g.kind === 'resize' ? lengthText(t, signatureAt(meter, first.start), first.end - first.start) : positionText(t, meter, first.start),
+      snapText(t, signatureAt(meter, first.start), pointer.free ? null : stepAt(first.start), names),
     ]
     if (!pointer.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
     return lines
@@ -566,9 +581,10 @@
   function insertBarsFromDialog(count: number) {
     inserting = false
     barCount = count
-    const at = timeSel ? timeSel.start : barStart(position ?? 0, bar)
+    const at = timeSel ? timeSel.start : barFloorOf(meter, position ?? 0)
     timeSel = null
-    run(insertTime(at, count * bar))
+    // `count` bars of the signatures in force from `at` (#990).
+    run(insertTime(at, barStartOf(meter, barPositionOf(meter, at).bar + count) - barFloorOf(meter, at)))
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -612,7 +628,7 @@
   })
 
   // --- following the play position, the scrollbar and the zoom -----------------------------------------
-  const totalTicks = $derived(totalTicksOf(totalBars, signature))
+  const totalTicks = $derived(totalTicksOf(totalBars, meter))
   /** Share of the window kept before the play position when the view turns the page. */
   const PAGE_LEAD = 0.05
   const ZOOM_STEP = 1.25
@@ -682,7 +698,7 @@
   /** The tick the playhead stands on: a jump not reported yet, else the report's, else the start. */
   const headTick = () => Math.max(0, jumpedTo ?? shownTick ?? 0)
   function addMarkerHere() {
-    run(addMarker(Math.floor(headTick() / bar) * bar))
+    run(addMarker(barFloorOf(meter, headTick())))
   }
   /** Puts the playhead on a tick (`transport.seek`); the next marker jump starts from there even before the engine reports it. */
   function placeHead(tick: number) {
@@ -694,7 +710,10 @@
     jumpTimer = setTimeout(() => (jumpedTo = null), 1000)
   }
   /** Bar and beat (from 1) of a tick, for what the live region says. */
-  const barBeat = (tick: number) => ({ bar: Math.floor(tick / bar) + 1, beat: Number(((tick % bar) / beatTicks(signature) + 1).toFixed(2)) })
+  const barBeat = (tick: number) => {
+    const p = barPositionOf(meter, tick)
+    return { bar: p.bar + 1, beat: Number((p.beat + 1 + p.ticks / beatTicks(signatureAt(meter, tick))).toFixed(2)) }
+  }
   function jumpMarker(direction: 1 | -1) {
     const from = headTick()
     const to = markerJump(markers, from, direction, lastMarker)
@@ -702,7 +721,7 @@
     placeHead(to.tick)
     lastMarker = to.id
     if (stageW > 0) view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to.tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
-    announce(t('arrangement.markerSaid', { name: to.name, bar: Math.floor(to.tick / bar) + 1 }))
+    announce(t('arrangement.markerSaid', { name: to.name, bar: barNumberOf(meter, to.tick) }))
   }
   /** The marker being renamed, and the text typed. */
   let renaming = $state<{ id: string; text: string } | null>(null)
@@ -715,7 +734,7 @@
   }
   /** Moves a marker by the snap step, earlier or later (Alt+Left and Alt+Right, #554, and the marker's menu), so a section can be placed without the mouse. */
   function nudgeMarker(marker: MarkerView, direction: 1 | -1) {
-    const to = Math.max(0, marker.tick + direction * nudge)
+    const to = Math.max(0, marker.tick + direction * nudgeAt(marker.tick, direction))
     if (to === marker.tick) return announce(t('arrangement.saidCannotMove'))
     run(moveMarker(marker.id, to))
     // Out of sight, the view follows it: the button would be removed with the focus on it.
@@ -771,11 +790,11 @@
   type KeyChangeView = (typeof keyChanges)[number]
   /** The key change being dragged on the ruler: where it started and the pointer's start and offset in pixels. */
   let keyDrag = $state<{ tick: number; startX: number; dx: number } | null>(null)
-  const barOf = (tick: number) => Math.floor(tick / bar) + 1
+  const barOf = (tick: number) => barNumberOf(meter, tick)
   /** A key change at the bar the playhead is in, in the key in force there (the ruler's menu and the palette). */
   function addKeyChangeHere() {
-    const at = Math.floor(headTick() / bar) * bar
-    if (at < bar) return announce(t('scale.keyChange.saidFirstBar'))
+    const at = barFloorOf(meter, headTick())
+    if (at <= 0) return announce(t('scale.keyChange.saidFirstBar'))
     if (keyChanges.some((c) => c.tick === at)) return announce(t('scale.keyChange.saidThere'))
     const key = kindOf(keyOwner(project.view?.project, at).scale)
     run(setKeyChange(at, key.root, key.mode))
@@ -788,7 +807,7 @@
   /** Moves a key change to another bar start; refused (said) at the first bar or onto another change. */
   function moveKey(change: KeyChangeView, to: number) {
     if (to === change.tick) return
-    if (to < bar || keyChanges.some((c) => c.tick === to)) return announce(t('scale.keyChange.saidCannotMove'))
+    if (to <= 0 || !isBarStart(meter, to) || keyChanges.some((c) => c.tick === to)) return announce(t('scale.keyChange.saidCannotMove'))
     run(moveKeyChange(change.tick, to))
     const [from, end] = visibleRange(shown, stageW)
     if (stageW > 0 && (to < from || to > end)) {
@@ -811,9 +830,14 @@
           label: t('scale.keyChange.earlier'),
           shortcut: chordText(['Alt', '←']),
           separator: true,
-          run: () => moveKey(change, change.tick - bar),
+          run: () => moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar - 1)),
         },
-        { id: 'key-later', label: t('scale.keyChange.later'), shortcut: chordText(['Alt', '→']), run: () => moveKey(change, change.tick + bar) },
+        {
+          id: 'key-later',
+          label: t('scale.keyChange.later'),
+          shortcut: chordText(['Alt', '→']),
+          run: () => moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + 1)),
+        },
         { id: 'key-delete', label: t('scale.keyChange.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeKey(change) },
       ],
       t('scale.keyChange.menu', { name: change.name }),
@@ -823,7 +847,7 @@
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
-      moveKey(change, change.tick + (event.key === 'ArrowLeft' ? -bar : bar))
+      moveKey(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + (event.key === 'ArrowLeft' ? -1 : 1)))
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
       removeKey(change)
@@ -844,7 +868,93 @@
     keyDrag = null
     if (!drag || drag.tick !== change.tick) return
     if (Math.abs(drag.dx) < 4) return goToKeyChange(change)
-    moveKey(change, Math.max(0, Math.round((change.tick + drag.dx / shown.pxPerTick) / bar)) * bar)
+    moveKey(change, nearestBar(change.tick + drag.dx / shown.pxPerTick))
+  }
+  /** The bar start nearest to `tick` (a drop on the ruler). */
+  function nearestBar(tick: number): number {
+    const t0 = Math.max(0, tick)
+    const floor = barFloorOf(meter, t0)
+    const ceil = barCeilOf(meter, t0)
+    return ceil - t0 < t0 - floor ? ceil : floor
+  }
+  // --- the time-signature changes (#990) ----------------------------------------------------------------------------
+  type SigChangeView = (typeof sigChanges)[number]
+  let sigDrag = $state<{ tick: number; startX: number; dx: number } | null>(null)
+  /** What an edit says when the page refuses it: a later change it would leave inside a bar, named by its bar. */
+  function sigEdit(edit: ReturnType<typeof removeChange> | { reason: 'cannot' }, said: string): boolean {
+    if (!edit) return false
+    if ('reason' in edit) return (announce(t('signature.saidCannotMove')), false)
+    // A change it would leave inside a bar: the command is sent all the same, and the core's refusal names the bar in the
+    // page's toast (the dispatcher's `signatureRefusal`), where everyone sees it.
+    if (!run(edit.command)) return false
+    announce(said)
+    return true
+  }
+  /** A time-signature change at the bar the playhead is in, in the signature in force there (the ruler's menu). */
+  function addSigChangeHere() {
+    const made = addChangeAt(meter, headTick())
+    if ('reason' in made) return announce(t(made.reason === 'first' ? 'signature.saidFirstBar' : 'signature.saidThere'))
+    if (run(made.command)) announce(t('signature.saidAdded', { bar: made.bar }))
+  }
+  function moveSig(change: SigChangeView, to: number) {
+    if (to === change.tick) return
+    if (sigEdit(moveChange(meter, change.tick, to), '')) announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
+  }
+  function removeSig(change: SigChangeView) {
+    sigEdit(removeChange(meter, change.tick), t('signature.saidRemoved'))
+  }
+  function onSigContext(event: MouseEvent, change: SigChangeView) {
+    ui.openMenu(
+      event,
+      [
+        { id: 'sig-jump', label: t('signature.jump'), run: () => goToTick(change.tick) },
+        {
+          id: 'sig-earlier',
+          label: t('signature.earlier'),
+          shortcut: chordText(['Alt', '←']),
+          separator: true,
+          run: () => moveSig(change, nextBarOf(meter, change.tick, -1)),
+        },
+        { id: 'sig-later', label: t('signature.later'), shortcut: chordText(['Alt', '→']), run: () => moveSig(change, nextBarOf(meter, change.tick, 1)) },
+        { id: 'sig-delete', label: t('signature.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeSig(change) },
+      ],
+      t('signature.menu', { sig: change.name }),
+    )
+  }
+  function goToTick(tick: number) {
+    jumpedTo = null
+    run(seek(tick))
+  }
+  function onSigKey(event: KeyboardEvent, change: SigChangeView) {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      event.stopPropagation()
+      moveSig(change, nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1))
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      removeSig(change)
+    }
+  }
+  function onSigDown(event: PointerEvent, change: SigChangeView) {
+    event.stopPropagation()
+    if (event.button !== 0) return
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    sigDrag = { tick: change.tick, startX: event.clientX, dx: 0 }
+  }
+  function onSigMove(event: PointerEvent) {
+    if (sigDrag) sigDrag = { ...sigDrag, dx: event.clientX - sigDrag.startX }
+  }
+  /** A press that moved under 4 px is a click (the playhead goes there); a longer one drops the change on the nearest bar of the meter without it. */
+  function onSigUp(_event: PointerEvent, change: SigChangeView) {
+    const drag = sigDrag
+    sigDrag = null
+    if (!drag || drag.tick !== change.tick) return
+    if (Math.abs(drag.dx) < 4) return goToTick(change.tick)
+    const rest = meter.filter((p, i) => i === 0 || p.tick !== change.tick)
+    const to = Math.max(0, change.tick + drag.dx / shown.pxPerTick)
+    const floor = barFloorOf(rest, to)
+    const ceil = barCeilOf(rest, to)
+    moveSig(change, ceil - to < to - floor ? ceil : floor)
   }
   // Alt+K, Alt+Page Up/Down and Alt+Z, wherever the focus is in the page (the arrangement is shown).
   onMount(() => {
@@ -965,6 +1075,7 @@
       silent,
       markers,
       keyChanges,
+      sigChanges,
       handles: handlesNow,
       peaksOf: (media) => peaks.of(media).peaks,
     })
@@ -995,6 +1106,8 @@
     if (stage) {
       // The audio placements drawn with their waveform (AU-6).
       stage.dataset.waveforms = String(drawn.waveforms)
+      // The marks where a looped audio placement plays its loop again (#996).
+      stage.dataset.loopMarks = String(drawn.loopMarks)
       stage.dataset.lanePoints = String(stats.visible)
       stage.dataset.laneDense = String(stats.dense)
     }
@@ -1031,7 +1144,11 @@
     return { x: event.clientX - box.left, y: event.clientY - box.top }
   }
   /** The step of this event: Ctrl (Cmd on a Mac) puts the snap aside while it is held. */
-  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>) => (fineKey(event) ? null : step)
+  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>): Snap => (fineKey(event) ? null : snapper)
+  /** The snap step at `tick`: the setting's step in the signature in force there (#990). */
+  const stepAt = (tick: number) => snapStep(snap, signatureAt(meter, tick), shown.pxPerTick)
+  /** A tick snapped by the setting under the meter (#990); `null` step: no snap. */
+  const snapAt = (tick: number, by: Snap) => snapBy(tick, by)
 
   /**
    * Runs several commands as one history entry, all or nothing (#867): the first one the core refuses (its own message
@@ -1077,7 +1194,7 @@
     const { x, y } = local(event)
     stage.setPointerCapture(event.pointerId)
     if (y < RULER_HEIGHT) {
-      const tick = snapTick(xToTick(x, shown), stepOf(event))
+      const tick = snapAt(xToTick(x, shown), stepOf(event))
       gesture = { kind: 'ruler', from: tick, to: tick, moved: false, startX: x, select: event.shiftKey }
       return
     }
@@ -1158,7 +1275,7 @@
       return
     }
     if (g.kind === 'ruler') {
-      const to = snapTick(xToTick(x, shown), stepOf(event))
+      const to = snapAt(xToTick(x, shown), stepOf(event))
       gesture = { ...g, to, moved: g.moved || Math.abs(x - g.startX) >= DRAG_SLOP_PX }
       return
     }
@@ -1229,7 +1346,7 @@
     }
     if (g.kind === 'draw') return finishDraw(g)
     if (g.kind === 'clipbox') return finishClipBox(g)
-    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : step)
+    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : snapper)
     if (g.kind === 'point') return finishPoint(g)
     if (!g.moved || !unchanged(g.grabbed)) return
     if (g.kind !== 'resize' && !g.snapshot.every(unchanged)) return
@@ -1256,7 +1373,7 @@
   /** The end of a Draw drag (#615): one `clip.create` of the previewed span, so one undo; the new clip becomes the selection. */
   function finishDraw(g: Extract<Gesture, { kind: 'draw' }>) {
     if (!g.moved) return
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     if (!span || !entries[g.row] || entries[g.row]!.id !== g.trackId) return
     const before = new Set(blocks.map((b) => b.id))
     select(g.trackId)
@@ -1403,7 +1520,7 @@
   }
 
   /** The end of a press on an empty part: a click of the Draw tool adds a point (the Select tool's selects only, #769), a drag selects the points in its box. */
-  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: number | null) {
+  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: Snap) {
     const ref = laneRefs.get(g.lane)
     const row = layout.rows.find((r) => r.kind === 'lane' && r.lane === g.lane)
     if (!ref || !row) return
@@ -1513,7 +1630,7 @@
         { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), separator: true, run: () => duplicate(false) },
         { id: 'duplicate-linked', label: t('arrangement.duplicateLinked'), shortcut: mod(['Shift', 'D']), run: () => duplicate(true) },
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
-        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size !== 1, run: openLengthen },
+        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size === 0, run: openLengthen },
         { id: 'split', label: t('arrangement.split'), shortcut: mod(['E']), disabled: cuts.length === 0, run: () => splitSelected() },
         {
           id: 'move-up',
@@ -1534,14 +1651,15 @@
       )
     } else {
       const entry = where.kind === 'track' ? entries[where.track] : undefined
-      const start = Math.floor(snapTick(xToTick(x, shown), stepOf(event)) / bar) * bar
-      if (entry && isMidi(entry.track) && isFree(blocks, where.track, start, start + bar)) {
+      const start = barFloorOf(meter, snapAt(xToTick(x, shown), stepOf(event)))
+      const length = barCeilOf(meter, start + 1) - start
+      if (entry && isMidi(entry.track) && isFree(blocks, where.track, start, start + length)) {
         items.push({
           id: 'create',
           label: t('pianoRoll.createClip'),
           run: () => {
             select(entry.id)
-            run(createClipAt(entry.id, start, bar))
+            run(createClipAt(entry.id, start, length))
           },
         })
       }
@@ -1553,7 +1671,7 @@
    * Opens the field to type the value of the point under a double click; on an empty part, the field of a new point there (the tick
    * snapped as a click of the Draw tool, the value under the pointer): Enter adds it, Escape leaves the lane as it was (#769).
    */
-  function editPoint(row: Row, x: number, y: number, tickStep: number | null): boolean {
+  function editPoint(row: Row, x: number, y: number, tickStep: Snap): boolean {
     const ref = row.lane ? laneRefs.get(row.lane) : undefined
     if (!ref || !row.lane) return false
     const geo = geoOf(row)
@@ -1653,17 +1771,23 @@
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
     const block = focused ?? (selection.length === 1 ? selection[0] : undefined)
     if (!block) return announce(t('arrangement.saidRepeatOne'))
-    repeating = { id: block.id, min: Math.floor(block.end / bar) + 1 }
+    repeating = { id: block.id, min: barNumberOf(meter, block.end) }
   }
   // --- lengthen to (#915) -----------------------------------------------------------------------------------------
   /** The clip being lengthened, and the first bar the field accepts (the one after the clip's end): the rule of "Repeat until". */
-  let lengthening = $state<{ id: string; min: number } | null>(null)
+  let lengthening = $state<{ id: string; ids: string[]; min: number } | null>(null)
+  /**
+   * Opens the field for the clip the keyboard focus is on when it is not selected (#805), else for the whole selection (#987:
+   * a section sent from the grid is selected whole, and lengthens whole). The first bar it accepts is the one after the end of
+   * the clip that ends last, so that no clip is asked to shrink.
+   */
   function openLengthen() {
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.block
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
-    const block = focused ?? (selection.length === 1 ? selection[0] : undefined)
-    if (!block) return announce(t('arrangement.saidLengthenOne'))
-    lengthening = { id: block.id, min: Math.floor(block.end / bar) + 1 }
+    const targets = focused ? [focused] : [...selection]
+    if (targets.length === 0) return announce(t('arrangement.saidLengthenOne'))
+    const min = Math.max(...targets.map((b) => barNumberOf(meter, b.end)))
+    lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min }
   }
   /** The end of the clip goes to the end of the bar, in one `arrangement.resize`: its content repeats, no other clip is carved. */
   function lengthenTo(barNumber: number) {
@@ -1673,10 +1797,11 @@
     // The clip may have gone while the field was open.
     const source = blocks.find((b) => b.id === target.id)
     if (!source) return
-    const to = barNumber * bar
-    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end stops at its clip's
-    // last frame, so the page cannot tell where it lands: the core decides (refusal toast).
-    const inTheWay = source.audio ? null : repeatCovers(source, to, blocks)
+    const to = barStartOf(meter, barNumber)
+    if (target.ids.length > 1) return lengthenMany(target.ids, barNumber)
+    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end without a loop stops at
+    // its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast). A looped one goes on.
+    const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, blocks)
     if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     // Whether an empty clip takes the length with its placement, decided before the resize (#898).
     const withClip = followsPlacement(source)
@@ -1685,6 +1810,29 @@
     if (!now || now.end === source.end) return announce(t('arrangement.saidCannotResize'))
     // The bar actually reached: an audio clip stops at its file's last frame.
     announce(t(withClip ? 'arrangement.saidLengthenedWithClip' : 'arrangement.saidLengthened', { bar: barsOf(now).to }))
+  }
+  /**
+   * "Lengthen to" for several clips (#987): one `arrangement.resize` each, in one history entry, all or nothing. Nothing is
+   * sent when a clip of the selection would run over another clip that is not part of it (#863), the one in the way is named.
+   */
+  function lengthenMany(ids: string[], barNumber: number) {
+    const to = barStartOf(meter, barNumber)
+    const sources = ids.map((id) => blocks.find((b) => b.id === id)).filter((b): b is Block => !!b)
+    if (sources.length === 0) return
+    const rest = blocks.filter((b) => !ids.includes(b.id))
+    for (const source of sources) {
+      const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, rest)
+      if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
+    }
+    const done = inGroup(sources.map((b) => resizePlacement(b.id, 'end', to, 'refuse')))
+    if (!done.ok) return
+    // An audio clip without a loop stops at the end of its file: only the clips that reached the bar are counted.
+    const reached = sources.filter((b) => (current(b.id)?.end ?? 0) >= to).length
+    announce(
+      reached === sources.length
+        ? t('arrangement.saidLengthenedMany', { n: reached, bar: barNumber })
+        : t('arrangement.saidLengthenedSome', { n: reached, total: sources.length, bar: barNumber }),
+    )
   }
   /**
    * The "More" menu of the toolbar (#575): the actions that are not needed at every step of making a track, with their
@@ -1719,7 +1867,7 @@
           id: 'more-lengthen',
           label: t('arrangement.lengthenUntil'),
           shortcut: mod(['Shift', 'L']),
-          disabled: selection.length !== 1,
+          disabled: selection.length === 0,
           run: () => {
             returnFocus = button
             openLengthen()
@@ -1737,6 +1885,7 @@
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         { id: 'more-key-change', label: t('scale.keyChange.addHere'), run: addKeyChangeHere },
+        { id: 'more-signature-change', label: t('signature.addHere'), run: addSigChangeHere },
         ...SHAPES.map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
@@ -1764,10 +1913,10 @@
     if (!target) return
     // The copies never cover a clip (#805): the page names the one in the way and sends nothing.
     const source = blocks.find((b) => b.id === target.id)
-    const inTheWay = source ? repeatCovers(source, barNumber * bar, blocks) : null
+    const inTheWay = source ? repeatCovers(source, barStartOf(meter, barNumber), blocks) : null
     if (inTheWay) return announce(t('arrangement.saidRepeatBlocked', blockerVars(inTheWay)))
     // A refusal (an audio clip, the limit, no audio started) shows in the page's own banner; only a success is said here.
-    if (run(repeatPlacement(target.id, barNumber * bar, 'refuse'))) announce(t('arrangement.saidRepeated', { bar: barNumber }))
+    if (run(repeatPlacement(target.id, barStartOf(meter, barNumber), 'refuse'))) announce(t('arrangement.saidRepeated', { bar: barNumber }))
   }
 
   function removeSelected() {
@@ -1812,11 +1961,12 @@
     // The master row has no clips and is not a real track: skip it.
     const entry = row === null ? null : entries[row]
     if (!entry || row === null || !isMidi(entry.track)) return
-    const start = Math.floor(snapTick(xToTick(x, shown), stepOf(event)) / bar) * bar
-    if (!isFree(blocks, row, start, start + bar)) return
+    const start = barFloorOf(meter, snapAt(xToTick(x, shown), stepOf(event)))
+    const length = barCeilOf(meter, start + 1) - start
+    if (!isFree(blocks, row, start, start + length)) return
     select(entry.id)
     const before = new Set(blocks.map((b) => b.id))
-    run(createClipAt(entry.id, start, bar))
+    run(createClipAt(entry.id, start, length))
     // The new clip opens below, as a double click on an existing one does (PN-3, #84).
     const made = blocks.find((b) => !before.has(b.id) && b.row === row)
     if (!made) return
@@ -1870,7 +2020,7 @@
     const files = Array.from(event.dataTransfer?.files ?? []).filter(isAudioFile)
     if (files.length === 0) return announce(t('audio.noAudioFile'))
     const { x } = local(event)
-    const start = Math.max(0, snapTick(xToTick(x, shown), stepOf(event)))
+    const start = Math.max(0, snapAt(xToTick(x, shown), stepOf(event)))
     select(target.id)
     const placer = placeOnLane(
       {
@@ -1902,7 +2052,7 @@
     const entry = poolOf(project.view.project, track).find((c) => c.id === dragged.clip)
     if (!entry) return
     const { x } = local(event)
-    const start = Math.max(0, snapTick(xToTick(x, shown), step))
+    const start = Math.max(0, snapAt(xToTick(x, shown), snapper))
     const command = placeCommand(entry, start, event.altKey)
     if (command) {
       select(track)
@@ -2025,12 +2175,12 @@
   const items = $derived(blocks.map((b) => ({ id: b.id, row: b.row, start: b.start, end: b.end })))
   /** The cell in the tab order: the focused clip when it still exists, else the first selected, else the first clip. */
   const tabId = $derived((focusId && blocks.some((b) => b.id === focusId) ? focusId : null) ?? selection[0]?.id ?? blocks[0]?.id ?? null)
-  const barsOf = (b: Block) => ({ from: Math.floor(b.start / bar) + 1, to: Math.max(Math.floor(b.start / bar) + 1, Math.ceil(b.end / bar)) })
+  const barsOf = (b: Block) => ({ from: barNumberOf(meter, b.start), to: Math.max(barNumberOf(meter, b.start), barsUntil(meter, b.end)) })
   /** What a message names of a clip in the way: its name and its bars (#805). */
   const blockerVars = (b: Block) => ({ name: b.name || t('arrangement.clipDefault'), from: barsOf(b).from, to: barsOf(b).to })
   /** Where a clip starts and ends, said in bars when both fall on a bar line, else with the beats (#805): two clips never read alike. */
   function whereText(b: Block): string {
-    if (b.start % bar === 0 && b.end % bar === 0) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
+    if (isBarStart(meter, b.start) && isBarStart(meter, b.end)) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
     const [from, to] = [barBeat(b.start), barBeat(b.end)]
     return t('arrangement.clipBeats', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
   }
@@ -2081,8 +2231,8 @@
     itemsEl?.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus()
   }
 
-  /** The step of a keyboard move: the snap step, else a bar (the snap off moves by a bar, as a nudge). */
-  const nudge = $derived(step ?? bar)
+  /** The step of a keyboard move from `tick` (#1000): the snap step, else a bar, of the signature in force where the move goes. */
+  const nudgeAt = (tick: number, direction: 1 | -1) => keyStepAt(meter, snap, shown.pxPerTick, tick, direction)
 
   function onItemKey(event: KeyboardEvent) {
     const id = (event.target as HTMLElement).dataset.block
@@ -2166,7 +2316,7 @@
       // Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap off).
       if (event.shiftKey) {
         const ends = chosen.flatMap((b) => {
-          const wanted = sign > 0 ? (Math.floor(b.end / nudge) + 1) * nudge : (Math.ceil(b.end / nudge) - 1) * nudge
+          const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
           const to = resizeTo(b, 'end', wanted, null)
           return to === null ? [] : [{ id: b.id, to }]
         })
@@ -2190,13 +2340,13 @@
         // The length of the focused clip when it moved, else of the first that did.
         const said = blocks.find((b) => b.id === (ends.some((e) => e.id === current.id) ? current.id : ends[0]!.id))
         if (said) {
-          const length = lengthText(t, signature, said.length)
+          const length = lengthText(t, signatureAt(meter, said.start), said.length)
           announce(wasEmpty ? t('arrangement.saidLengthWithClip', { length }) : length)
         }
         void focusItem(current.id)
         return
       }
-      const delta = moveDelta(chosen, current, current.start + sign * nudge, current.start, null)
+      const delta = moveDelta(chosen, current, current.start + sign * nudgeAt(current.start, sign), current.start, null)
       if (delta === 0) return announce(t('arrangement.saidCannotMove'))
       // A move from the keyboard never carves a clip (#805): it says which one is in the way and changes nothing.
       const ids = new Set(chosen.map((b) => b.id))
@@ -2253,14 +2403,14 @@
   const cursorTab = $derived(entries.length > 0 && (onCursor || blocks.length === 0))
   const cursorPos = $derived.by<Cursor | null>(() => {
     if (entries.length === 0) return null
-    const last = Math.max(0, totalBars * bar - 1)
+    const last = Math.max(0, totalTicks - 1)
     // Row -1 is the ruler (#554): where Enter puts the playhead.
     if (cursorAt) return { row: Math.max(-1, Math.min(cursorAt.row, entries.length - 1)), tick: Math.min(cursorAt.tick, last) }
     const row = Math.max(
       0,
       entries.findIndex((e) => e.id === project.selected?.id),
     )
-    return { row, tick: Math.min(Math.ceil(Math.max(0, shown.scrollTick) / bar) * bar, last) }
+    return { row, tick: Math.min(barCeilOf(meter, Math.max(0, shown.scrollTick)), last) }
   })
   /** The cursor's cell: one bar wide (the clip Enter would create), on its track's row. */
   const cursorCell = $derived.by(() => {
@@ -2268,24 +2418,25 @@
     const top = laneTop(layout, cursorPos.row, y0) + BLOCK_INSET
     const height = Math.max(4, laneHeight(layout, cursorPos.row) - 2 * BLOCK_INSET)
     const left = tickToX(cursorPos.tick, shown)
-    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left), height }
+    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left), height }
   })
   /** The ruler's cell (#554): the cursor's tick, over the ruler, one bar wide. */
   const rulerCell = $derived.by(() => {
     if (cursorPos?.row !== -1 || stageW === 0) return null
     const left = tickToX(cursorPos.tick, shown)
-    return { left, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left) }
+    return { left, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left) }
   })
+  /** Whether a tick is the first of a bar of the signatures in force (#1003), not of the starting signature's. */
+  const atBarStart = (tick: number) => barFloorOf(meter, tick) === tick
   const cursorText = $derived.by(() => {
     if (cursorPos?.row === -1) {
       const { bar: at, beat } = barBeat(cursorPos.tick)
-      return cursorPos.tick % bar === 0 ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
+      return atBarStart(cursorPos.tick) ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
     }
     const entry = cursorPos ? entries[cursorPos.row] : undefined
     if (!cursorPos || !entry) return ''
-    const into = cursorPos.tick % bar
-    const vars = { track: trackLabel(entry, t), bar: Math.floor(cursorPos.tick / bar) + 1, beat: Number((into / PPQ + 1).toFixed(2)) }
-    return into === 0 ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
+    const vars = { track: trackLabel(entry, t), ...barBeat(cursorPos.tick) }
+    return atBarStart(cursorPos.tick) ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
   })
 
   /** Brings the cursor into the window (time and rows), then gives it the focus. */
@@ -2322,7 +2473,7 @@
         0,
         entries.findIndex((e) => e.id === project.selected?.id),
       )
-      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalBars * bar - 1)) }
+      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalTicks - 1)) }
     })
   })
 
@@ -2336,14 +2487,14 @@
     const entry = entries[row]
     const view = project.view
     if (!entry || !view) return
-    const start = barStart(headTick(), bar)
-    const made = newClipAt(view.project, entry.id, start, bar)
+    const start = barFloorOf(meter, headTick())
+    const made = newClipAt(view.project, entry.id, start, barCeilOf(meter, start + 1) - start)
     if ('refused' in made)
-      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: Math.floor(start / bar) + 1 }))
+      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: barNumberOf(meter, start) }))
     if (!run(made.command)) return
     cursorAt = { row, tick: start }
     const block = blocks.find((b) => b.row === row && b.start === start)
-    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: Math.floor(start / bar) + 1 }))
+    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: barNumberOf(meter, start) }))
     if (!block) return
     picked = new Set([block.id])
     followClip(block)
@@ -2377,13 +2528,17 @@
         return
       }
       if (at.row === -1 && (key.direction === 'up' || key.direction === 'down')) return
-      cursorAt = moveCursor(
-        at,
-        key.direction,
-        { tick: key.kind === 'extend' ? bar : timelineCursorStep(step, beatTicks(signature), bar), row: 1 },
-        entries.length,
-        totalBars * bar,
-      )
+      if (key.direction === 'up' || key.direction === 'down') {
+        cursorAt = moveCursor(at, key.direction, { tick: 1, row: 1 }, entries.length, totalTicks)
+      } else {
+        // Along time, by the signature in force at the cursor (#1003): the snap step, never finer than a beat (a bar with
+        // Shift), counted from the section's change.
+        const sign = key.direction === 'left' ? -1 : 1
+        const to =
+          key.kind === 'extend' ? keyTargetAt(meter, 'off', shown.pxPerTick, at.tick, sign) : keyTargetAt(meter, snap, shown.pxPerTick, at.tick, sign, true)
+        // The cursor stays inside the song: a target past its last tick leaves it where it is.
+        cursorAt = to > Math.max(0, totalTicks - 1) ? at : { row: at.row, tick: to }
+      }
       void focusCursor()
       return
     }
@@ -2402,14 +2557,16 @@
     }
     if (!entry) return
     if (!isMidi(entry.track)) return announce(t('arrangement.saidNotMidi'))
-    if (!isFree(blocks, at.row, at.tick, at.tick + bar)) return announce(t('arrangement.saidNoRoom'))
+    // One bar of the signature in force there (#990), from the cursor (which may stand inside a bar).
+    const length = barTicks(signatureAt(meter, at.tick))
+    if (!isFree(blocks, at.row, at.tick, at.tick + length)) return announce(t('arrangement.saidNoRoom'))
     select(entry.id)
-    run(createClipAt(entry.id, at.tick, bar))
+    run(createClipAt(entry.id, at.tick, length))
     const made = blocks.find((b) => b.row === at.row && b.start === at.tick)
     if (!made) return
     picked = new Set([made.id])
     followClip(made)
-    announce(t('arrangement.saidCreated', { bar: Math.floor(at.tick / bar) + 1 }))
+    announce(t('arrangement.saidCreated', { bar: barNumberOf(meter, at.tick) }))
     void focusItem(made.id)
   }
 
@@ -2622,7 +2779,8 @@
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
-    const to = nudgedTick(at, action.direction, nudge)
+    const target = keyTargetAt(meter, snap, shown.pxPerTick, at, action.direction)
+    const to = target === at || target > MAX_TICK ? null : target
     if (to === null) return announce(t('automation.saidCannotMove'))
     // A key never removes a point it was not on: another point on the target tick stops the move (a pointer drag replaces it, as seen).
     if (hasPoint(lane, to)) return announce(t('automation.saidOccupied', { at: atText(to) }))
@@ -3096,7 +3254,7 @@
       onkeydowncapture={handScroll}
       onwheelcapture={handScroll}
     >
-      <TimeGrid bind:this={grid} {signature} {totalBars} bind:view {snap} playhead={position} drawBody={body} label={t('arrangement.grid')} />
+      <TimeGrid bind:this={grid} signature={meter} {totalBars} bind:view {snap} playhead={position} drawBody={body} label={t('arrangement.grid')} />
       {#if gestureLines && pointer}
         <GestureLabel x={pointer.x} y={pointer.y} width={stageW} height={stageH} lines={gestureLines} />
       {/if}
@@ -3126,7 +3284,7 @@
                 type="button"
                 style:left="{x}px"
                 title={t('arrangement.markerHint')}
-                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: Math.floor(marker.tick / bar) + 1 })}
+                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
                 onpointerdown={(e) => e.stopPropagation()}
@@ -3143,10 +3301,39 @@
         {/each}
       </div>
       <!-- The key changes on the ruler (#953): the key from that bar on; a click puts the playhead there, a drag moves it by bars. -->
+      <!-- The time-signature changes on the ruler (#990): the signature from that bar on; a click puts the playhead there, a drag moves it by bars. -->
+      <div class="sig-changes" role="group" aria-label={t('signature.group')} data-testid="arr-signature-changes">
+        {#each sigChanges as change (change.tick)}
+          {@const dragging = sigDrag?.tick === change.tick ? sigDrag.dx : 0}
+          {@const x = tickToX(change.tick, shown) + dragging}
+          {#if x >= -200 && x <= stageW}
+            <button
+              class="sig-change"
+              class:dragging={dragging !== 0}
+              type="button"
+              style:left="{x}px"
+              title={t('signature.hint')}
+              aria-label={t('signature.title', { sig: change.name, bar: change.bar })}
+              data-testid="arr-signature-change"
+              data-tick={change.tick}
+              onpointerdown={(e) => onSigDown(e, change)}
+              onpointermove={onSigMove}
+              onpointerup={(e) => onSigUp(e, change)}
+              onpointercancel={() => (sigDrag = null)}
+              onlostpointercapture={() => (sigDrag = null)}
+              oncontextmenu={(e) => onSigContext(e, change)}
+              onkeydown={(e) => onSigKey(e, change)}
+              onclick={(e) => {
+                if (e.detail === 0) goToTick(change.tick)
+              }}>{change.name}</button
+            >
+          {/if}
+        {/each}
+      </div>
       <div class="key-changes" role="group" aria-label={t('scale.keyChange.group')} data-testid="arr-key-changes">
         {#each keyChanges as change (change.tick)}
           {@const dragging = keyDrag?.tick === change.tick ? keyDrag.dx : 0}
-          {@const x = tickToX(change.tick, shown) + dragging}
+          {@const x = tickToX(change.tick, shown) + dragging + (sigChanges.some((c) => c.tick === change.tick) ? 36 : 0)}
           {#if x >= -200 && x <= stageW}
             <button
               class="key-change"
@@ -3366,9 +3553,9 @@
   title={rampRef?.info.title ?? ''}
   from={ramping && rampRef ? t('automation.rampFrom', { value: rampRef.info.axis.format(ramping.from), at: atText(ramping.head) }) : ''}
   axis={rampRef?.info.axis ?? null}
-  {signature}
+  signature={meter}
   headTick={ramping?.head ?? 0}
-  initialPosition={ramping ? String(Math.floor(ramping.head / bar) + 2) : ''}
+  initialPosition={ramping ? String(barNumberOf(meter, ramping.head) + 1) : ''}
   initialShape={rampShape}
   onsubmit={submitRamp}
   onclose={closeRamp}
@@ -3394,7 +3581,9 @@
   open={lengthening !== null}
   name="lengthen"
   title={t('arrangement.lengthenTitle')}
-  label={t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
+  label={lengthening && lengthening.ids.length > 1
+    ? t('arrangement.lengthenLabelMany', { n: lengthening.ids.length, min: lengthening.min })
+    : t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
   invalid={t('arrangement.lengthenInvalid', { min: lengthening?.min ?? 1, max: MAX_GOTO_BAR })}
   go={t('arrangement.lengthenGo')}
   cancel={t('arrangement.repeatCancel')}
@@ -3682,6 +3871,43 @@
     right: 0;
     height: 14px;
     pointer-events: none;
+  }
+  .sig-changes {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 14px;
+    pointer-events: none;
+  }
+  .sig-change {
+    position: absolute;
+    top: 0;
+    max-width: 34px;
+    height: 14px;
+    padding: 0 3px 0 4px;
+    border: 0;
+    border-left: 2px solid var(--fk-text);
+    border-radius: 0;
+    background: var(--fk-surface-2, var(--fk-bg));
+    color: var(--fk-text);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sig-change.dragging {
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+  .sig-change:focus-visible {
+    outline: 2px solid var(--fk-accent);
+    outline-offset: 1px;
   }
   .key-changes {
     position: absolute;

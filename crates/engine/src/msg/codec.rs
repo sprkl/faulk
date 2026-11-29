@@ -49,6 +49,8 @@ pub const POINT_WIRE_BYTES: usize = 13;
 pub const PLACEMENT_WIRE_BYTES: usize = 33;
 /// Bytes of one key change on the wire: its tick and its pitch-class bits.
 pub const KEY_CHANGE_WIRE_BYTES: usize = 10;
+/// Bytes of one time-signature change on the wire: its tick, numerator and denominator.
+pub const SIGNATURE_CHANGE_WIRE_BYTES: usize = 10;
 /// Bytes of one `(param id, value)` pair of a device's initial state.
 pub const STATE_PAIR_BYTES: usize = 8;
 
@@ -445,6 +447,14 @@ impl ControlMsg {
                     w.u16(*bits);
                 }
             }
+            ControlMsg::SetSignatureChanges { changes } => {
+                w.count(changes.len());
+                for (tick, signature) in changes {
+                    w.i64(tick.0);
+                    w.u8(signature.numerator());
+                    w.u8(signature.denominator());
+                }
+            }
             ControlMsg::TrackCreate { track, kind } => {
                 w.u32(track.0);
                 w.u8(*kind as u8);
@@ -714,6 +724,21 @@ impl ControlMsg {
                     previous = tick.0;
                 }
                 ControlMsg::SetKeyChanges { changes }
+            }
+            Tag::SetSignatureChanges => {
+                let changes = r.list(SIGNATURE_CHANGE_WIRE_BYTES, |r| {
+                    let tick = r.tick()?;
+                    let (num, den) = (r.u8()?, r.u8()?);
+                    Ok((tick, TimeSignature::new(num, den).ok_or(Bad::Payload)?))
+                })?;
+                // The audio side searches the table: it holds only a sorted one.
+                check(changes.len() <= limits::MAX_SIGNATURE_CHANGES as usize)?;
+                let mut previous = 0;
+                for (tick, _) in &changes {
+                    check(tick.0 > previous)?;
+                    previous = tick.0;
+                }
+                ControlMsg::SetSignatureChanges { changes }
             }
             Tag::TrackCreate => ControlMsg::TrackCreate {
                 track: r.track()?,

@@ -53,7 +53,7 @@ pub struct Project {
     pub id: ProjectId,                   // stable project identity, created once (see 1.3)
     pub name: String,
     pub tempo: Vec<TempoPoint>,          // { tick, bpm }; exactly one point at tick 0 in the MVP
-    pub meter: Vec<MeterPoint>,          // { tick, signature }; exactly one point at tick 0 in the MVP
+    pub meter: Vec<MeterPoint>,          // { tick, signature }; the starting signature at tick 0, then the time-signature changes (#990), sorted, each a bar start of the signature before it (a rule of the commands; the file only needs them sorted); one point when there is none, as before
     pub transport: TransportSettings,    // saved transport settings (see 1.3)
     pub scale: Option<Scale>,            // key and scale (#695): { root: 0..=11, mode }; absent from project.json when none (chromatic)
     pub key_changes: Vec<KeyChange>,     // key changes (#953): { tick (a bar start after the first), scale: Scale or null }, sorted, one per tick; absent from project.json when none

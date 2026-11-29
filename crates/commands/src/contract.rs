@@ -393,7 +393,7 @@ pub enum ProjectEvent {
     ControlChange { controller: u8, value: u8 },
     /// The tempo changed (the project's one tempo, in BPM).
     TempoChanged { bpm: f64 },
-    /// The time signature changed (the project's one signature).
+    /// The starting time signature changed (the one before any time-signature change).
     TimeSignatureChanged { numerator: u8, denominator: u8 },
     /// The project's key and scale changed (#695): `mode` is `chromatic` (and `root` 0) when
     /// the project has none.
@@ -456,6 +456,9 @@ pub enum ProjectEvent {
     /// The key changes changed (#953): put, moved or removed. The page reads them from its own
     /// copy of the project.
     KeyChangesChanged {},
+    /// The time-signature changes changed (#990): put, moved or removed. The page reads them
+    /// from its own copy of the project (`meter` after its first point).
+    SignatureChangesChanged {},
     /// An automation lane was created or brought back, with its points (AM-1). The page
     /// reads the lane from its own copy of the project, to which the same command applies.
     /// `track` is `null` for a lane of the master (#378).

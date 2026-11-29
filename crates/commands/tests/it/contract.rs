@@ -22,6 +22,7 @@ use crate::marker_examples;
 use crate::preset_examples;
 use crate::query_examples;
 use crate::record_examples;
+use crate::signature_change_examples;
 use crate::track_examples;
 use crate::transport_examples;
 
@@ -233,6 +234,7 @@ fn examples() -> Vec<(Command, State)> {
     .chain(record_examples::examples())
     .chain(marker_examples::examples())
     .chain(key_change_examples::examples())
+    .chain(signature_change_examples::examples())
     .chain(preset_examples::examples())
     .collect()
 }

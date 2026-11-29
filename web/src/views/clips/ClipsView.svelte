@@ -8,7 +8,6 @@
    */
   import LinkMark from '../../lib/components/LinkMark.svelte'
   import Waveform from '../../lib/components/Waveform.svelte'
-  import { barStart } from '../../lib/arrangement-commands'
   import {
     CLIP_DRAG_TYPE,
     clipTrackType,
@@ -29,7 +28,7 @@
   import type { Command } from '../../lib/generated/protocol'
   import type { MessageKey } from '../../lib/i18n'
   import { useStores } from '../../lib/stores'
-  import { barTicks } from '../transport/time'
+  import { barCeilOf, barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { trackColor, trackLabel } from '../../lib/project/tracks'
 
   const { project, dispatcher, ui, engine, audioImport, peaks, storage } = useStores()
@@ -96,8 +95,7 @@
 
   /** The bar the play position is in, as the grid sends its clips. */
   function playheadBar(): number {
-    const signature = project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
-    return barStart(engine.started ? (engine.feedback?.playheadTick ?? 0) : 0, barTicks(signature))
+    return barFloorOf(project.view?.project.meter ?? [], engine.started ? (engine.feedback?.playheadTick ?? 0) : 0)
   }
 
   /**
@@ -107,13 +105,13 @@
   function place(entry: PoolClip, copy: boolean) {
     const start = playheadBar()
     // A clip never covers another (#805): the page names the one in the way and its bars, and sends nothing.
-    const bar = barTicks(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+    const meter = project.view?.project.meter ?? []
     // An audio clip's length in ticks depends on the tempo map: with a tempo change the command alone judges (its refusal is shown).
     const tempos = project.view?.project.tempo ?? []
     const blocker = project.view && (entry.midi || tempos.length <= 1) ? placeBlocker(pool, entry, start, tempos[0]?.bpm ?? 120) : null
     if (blocker) {
-      const from = Math.floor(blocker.start / bar) + 1
-      said = t('clips.placeBlocked', { name: blocker.name || t('clips.clipDefault'), from, to: Math.max(from, Math.ceil(blocker.end / bar)) })
+      const from = barNumberOf(meter, blocker.start)
+      said = t('clips.placeBlocked', { name: blocker.name || t('clips.clipDefault'), from, to: Math.max(from, barsUntil(meter, blocker.end)) })
       return
     }
     said = ''
@@ -144,15 +142,16 @@
    */
   function newAtHead() {
     if (!project.view || !trackId) return
-    const bar = barTicks(project.view.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
     const start = playheadBar()
+    // One bar of the signature in force where the clip goes (#990).
+    const bar = barCeilOf(project.view.project.meter, start + 1) - start
     const made = newClipAt(project.view.project, trackId, start, bar)
     if ('refused' in made) {
-      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: Math.floor(start / bar) + 1 })
+      said = made.refused === 'notMidi' ? t('clips.newNotMidi') : t('clips.newNoRoom', { bar: barNumberOf(project.view.project.meter, start) })
       return
     }
     runPlacing(made.command)
-    said = t('clips.newDone', { track: trackTitle, bar: Math.floor(start / bar) + 1 })
+    said = t('clips.newDone', { track: trackTitle, bar: barNumberOf(project.view.project.meter, start) })
   }
   // A refusal or a success said for a track does not stay on screen once another one is selected.
   $effect(() => {

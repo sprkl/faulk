@@ -68,8 +68,11 @@ pub enum ViolationKind {
     BadPosition,
     /// The tempo map is not a single point at tick 0 (constant tempo in the MVP).
     TempoMap,
-    /// The meter map is not a single point at tick 0 (one time signature in the MVP).
+    /// The meter map does not start with a point at tick 0 (the starting signature).
     MeterMap,
+    /// The time-signature changes after the first point are not strictly increasing in tick,
+    /// or one stands past [`crate::limits::MAX_TICK`] (#990).
+    SignatureChangeTick,
     /// NaN or an infinity where a finite number is required (a gain may be `-inf`).
     NotFinite,
     /// A track, master or metronome gain, or a gain automation point, finite but outside
@@ -261,10 +264,28 @@ impl Project {
             ViolationKind::TempoMap,
         );
         c.check(
-            self.meter.len() == 1 && self.meter[0].tick == Tick::ZERO,
+            self.meter.first().is_some_and(|p| p.tick == Tick::ZERO),
             "meter",
             ViolationKind::MeterMap,
         );
+        // The time-signature changes (#990): sorted after tick 0, within the timeline and the
+        // engine's table. Whether each stands on a bar line is the commands' rule, not the
+        // file's: a change off a bar line still starts a bar ([`engine::time::Meter`]), so a
+        // project that holds one (two edits merged from two branches) opens.
+        c.count(
+            self.meter.len().saturating_sub(1),
+            MAX_SIGNATURE_CHANGES,
+            "meter",
+        );
+        let mut previous = Tick::ZERO;
+        for (i, point) in self.meter.iter().enumerate().skip(1) {
+            c.check(
+                point.tick > previous && point.tick.get() <= MAX_TICK,
+                &format!("meter/{i}"),
+                ViolationKind::SignatureChangeTick,
+            );
+            previous = point.tick;
+        }
         self.validate_transport(&mut c);
         if let Some(scale) = self.scale {
             c.check(

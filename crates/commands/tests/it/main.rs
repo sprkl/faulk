@@ -10,6 +10,8 @@ mod marker_examples;
 mod preset_examples;
 mod query_examples;
 mod record_examples;
+mod signature_change;
+mod signature_change_examples;
 mod track_examples;
 mod transport_examples;
 
@@ -17,6 +19,8 @@ mod agent_turn;
 mod arrangement;
 mod arrangement_audio;
 mod arrangement_grid;
+mod arrangement_loop;
+mod arrangement_section;
 mod arrangement_time;
 mod arrangement_tracks;
 mod audio_clip;

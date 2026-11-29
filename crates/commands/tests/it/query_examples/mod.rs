@@ -8,6 +8,7 @@ use crate::automation_examples;
 use crate::clip_examples;
 use crate::key_change_examples;
 use crate::marker_examples;
+use crate::signature_change_examples;
 use crate::transport_examples;
 use commands::{
     Command, State, arrangement, automation, clip, device, preset, project, scene, track, transport,
@@ -126,8 +127,15 @@ pub fn examples() -> Vec<(Command, State)> {
             Command::Arrangement(arrangement::Command::ListKeyChanges {}),
             key_change_examples::fx(),
         ),
+        (
+            Command::Arrangement(arrangement::Command::ListTimeSignatureChanges {}),
+            signature_change_examples::fx(),
+        ),
         on_clips(Command::Arrangement(
             arrangement::Command::ListKeyChanges {},
+        )),
+        on_clips(Command::Arrangement(
+            arrangement::Command::ListTimeSignatureChanges {},
         )),
         on_clips(Command::Preset(preset::Command::List {
             device: None,

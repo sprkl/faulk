@@ -286,7 +286,7 @@ pub use crate::mixer::mix_levels;
 use crate::mixer::{MIXER_SLOT, Mixer, timed};
 use crate::msg::{DeviceSlot, LiveEvent, MsgError, ParamId, TrackKind, TrackMeter, TrackSlot};
 use crate::sidechain::{KeyIn, Keys};
-use crate::time::{Quantize, Tempo, Tick, TimeSignature};
+use crate::time::{Quantize, Tempo, Tick};
 use crate::transport::Segment;
 
 /// Duration of a track's fade in or out, and of every change of a level, in seconds.
@@ -1381,6 +1381,9 @@ impl Graph {
             transport: Transport {
                 playing: clock.running,
                 tempo: state.transport.tempo,
+                // The starting signature, also past a time-signature change (#990): the
+                // devices' bar-long grids are anchored at tick 0, and one signature per
+                // block taken at the playhead would depend on the block size.
                 signature: state.transport.signature,
                 position_ticks: clock.position,
                 scale,
@@ -1392,7 +1395,11 @@ impl Graph {
         let any_solo = state.tracks.as_slice().iter().flatten().any(|t| t.solo);
         // The chains' latencies at the start of the block ([`Graph::measure_latency`]).
         let longest = self.track_latency;
-        let (quantize, signature) = (state.transport.launch_quantize, state.transport.signature);
+        let quantize = state.transport.launch_quantize;
+        let (start_signature, signature_changes) = (
+            state.transport.signature,
+            state.signature_changes.as_deref(),
+        );
         crate::automation::link(
             &mut state.tracks,
             &mut state.lanes,
@@ -1459,7 +1466,10 @@ impl Graph {
                 clips: Some(ClipsIn {
                     clips: &mut *clips,
                     quantize,
-                    signature,
+                    meter: match signature_changes {
+                        Some(table) => table.meter(start_signature),
+                        None => crate::time::Meter::constant(start_signature),
+                    },
                     tempo,
                 }),
                 lanes: Some(&mut *lanes),
@@ -2600,7 +2610,8 @@ struct Input<'a> {
 struct ClipsIn<'a> {
     clips: &'a mut Paged<Box<Clip>>,
     quantize: Quantize,
-    signature: TimeSignature,
+    /// The meter in force (#990): the launch grid follows it.
+    meter: crate::time::Meter<'a>,
     /// The project's tempo: where an audio placement ends (AU-4).
     tempo: Tempo,
 }
@@ -2971,7 +2982,7 @@ fn render_track(
         launch,
         back,
         quantize: c.quantize,
-        signature: c.signature,
+        meter: c.meter,
         kind,
     });
     let engaged = env.is_some()

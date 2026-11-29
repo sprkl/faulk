@@ -6,7 +6,7 @@
    * inside, Escape closes it and the view gives the focus back. A text that means nothing is said, not guessed.
    */
   import { tick } from 'svelte'
-  import { parseBarBeat, type Signature } from '../../transport/time'
+  import { parseBarBeat, signatureAt, type Meterish } from '../../transport/time'
   import { SHAPES, type Axis, type AxisEntry } from './model'
   import type { Shape } from '../../../lib/generated/protocol'
   import { SHAPE_NAMES } from './shapes'
@@ -30,7 +30,8 @@
     /** What the ramp starts from, said above the fields: the value at the playhead and where. */
     from: string
     axis: Axis | null
-    signature: Signature
+    /** The meter (#990): the position is read in its bars. */
+    signature: Meterish
     /** The playhead's tick: a ramp ends elsewhere. */
     headTick: number
     initialPosition: string
@@ -73,7 +74,12 @@
     event.preventDefault()
     if (!axis) return onclose()
     const tick = parseBarBeat(position, signature)
-    positionError = tick === null ? t('automation.rampBadPosition', { beats: signature.numerator }) : tick === headTick ? t('automation.rampSame') : null
+    positionError =
+      tick === null
+        ? t('automation.rampBadPosition', { beats: signatureAt(signature, headTick).numerator })
+        : tick === headTick
+          ? t('automation.rampSame')
+          : null
     const entry = value.trim() === '' ? null : axis.parse(value)
     valueError =
       value.trim() === ''
@@ -107,7 +113,7 @@
   <form onsubmit={submit}>
     <h2 id="ramp-title">{t('automation.rampTitle', { title })}</h2>
     <p id="ramp-from" class="from">{from}</p>
-    <label for="ramp-position">{t('automation.rampPosition', { beats: signature.numerator })}</label>
+    <label for="ramp-position">{t('automation.rampPosition', { beats: signatureAt(signature, headTick).numerator })}</label>
     <input
       id="ramp-position"
       bind:this={positionField}

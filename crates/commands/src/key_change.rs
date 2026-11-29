@@ -6,8 +6,8 @@
 //! The contract, repeated in the descriptions for agents:
 //!
 //! - **Key changes are `edit`s**: undoable and saved with the project (`project.json`).
-//! - A change stands at the start of a bar after the first (a positive multiple of the bar
-//!   length of the project's time signature), at most 2^40 ticks; one change per tick;
+//! - A change stands at the start of a bar after the first (a bar line of the time
+//!   signatures in force, #990), at most 2^40 ticks; one change per tick;
 //!   at most [`MAX_KEY_CHANGES`].
 //! - A change is identified by its tick. `set` on an occupied tick replaces it; `move` onto
 //!   an occupied tick is refused, so that every undo is a plain inverse command.
@@ -64,19 +64,21 @@ fn kind_of(scale: Option<Scale>) -> (u8, ScaleKind) {
 
 /// The tick must be the start of a bar after the first.
 fn check_tick(state: &State, field: &str, tick: Tick) -> Result<(), CommandError> {
-    let bar = state.project.time_signature().ticks_per_bar().get();
+    // A bar start of the signatures in force (#990).
+    let meter = state.project.meter_map();
     if tick.get() == 0 {
         return Err(invalid(
             field,
             "the starting key is not a key change: set it with project.set_scale",
         ));
     }
-    if tick.get() < 0 || tick.get() > MAX_TICK || bar <= 0 || tick.get() % bar != 0 {
+    if tick.get() < 0 || tick.get() > MAX_TICK || !meter.is_bar_start(tick) {
         return Err(invalid(
             field,
             format!(
-                "a key change is at the start of a bar: a multiple of {bar} ticks, up to {MAX_TICK}, not {}",
-                tick.get()
+                "a key change is at the start of a bar (the bar holding tick {} starts at {}), up to {MAX_TICK}",
+                tick.get(),
+                meter.bar_floor(tick).get()
             ),
         ));
     }
@@ -219,7 +221,7 @@ fn run(command: &Command, state: &mut State) -> Result<Out, CommandError> {
             ))
         }
         Command::ListKeyChanges {} => {
-            let bar = state.project.time_signature().ticks_per_bar().get().max(1);
+            let meter = state.project.meter_map();
             Ok(crate::query::answer(Output::ListKeyChanges {
                 key_changes: state
                     .project
@@ -229,7 +231,8 @@ fn run(command: &Command, state: &mut State) -> Result<Out, CommandError> {
                         let (root, mode) = kind_of(c.scale);
                         KeyChangeInfo {
                             tick: c.tick,
-                            bar: u32::try_from(c.tick.get() / bar + 1).unwrap_or(u32::MAX),
+                            bar: u32::try_from(meter.bar_position(c.tick).bar + 1)
+                                .unwrap_or(u32::MAX),
                             root,
                             mode,
                             pitch_classes: c

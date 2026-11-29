@@ -14,8 +14,8 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import type { ClipState } from '../../lib/engine/feedback'
   import type { Command } from '../../lib/generated/protocol'
-  import { barStart, placeFromSlot, placeScene } from '../../lib/arrangement-commands'
-  import { barTicks } from '../transport/time'
+  import { placeFromSlot, placeScene } from '../../lib/arrangement-commands'
+  import { barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { deleteClip, duplicateClip, moveClip, renameClip, setClipLoop } from '../../lib/clip-commands'
   import type { MenuItem } from '../../lib/context-menu'
   import { trackColor, trackLabel } from '../../lib/project/tracks'
@@ -487,8 +487,7 @@
 
   /** The bar the play position is in: where a clip or a scene sent to the arrangement is put. */
   function sendTick(): number {
-    const signature = project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
-    return barStart(engine.started ? (engine.feedback?.playheadTick ?? 0) : 0, barTicks(signature))
+    return barFloorOf(project.view?.project.meter ?? [], engine.started ? (engine.feedback?.playheadTick ?? 0) : 0)
   }
 
   function sendToArrangement(id: string, linked: boolean) {
@@ -500,7 +499,28 @@
 
   function sendSceneToArrangement(scene: string, linked: boolean) {
     menuFor = null
-    run(placeScene(scene, sendTick(), linked, 'refuse'))
+    const start = sendTick()
+    // The command's own answer: the placements it made and the common length it gave the section (#987).
+    const done = dispatcher.runWithOutput(placeScene(scene, start, linked, 'refuse')) as { placements?: string[]; length?: number } | null
+    // A refusal shows in the page's own banner, with its message; only a success is said here.
+    if (!done) return
+    const placed = done.placements ?? []
+    ui.pendingPick = placed
+    const meter = project.view?.project.meter ?? []
+    const clips: string[] = []
+    for (const track of Object.values(project.view?.project.tracks ?? {})) {
+      for (const id of placed) {
+        const clip = track?.placements[id]?.clip
+        if (clip && !clips.includes(clip)) clips.push(clip)
+      }
+    }
+    const index = scenes.findIndex((entry) => entry.id === scene)
+    dropSaid = t('grid.sceneSent', {
+      scene: sceneLabel(scene, Math.max(0, index)),
+      n: clips.length,
+      from: barNumberOf(meter, start),
+      to: Math.max(barNumberOf(meter, start), barsUntil(meter, start + (done.length ?? 0))),
+    })
   }
 
   async function startClipRename(id: string) {

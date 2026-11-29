@@ -1,0 +1,46 @@
+/** The time-signature changes (#990): their marks on the arrangement's ruler, the transport's fields and what is said. */
+
+import { defineFeature } from './feature'
+
+export const signature = defineFeature(
+  {
+    'signature.group': 'Time signature changes',
+    'signature.title': 'Time signature {sig} from bar {bar}',
+    'signature.hint': 'Click to move the playhead here. Alt+Left and Alt+Right move it by a bar, Delete removes it.',
+    'signature.menu': 'Time signature change {sig}',
+    'signature.jump': 'Go to the playhead here',
+    'signature.earlier': 'One bar earlier',
+    'signature.later': 'One bar later',
+    'signature.delete': 'Delete',
+    'signature.addHere': 'Add a time signature change here',
+    'signature.remove': 'Remove the time signature change',
+    'signature.fieldsFrom': 'Time signature from bar {bar}',
+    'signature.saidAdded': 'Time signature change added at bar {bar}',
+    'signature.saidMoved': 'Time signature change moved to bar {bar}',
+    'signature.saidRemoved': 'Time signature change removed',
+    'signature.saidFirstBar': 'A time signature change starts after the first bar: the signature of bar 1 is the starting one.',
+    'signature.saidThere': 'There is already a time signature change at this bar.',
+    'signature.saidCannotMove': 'The time signature change cannot move there.',
+    'signature.saidBlocked': 'Not done: the time signature change at bar {bar} would no longer start a bar. Move or remove it first.',
+  },
+  {
+    'signature.group': 'Changements de signature rythmique',
+    'signature.title': 'Signature {sig} à partir de la mesure {bar}',
+    'signature.hint': 'Cliquez pour y placer la tête de lecture. Alt+Gauche et Alt+Droite le déplacent d’une mesure, Suppr le retire.',
+    'signature.menu': 'Changement de signature {sig}',
+    'signature.jump': 'Placer la tête de lecture ici',
+    'signature.earlier': 'Une mesure plus tôt',
+    'signature.later': 'Une mesure plus tard',
+    'signature.delete': 'Supprimer',
+    'signature.addHere': 'Ajouter un changement de signature ici',
+    'signature.remove': 'Retirer le changement de signature',
+    'signature.fieldsFrom': 'Signature à partir de la mesure {bar}',
+    'signature.saidAdded': 'Changement de signature ajouté à la mesure {bar}',
+    'signature.saidMoved': 'Changement de signature déplacé à la mesure {bar}',
+    'signature.saidRemoved': 'Changement de signature retiré',
+    'signature.saidFirstBar': 'Un changement de signature se pose après la première mesure : la signature de la mesure 1 est celle de départ.',
+    'signature.saidThere': 'Il y a déjà un changement de signature à cette mesure.',
+    'signature.saidCannotMove': 'Le changement de signature ne peut pas aller là.',
+    'signature.saidBlocked': 'Pas fait : le changement de signature de la mesure {bar} ne commencerait plus une mesure. Déplacez-le ou retirez-le d’abord.',
+  },
+)

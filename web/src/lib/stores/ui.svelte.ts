@@ -140,6 +140,12 @@ export class UiStore {
   }
   /** The clips selected in the arrangement (#926), published by the timeline for the command palette: a placement and the clip it plays. */
   pickedPlacements = $state.raw<readonly { id: string; clip: string }[]>([])
+  /**
+   * The placements a scene just sent from the grid made (#987): a one-shot request that the timeline selects them
+   * (and brings the first into view) when it shows them. `ArrangementView` takes it with its own effect; a request
+   * for placements that no longer exist (an undo before the timeline opened) selects nothing and waits: identifiers are never reused.
+   */
+  pendingPick = $state.raw<readonly string[] | null>(null)
   /** The clip open in the piano roll and its selected notes (#926), published by the roll for the command palette. */
   rollSelection = $state.raw<{ clip: string | null; notes: readonly Note[] }>({ clip: null, notes: [] })
   /** The "Go to" field (#554) is open: a bar, or a bar and a beat, to put the playhead on. Page state, not project state. */

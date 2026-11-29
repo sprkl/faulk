@@ -16,6 +16,7 @@ export const ENTITY_KEYS: Record<string, MessageKey> = {
   scenes: 'refusal.entity.scenes',
   markers: 'refusal.entity.markers',
   'key changes': 'refusal.entity.keyChanges',
+  'time signature changes': 'refusal.entity.signatureChanges',
   clips: 'refusal.entity.clips',
   notes: 'refusal.entity.notes',
   'notes per clip': 'refusal.entity.notesPerClip',

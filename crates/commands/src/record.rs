@@ -609,21 +609,22 @@ pub const DOWNBEAT_CHORD_MS: f64 = 30.0;
 /// chord, played early), the clip starts on that bar and [`early`] puts those notes on its first
 /// tick. Any other note in that sixteenth (a pickup, a grace note) keeps every note where it
 /// was heard: the clip starts on the bar of the first note, the bar before. `ms_per_tick` is at
-/// the project's tempo.
-fn bar_of(starts: impl Iterator<Item = i64> + Clone, bar: i64, ms_per_tick: f64) -> i64 {
+/// the project's tempo. The bars are the ones of the signatures in force (`meter`, #990).
+fn bar_of(
+    starts: impl Iterator<Item = i64> + Clone,
+    meter: engine::time::Meter<'_>,
+    ms_per_tick: f64,
+) -> i64 {
+    let floor = |t: i64| meter.bar_floor(Tick(t)).get();
     let first = starts.clone().min().unwrap_or(0);
-    let tolerant = floor_to(first.saturating_add(EARLY), bar);
+    let tolerant = floor(first.saturating_add(EARLY));
     if tolerant <= first {
         return tolerant;
     }
     let chord = starts
         .filter(|&s| s < tolerant)
         .all(|s| s.saturating_sub(first) as f64 * ms_per_tick < DOWNBEAT_CHORD_MS);
-    if chord {
-        tolerant
-    } else {
-        floor_to(first, bar)
-    }
+    if chord { tolerant } else { floor(first) }
 }
 
 /// A position `e` ticks from a clip start that [`bar_of`] chose: up to [`EARLY`] before it
@@ -736,7 +737,10 @@ fn plan_track(
     anchor: Option<Tick>,
     opts: Opts,
 ) -> Result<(Vec<Write>, u32), CommandError> {
+    // A clip's own length grows by bars of the starting signature (a clip has no place in
+    // the song); where a take starts and ends on the timeline follows the meter (#990).
     let bar = project.time_signature().ticks_per_bar().get().max(1);
+    let meter = project.meter_map();
     let ms_per_tick = 60_000.0 / (project.tempo().bpm() * PPQ as f64);
     let Some(track) = project.tracks.get(track_id) else {
         return Ok((vec![], 0));
@@ -762,7 +766,7 @@ fn plan_track(
             match cell {
                 Some((clip, geo)) => {
                     let origin = anchor.map_or_else(
-                        || bar_of(notes.iter().map(|n| n.start.get()), bar, ms_per_tick),
+                        || bar_of(notes.iter().map(|n| n.start.get()), meter, ms_per_tick),
                         Tick::get,
                     );
                     let grows = geo.looping.is_none();
@@ -802,7 +806,13 @@ fn plan_track(
                     });
                 }
                 None => {
-                    let origin = bar_of(notes.iter().map(|n| n.start.get()), bar, ms_per_tick);
+                    let origin = bar_of(notes.iter().map(|n| n.start.get()), meter, ms_per_tick);
+                    // A new clip's bars are those of the signature where it was recorded (#990).
+                    let bar = meter
+                        .signature_at(Tick(origin))
+                        .ticks_per_bar()
+                        .get()
+                        .max(1);
                     let length = ceil_to(last_end - origin, bar).max(bar);
                     let out = notes
                         .iter()
@@ -941,11 +951,14 @@ fn plan_track(
                 // The end of a clip starting at `from`: the bar after the last note (a moved note
                 // ends where it was moved to), cut at the next placement.
                 let end_from = |from: i64| {
-                    let end = ceil_to(last.max(from + moved_at(from)), bar).max(from + 1);
+                    let end = meter
+                        .bar_ceil(Tick(last.max(from + moved_at(from))))
+                        .map_or(i64::MAX, Tick::get)
+                        .max(from + 1);
                     after.map_or(end, |next| end.min(next))
                 };
                 let snapped =
-                    bar_of(group.iter().map(|n| n.start.get()), bar, ms_per_tick).max(before);
+                    bar_of(group.iter().map(|n| n.start.get()), meter, ms_per_tick).max(before);
                 let moved = moved_at(snapped);
                 // A snap that the next placement leaves no room for (a clip of no length, or
                 // too short for the notes it moves) is not made: the clip starts on the bar
@@ -953,7 +966,7 @@ fn plan_track(
                 let start = if end_from(snapped) - snapped >= moved.max(1) {
                     snapped
                 } else {
-                    floor_to(first, bar).max(before)
+                    meter.bar_floor(Tick(first)).get().max(before)
                 };
                 let end = end_from(start);
                 if end <= start {

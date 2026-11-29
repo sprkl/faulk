@@ -181,6 +181,140 @@ fn a_play_from_the_middle_of_a_bar_accents_the_next_bar_line() {
     assert!(is_accent(found[2].1));
 }
 
+/// The ticks and accents of the clicks of a render at 120 BPM and 48 kHz (25 samples a
+/// tick, every beat on an exact sample).
+fn clicked_ticks(out: &[f32], first_tick: i64) -> Vec<(i64, bool)> {
+    onsets(out)
+        .iter()
+        .map(|(at, v)| {
+            assert_eq!(at % 25, 0, "a click off a tick: sample {at}");
+            (first_tick + (*at / 25) as i64, is_accent(*v))
+        })
+        .collect()
+}
+
+/// 4/4, 6/8 from bar 3 (tick 7680), 4/4 again from bar 5 (tick 13440) (#990).
+fn changes() -> M {
+    M::SetSignatureChanges {
+        changes: vec![
+            (Tick(7680), TimeSignature::new(6, 8).unwrap()),
+            (Tick(13440), TimeSignature::COMMON),
+        ],
+    }
+}
+
+/// The beats of that meter from `from` to `to`, each with its accent.
+fn expected_beats(from: i64, to: i64) -> Vec<(i64, bool)> {
+    let mut out = Vec::new();
+    let mut t = 0;
+    while t < to {
+        let (beat, start, bar) = match t {
+            t if t < 7680 => (960, 0, 3840),
+            t if t < 13440 => (480, 7680, 2880),
+            _ => (960, 13440, 3840),
+        };
+        if t >= from {
+            out.push((t, (t - start) % bar == 0));
+        }
+        t += beat;
+    }
+    out
+}
+
+#[test]
+fn clicks_follow_the_signature_in_force_at_every_block_size() {
+    // `render` cycles through block sizes 1 to 2000, so the change falls inside blocks of
+    // every kind.
+    let mut rig = Rig::new(48_000);
+    rig.setup(120.0, (4, 4), 1.0);
+    rig.send(&[changes(), M::Play { from: Tick(0) }]);
+    let out = rig.render(25 * 20_000);
+    assert_eq!(clicked_ticks(&out, 0), expected_beats(0, 20_000));
+    // Twelve eighth notes between the two changes, two accents among them.
+    let six_eight: Vec<_> = expected_beats(7680, 13440);
+    assert_eq!(six_eight.len(), 12);
+    assert_eq!(six_eight.iter().filter(|(_, a)| *a).count(), 2);
+}
+
+#[test]
+fn a_count_in_counts_the_bars_before_the_cue_as_they_are() {
+    // Cue at bar 5 (tick 13440, back to 4/4), two bars of count-in: the two 6/8 bars before
+    // it, from tick 7680, in eighth notes with their own accents.
+    let mut rig = Rig::new(48_000);
+    rig.setup(120.0, (4, 4), 1.0);
+    rig.send(&[
+        changes(),
+        M::SetMetronome {
+            enabled: true,
+            volume: 1.0,
+            count_in_bars: 2,
+        },
+        M::SetRecording {
+            recording: true,
+            shift_us: 0,
+        },
+        M::Play { from: Tick(13440) },
+    ]);
+    let first = rig.render(50);
+    assert_eq!(rig.e.clock().playhead_tick(), Tick(7680 + 2));
+    let mut out = first;
+    out.extend(rig.render(25 * 9_600));
+    assert_eq!(clicked_ticks(&out, 7680), expected_beats(7680, 17_281));
+}
+
+#[test]
+fn a_count_in_from_inside_a_bar_keeps_its_place_in_the_bar() {
+    // Cue one eighth into the first 6/8 bar (tick 8160), one bar of count-in: the bar before
+    // it is a 4/4 bar (from 3840), so the count-in starts one eighth into it (4320).
+    let mut rig = Rig::new(48_000);
+    rig.setup(120.0, (4, 4), 1.0);
+    rig.send(&[
+        changes(),
+        M::SetMetronome {
+            enabled: true,
+            volume: 1.0,
+            count_in_bars: 1,
+        },
+        M::SetRecording {
+            recording: true,
+            shift_us: 0,
+        },
+        M::Play { from: Tick(8160) },
+    ]);
+    rig.render(50);
+    assert_eq!(rig.e.clock().playhead_tick(), Tick(4320 + 2));
+}
+
+#[test]
+fn clicks_follow_a_loop_that_wraps_across_a_change() {
+    // The loop [5760, 10560): two 4/4 beats, then the first 6/8 bar (six eighths). Each pass
+    // clicks the same eight beats; the accents are the 6/8 bar line only (5760 is a beat).
+    let mut rig = Rig::new(48_000);
+    rig.setup(120.0, (4, 4), 1.0);
+    rig.send(&[
+        changes(),
+        M::SetLoop {
+            region: LoopRegion::new(Tick(5760), Tick(10560)),
+        },
+        M::Play { from: Tick(5760) },
+    ]);
+    let out = rig.render(25 * 4800 * 3);
+    let pass: Vec<(usize, bool)> = expected_beats(5760, 10560)
+        .into_iter()
+        .map(|(t, a)| (((t - 5760) * 25) as usize, a))
+        .collect();
+    assert_eq!(pass.len(), 8);
+    let found: Vec<(usize, bool)> = onsets(&out)
+        .iter()
+        .map(|(at, v)| (*at, is_accent(*v)))
+        .collect();
+    let mut wanted = Vec::new();
+    for k in 0..3 {
+        wanted.extend(pass.iter().map(|(at, a)| (at + k * 25 * 4800, *a)));
+    }
+    assert_eq!(found, wanted);
+}
+
 #[test]
 fn clicks_follow_a_loop_without_gap_or_duplicate() {
     // 4 beats at 120 BPM and 48 kHz: 96 000 samples, exact, so every click is exact.

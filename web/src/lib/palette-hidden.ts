@@ -77,6 +77,13 @@ const LIVE_INPUT = ['live.note_on', 'live.note_off', 'live.input_note_on', 'live
 /** The key changes (#953): a musician puts, moves and removes them on the ruler and in the key's panel, by bar, never by tick. */
 const KEY_CHANGES = ['arrangement.key_change.set', 'arrangement.key_change.move', 'arrangement.key_change.remove'] as const
 
+/** The time signature changes (#990): likewise, put, moved and removed on the ruler and in the transport, by bar, never by tick. */
+const SIGNATURE_CHANGES = [
+  'arrangement.time_signature_change.set',
+  'arrangement.time_signature_change.move',
+  'arrangement.time_signature_change.remove',
+] as const
+
 /** Every hidden command, by group. */
 export const HIDDEN_GROUPS = {
   historyInverses: HISTORY_INVERSES,
@@ -85,6 +92,7 @@ export const HIDDEN_GROUPS = {
   agentInput: AGENT_INPUT,
   liveInput: LIVE_INPUT,
   keyChanges: KEY_CHANGES,
+  signatureChanges: SIGNATURE_CHANGES,
 } as const
 
 /** The names of the hidden commands. */

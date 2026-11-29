@@ -82,6 +82,8 @@ pub struct LaneView {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EngineView {
     pub transport: Option<(Tempo, TimeSignature, Quantize)>,
+    /// The time-signature changes after the starting signature (#990).
+    pub signature_changes: Vec<(Tick, TimeSignature)>,
     pub loop_region: Option<LoopRegion>,
     pub metronome: Option<(bool, f32, u8)>,
     pub master: Option<(f32, f32, bool)>,
@@ -133,6 +135,7 @@ struct SlotTrack {
 #[derive(Default)]
 struct Model {
     transport: Option<(Tempo, TimeSignature, Quantize)>,
+    signature_changes: Vec<(Tick, TimeSignature)>,
     loop_region: Option<LoopRegion>,
     metronome: Option<(bool, f32, u8)>,
     master: Option<(f32, f32, bool)>,
@@ -155,6 +158,7 @@ impl Model {
                 signature,
                 launch_quantize,
             } => self.transport = Some((tempo, signature, launch_quantize)),
+            ControlMsg::SetSignatureChanges { changes } => self.signature_changes = changes,
             ControlMsg::SetLoop { region } => self.loop_region = region,
             ControlMsg::SetMetronome {
                 enabled,
@@ -496,6 +500,7 @@ impl EngineView {
             .collect();
         EngineView {
             transport: model.transport,
+            signature_changes: model.signature_changes,
             loop_region: model.loop_region,
             metronome: model.metronome,
             master: model.master,
@@ -727,6 +732,11 @@ impl EngineView {
                 project.time_signature(),
                 tr.launch_quantize,
             )),
+            signature_changes: project
+                .signature_changes()
+                .iter()
+                .map(|c| (c.tick, c.signature))
+                .collect(),
             loop_region: tr.loop_region.filter(|_| tr.loop_enabled),
             metronome: Some((
                 tr.metronome.enabled,

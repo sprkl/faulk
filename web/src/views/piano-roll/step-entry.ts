@@ -12,6 +12,7 @@
  */
 import type { Note } from '../../lib/generated/protocol'
 import { noteForKey } from '../../lib/keyboard'
+import { beatTicks, type Signature } from '../transport/time'
 import { stepLengths, type Change } from './roll'
 
 /** The rest key: Period by position. It is no playing key (`KEY_OFFSETS` has none) and no bare shortcut. */
@@ -86,8 +87,9 @@ export function dropLast(steps: readonly EntryStep[]): { steps: EntryStep[]; not
   return { steps: steps.slice(0, -1), notes: [...last.notes], cursor: last.start }
 }
 
-/** Bar and beat (both from 1, the beat to a hundredth) of a tick, for the words said. */
-export function barBeat(tick: number, ppq: number, beatsPerBar: number): { bar: number; beat: number } {
-  const beat = tick / ppq
+/** Bar and beat (both from 1, the beat to a hundredth) of a tick, for the words said; the beat is the signature's (6/8: an eighth note), as in the transport (#981). */
+export function barBeat(tick: number, signature: Signature): { bar: number; beat: number } {
+  const beat = tick / beatTicks(signature)
+  const beatsPerBar = signature.numerator
   return { bar: Math.floor(beat / beatsPerBar) + 1, beat: Number(((beat % beatsPerBar) + 1).toFixed(2)) }
 }

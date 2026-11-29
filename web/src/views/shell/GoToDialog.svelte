@@ -7,9 +7,9 @@
    */
   import { seek } from '../../lib/transport-commands'
   import { useStores } from '../../lib/stores'
-  import { parseBarBeat } from '../transport/time'
+  import { parseBarBeat, signatureAt } from '../transport/time'
 
-  const { project, dispatcher, ui } = useStores()
+  const { project, dispatcher, ui, engine } = useStores()
   const t = ui.t
 
   let dialog = $state<HTMLDialogElement | null>(null)
@@ -17,7 +17,9 @@
   let text = $state('')
   let invalid = $state(false)
 
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /** The meter (#990): a bar's beats are those of the signature in force there; the label names the playhead's. */
+  const meter = $derived(project.view?.project.meter ?? [])
+  const signature = $derived(signatureAt(meter, engine.feedback?.playheadTick ?? 0))
 
   // The store says whether it is open; the element follows (and tells the store when the browser closed it: Escape).
   $effect(() => {
@@ -32,7 +34,7 @@
 
   function submit(event: SubmitEvent) {
     event.preventDefault()
-    const tick = parseBarBeat(text, signature)
+    const tick = parseBarBeat(text, meter)
     if (tick === null) {
       invalid = true
       field?.focus()

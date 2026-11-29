@@ -6,9 +6,10 @@
 //! [`Clicker::render`] reads the [`Segment`]s of the clock's block (the engine takes them
 //! once from [`crate::transport::Transport::next_segment`], MO-4) and, for each, places a
 //! click on every beat tick `t` with `from <= t < to`. A beat is
-//! `TimeSignature::ticks_per_beat` (in compound meters, the denominator's note value:
-//! 6/8 has six eighth-note beats), the grid is anchored at tick 0 like `bar_position`,
-//! and the accent is the first beat of the bar (`t` a multiple of the bar). The onset is
+//! `TimeSignature::ticks_per_beat` of the signature in force at `t` (in compound meters, the
+//! denominator's note value: 6/8 has six eighth-note beats), the grid is anchored at tick 0
+//! and restarts at each time-signature change (#990, [`Meter`]), and the accent is the first
+//! beat of each bar of the meter. The onset is
 //! [`Segment::offset_of`]`(t)`: the sample that contains the beat's fractional position
 //! (TR-1's rule), the same sample at any block size. A loop is already cut in segments at
 //! its wrap, so the loop start is clicked at the first sample of its segment.
@@ -32,7 +33,7 @@
 //! Nothing here allocates, locks, logs or panics.
 
 use crate::engine::Metronome;
-use crate::time::{SampleRate, Tick, TimeSignature};
+use crate::time::{Meter, SampleRate, Tick};
 use crate::transport::Segment;
 
 /// Length of a click, in seconds.
@@ -143,7 +144,7 @@ impl Clicker {
     pub fn render(
         &mut self,
         settings: &Metronome,
-        signature: TimeSignature,
+        meter: Meter<'_>,
         segments: &[Segment],
         until: Option<Tick>,
         left: &mut [f32],
@@ -155,29 +156,41 @@ impl Clicker {
             self.silence();
             return;
         }
-        let beat = signature.ticks_per_beat().0.max(1);
-        let bar = signature.ticks_per_bar().0.max(1);
         let mut cursor = 0;
         for segment in segments {
-            // The first beat tick at or after `from`.
-            let rest = segment.from.0.rem_euclid(beat);
-            let mut tick = if rest == 0 {
-                segment.from.0
-            } else {
-                segment.from.0.saturating_add(beat - rest)
-            };
             let to = until.map_or(segment.to.0, |u| u.0.min(segment.to.0));
-            while tick < to {
-                let at = segment.offset_of(Tick(tick)).max(cursor);
-                self.tail(left, right, cursor, at);
-                cursor = at;
-                if volume > 0.0 {
-                    self.start(tick.rem_euclid(bar) == 0, volume);
+            let mut from = segment.from.0;
+            // One section of the meter at a time (#990): its beats and bar lines are counted
+            // from its change. Each pass ends at the section's end or at `to`.
+            while from < to {
+                let (start, signature, next) = meter.span_at(Tick(from));
+                let beat = signature.ticks_per_beat().0.max(1);
+                let bar = signature.ticks_per_bar().0.max(1);
+                let end = next.map_or(to, |e| e.0.min(to));
+                // The first beat tick at or after `from`, on the section's grid.
+                let rest = from.saturating_sub(start.0).rem_euclid(beat);
+                let mut tick = if rest == 0 {
+                    from
+                } else {
+                    from.saturating_add(beat - rest)
+                };
+                while tick < end {
+                    let at = segment.offset_of(Tick(tick)).max(cursor);
+                    self.tail(left, right, cursor, at);
+                    cursor = at;
+                    if volume > 0.0 {
+                        let accent = tick.saturating_sub(start.0).rem_euclid(bar) == 0;
+                        self.start(accent, volume);
+                    }
+                    match tick.checked_add(beat) {
+                        Some(next) => tick = next,
+                        None => break,
+                    }
                 }
-                match tick.checked_add(beat) {
-                    Some(next) => tick = next,
-                    None => break,
+                if end <= from {
+                    break;
                 }
+                from = end;
             }
         }
         self.tail(left, right, cursor, frames);

@@ -9,7 +9,7 @@ import { messages } from './i18n/app'
 import { COMMAND_LABEL_PREFIX } from './i18n/history'
 import { GESTURES, type GestureId } from './palette-gestures'
 import { parseTickText, tickUnit, type TickUnit } from './palette-fields'
-import type { Signature } from '../views/transport/time'
+import type { Meterish } from '../views/transport/time'
 import { HIDDEN_COMMANDS } from './palette-hidden'
 import { END_OF_LIST, isListIndex, NONE } from './palette-choices'
 
@@ -186,7 +186,7 @@ function parseField(field: CommandField, raw: string): { value: unknown } | { pr
 }
 
 /** A tick field's text as the ticks it stands for (`by` may be negative), or a problem. */
-function tickField(field: CommandField, unit: TickUnit, raw: string, signature: Signature): { value: unknown } | { problem: FieldProblem } {
+function tickField(field: CommandField, unit: TickUnit, raw: string, signature: Meterish): { value: unknown } | { problem: FieldProblem } {
   if (field.nullable && raw.trim() === 'null') return { value: null }
   const ticks = parseTickText(unit, raw, signature, field.name === 'by')
   return ticks === null ? { problem: 'invalid' } : { value: ticks }
@@ -197,7 +197,7 @@ function tickField(field: CommandField, unit: TickUnit, raw: string, signature: 
  * holds); a required one left empty is `required`, a nullable one too: `null` is only what is typed (`null`), never what is left empty (for a level it is silence). The result is only
  * shaped: the project core still checks it and refuses what does not hold, as for any caller.
  */
-export function buildCommand(entry: CatalogEntry, texts: Readonly<Record<string, string>>, signature: Signature = { numerator: 4, denominator: 4 }): Built {
+export function buildCommand(entry: CatalogEntry, texts: Readonly<Record<string, string>>, signature: Meterish = { numerator: 4, denominator: 4 }): Built {
   const problems: Record<string, FieldProblem> = {}
   const input: Record<string, unknown> = { type: entry.name }
   for (const field of entry.fields) {

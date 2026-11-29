@@ -40,6 +40,8 @@ export interface ArrangementFrame {
   markers: readonly { tick: number }[]
   /** The key changes (#953): a line in the accent colour down the arrangement at each. */
   keyChanges: readonly { tick: number }[]
+  /** The time-signature changes (#990): a line in the text colour down the arrangement at each. */
+  sigChanges?: readonly { tick: number }[]
   /** The block whose ends are drawn as resize handles (#612): the hovered or the resized one, and the end in use (`null`: the pointer is on its body). */
   handles?: { block: Block; strong: HandleSide | null } | null
   /** The waveform peaks of a media (AU-6), `null` while they are read or made. */
@@ -72,10 +74,13 @@ function pitchRange(notes: readonly Note[]): [number, number] {
 /** What a frame drew, for the browser checks: the audio blocks drawn with their waveform. */
 export interface ArrangementDrawn {
   waveforms: number
+  /** The marks drawn where a looped audio placement plays its loop again (#996). */
+  loopMarks: number
 }
 
 export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame, scene: ArrangementFrame): ArrangementDrawn {
   let waveforms = 0
+  let loopMarks = 0
   const { width, height, view, colors, dpr } = frame
   const crisp = (v: number) => (Math.round(v * dpr) + 0.5) / dpr
   ctx.save()
@@ -133,7 +138,7 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
       const roomy = h >= NAME_ROOM
       const top = y + (roomy ? 16 : 2)
       const height = Math.max(1, h - (roomy ? 18 : 4))
-      if (drawAudio(ctx, frame, block.audio, ink, x0, x1, top, height, scene.peaksOf?.(block.audio.media) ?? null, (ghost ? 0.7 : 0.95) * k)) waveforms++
+      if (drawAudio(ctx, frame, block, block.audio, ink, x0, x1, top, height, scene.peaksOf?.(block.audio.media) ?? null, (ghost ? 0.7 : 0.95) * k)) waveforms++
     }
     // The notes, as lines across the part of the clip that the block shows.
     const notes = block.notes
@@ -171,16 +176,21 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
     }
     // The repeat boundaries (#473): a line where each pass after the first starts, so the clip's length reads
     // as the distance between them and the block's as the block.
-    const passes = block.audio ? [] : passesOf(block, 256, Math.max(block.start, view.scrollTick))
-    if (!block.audio && passCount(block) > 1 && w > 6) {
+    // An audio block (#996) restarts its loop where `audioPasses` says: the intro once, then a mark at each return to the loop.
+    const audio = block.audio
+    const passes = audio
+      ? audioPasses(audio, 256, seenFrames(block, audio, view.scrollTick)).map((pass) => ({ at: block.start + pass.at / audio.framesPerTick }))
+      : passesOf(block, 256, Math.max(block.start, view.scrollTick))
+    if ((audio ? passes.length > 1 : passCount(block) > 1) && w > 6) {
       ctx.save()
       ctx.globalAlpha = (ghost ? 0.5 : 0.75) * k
       ctx.fillStyle = ink
       for (const { at } of passes) {
-        if (at === block.start) continue
+        if (at <= block.start) continue
         const bx = Math.round(tickToX(at, view))
         if (bx <= x0 + 1 || bx >= x0 + w - 1) continue
         ctx.fillRect(bx, y + 1, 1, h - 2)
+        if (audio) loopMarks++
         // A notch at the top, so the boundary reads apart from a grid line under it.
         ctx.fillRect(bx - 2, y + 1, 5, 2)
       }
@@ -236,6 +246,18 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
     ctx.globalAlpha = 1
   }
 
+  // The time-signature changes: a thin line in the text colour, the bar lines restart there.
+  if (scene.sigChanges && scene.sigChanges.length > 0) {
+    ctx.fillStyle = colors.text
+    ctx.globalAlpha = 0.35
+    for (const change of scene.sigChanges) {
+      const x = Math.round(tickToX(change.tick, view))
+      if (x < 0 || x > width) continue
+      ctx.fillRect(x, 0, 1, height)
+    }
+    ctx.globalAlpha = 1
+  }
+
   // The key changes: a thin accent line from the top of the ruler down.
   if (scene.keyChanges.length > 0) {
     ctx.fillStyle = colors.accent
@@ -273,7 +295,12 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
     ctx.fillRect(x1 - 2, 0, 2, RULER_HEIGHT)
     ctx.globalAlpha = 1
   }
-  return { waveforms }
+  return { waveforms, loopMarks }
+}
+
+/** The frame of the block's read the view's left edge is at: what lies before it is not drawn (a long placement, #996). */
+function seenFrames(block: Block, audio: AudioPart, scrollTick: number): number {
+  return Math.max(0, Math.floor((scrollTick - block.start) * audio.framesPerTick))
 }
 
 /**
@@ -284,6 +311,7 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
 function drawAudio(
   ctx: CanvasRenderingContext2D,
   frame: BodyFrame,
+  block: Block,
   audio: AudioPart,
   /** The track's ink (`trackInk`): the waveform is a line on the clip's tint, as its notes are (#687). */
   ink: string,
@@ -313,7 +341,7 @@ function drawAudio(
   // Frames of the file a CSS pixel holds.
   const perPixel = audio.framesPerTick / view.pxPerTick
   const pxPerFrame = 1 / perPixel
-  for (const pass of audioPasses(audio)) {
+  for (const pass of audioPasses(audio, 256, seenFrames(block, audio, view.scrollTick))) {
     const px0 = x0 + pass.at * pxPerFrame
     const px1 = px0 + pass.frames * pxPerFrame
     const a = Math.max(left, px0)
