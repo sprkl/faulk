@@ -280,6 +280,31 @@ test('a marker drag: another meter, the start, Escape, a click, a double click, 
   await run(page, { type: 'history.undo' })
   await expect.poll(() => ticks(page)).toEqual([2 * BAR + BAR_6_8 / 2])
 
+  // The view scrolled under the drag, the marker's own place out of sight: it stays under the pointer, and lands there.
+  await page.getByTestId('arr-snap').selectOption('bar')
+  await drag(page, 'Verse', BAR, {
+    hold: async () => {
+      await page.keyboard.down('Shift')
+      await page.mouse.wheel(0, 900)
+      await page.keyboard.up('Shift')
+      await expect
+        .poll(async () => Number(await page.getByTestId('arr-stage').getByTestId('timegrid').getAttribute('data-scroll-tick')))
+        .toBeGreaterThan(8 * BAR)
+      const box = (await page.getByTestId('arr-stage').boundingBox())!
+      await page.mouse.move(box.x + 300, box.y + 21)
+      await page.mouse.move(box.x + 310, box.y + 21)
+    },
+  })
+  await expect.poll(async () => (await ticks(page))[0]!).toBeGreaterThan(8 * BAR)
+  // On a 6/8 bar line, counted from the change.
+  expect(((await ticks(page))[0]! - 2 * BAR) % BAR_6_8).toBe(0)
+  await run(page, { type: 'history.undo' })
+  await expect.poll(() => ticks(page)).toEqual([2 * BAR + BAR_6_8 / 2])
+  await page.getByTestId('arr-stage').getByTestId('timegrid').focus()
+  await page.keyboard.press('Home')
+  await expect(marker(page, 'Verse')).toBeVisible()
+  await page.getByTestId('arr-snap').selectOption('half-bar')
+
   // Escape drops nothing, and the marker is drawn where it was.
   const at = (await marker(page, 'Verse').boundingBox())!.x
   await drag(page, 'Verse', 3 * BAR, { cancel: true })
