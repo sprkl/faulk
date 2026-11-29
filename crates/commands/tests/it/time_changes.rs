@@ -586,6 +586,7 @@ fn restore(keys: Option<KeysRecord>, meter: Vec<MeterPoint>) -> Command {
         markers: vec![],
         keys,
         meter,
+        exact: false,
     })
 }
 
