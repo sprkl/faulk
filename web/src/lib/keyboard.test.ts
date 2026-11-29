@@ -692,6 +692,17 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyZ', { shiftKey: true }))).toBeNull()
     expect(arrangementShortcut(key('KeyK', { target: { closest: () => ({}) } }))).toBeNull()
   })
+  it('reads Alt+L, Alt+Shift+L, Alt+Period and Alt+Comma (#198), and no other Alt+Shift key', () => {
+    expect(arrangementShortcut(key('KeyL'))).toBe('fold')
+    expect(arrangementShortcut(key('KeyL', { shiftKey: true }))).toBe('foldAll')
+    expect(arrangementShortcut(key('Period'))).toBe('taller')
+    expect(arrangementShortcut(key('Comma'))).toBe('shorter')
+    expect(arrangementShortcut(key('Period', { shiftKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyK', { shiftKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { altKey: false }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { ctrlKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
+  })
 })
 
 describe('repeatShortcut (#555)', () => {

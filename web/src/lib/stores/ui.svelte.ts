@@ -68,8 +68,8 @@ export class UiStore {
     this.editedPlacement = placement
   }
   /**
-   * What undo or redo just did, in words (#494), for the live regions of the timeline and the piano roll; `n` counts
-   * the messages so that the same words twice are said twice. Set by `announceHistory`.
+   * What undo or redo just did, in words (#494), or an action on every track from a menu (#198), for the live regions of the
+   * timeline and the piano roll; `n` counts the messages so that the same words twice are said twice. Set by `announceHistory`.
    */
   historySaid = $state<{ text: string; n: number }>({ text: '', n: 0 })
   announceHistory(text: string) {

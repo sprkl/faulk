@@ -72,8 +72,8 @@ domain! {
     };
 
     /// Delete a track with its devices, clips, placements and automation. The selection,
-    /// the solo, the arming and the monitoring of the track are cleared (session state,
-    /// not restored by undo: an undone delete brings the track back unarmed). The devices of
+    /// the solo, the arming, the monitoring and the fold of the track are cleared (session
+    /// state, not restored by undo: an undone delete brings the track back unarmed). The devices of
     /// other tracks whose detection listened to it (`device.set_sidechain`) go back to their
     /// own track, listed in `sidechains`. Undo: `track.restore` brings the whole track back
     /// with its identifiers and position, and those devices listening to it again.
@@ -581,6 +581,12 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
         events.push(ProjectEvent::MonitorChanged {
             track: track_id.clone(),
             monitor: false,
+        });
+    }
+    if state.session.folded.remove(track_id) {
+        events.push(ProjectEvent::TrackFolded {
+            track: track_id.clone(),
+            folded: false,
         });
     }
     // The devices that listened to it listen to their own track (#952); undo gives it back.
