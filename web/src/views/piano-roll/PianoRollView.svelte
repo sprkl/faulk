@@ -52,7 +52,7 @@
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
   import { useStores } from '../../lib/stores'
-  import { MAX_GOTO_BAR, barTicks, beatTicks } from '../transport/time'
+  import { MAX_GOTO_BAR, barTicks, beatTicks, signatureAt } from '../transport/time'
   import { cursorJumpKey, itemAt, jumpCursor, moveCursor, rovingKey, step as stepItem, zoomKey, type RovingKey } from '../../lib/roving'
   import { sortedScenes } from '../grid/cells'
   import {
@@ -184,7 +184,11 @@
   const trackColor = $derived(track ? colorOfTrack(track.track.color, track.index) : '')
   let showOthers = $state(true)
   const others = $derived(showOthers && track ? ghostNotes(project.tracks, track.id, edited, track.track, placement?.id ?? null) : [])
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /**
+   * The signature the roll counts in (#990): the one in force where the placement it was opened from starts, the same rule
+   * as the key (#953); the starting one for a clip with no placement.
+   */
+  const signature = $derived(signatureAt(project.view?.project.meter ?? [], placement?.start ?? 0))
   const bar = $derived(barTicks(signature))
   const clipLength = $derived(edited?.length ?? bar)
   const totalBars = $derived(Math.max(1, Math.ceil(clipLength / bar)))

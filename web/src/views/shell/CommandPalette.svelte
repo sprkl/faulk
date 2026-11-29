@@ -84,7 +84,18 @@
       const name = 'device' in target ? `${devices.find((d) => d.id === target.device.device)?.name ?? ''} ${target.device.param}`.trim() : target.mixer.param
       return [{ id, name }]
     })
-    return { selectedTrack, clip, scenes, markers, lanes, placements, notes: ui.rollSelection.notes, devices, signature, current }
+    return {
+      selectedTrack,
+      clip,
+      scenes,
+      markers,
+      lanes,
+      placements,
+      notes: ui.rollSelection.notes,
+      devices,
+      signature: project.view?.project.meter ?? signature,
+      current,
+    }
   })
   /** The form of the command being filled in: its fields resolved against the selection. */
   let resolved = $state<ResolvedField[]>([])
@@ -144,7 +155,7 @@
   }
 
   function run(entry: CatalogEntry, given: Record<string, string>): boolean {
-    const built = buildCommand(entry, given, signature)
+    const built = buildCommand(entry, given, project.view?.project.meter ?? signature)
     if (!built.ok) {
       problems = built.problems
       return false

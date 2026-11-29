@@ -7,7 +7,7 @@
  */
 import type { MessageKey } from './i18n'
 import type { CatalogEntry, CommandField, Note } from './generated/protocol'
-import { barTicks, beatTicks, parseBarBeat, PPQ, type Signature } from '../views/transport/time'
+import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, PPQ, type Meterish } from '../views/transport/time'
 
 /** What the page knows that can fill the fields in. */
 export interface PaletteContext {
@@ -24,7 +24,8 @@ export interface PaletteContext {
   notes: readonly Note[]
   /** The devices of the selected track, in chain order, with the name to show. */
   devices: readonly { id: string; name: string; kind?: string }[]
-  signature: Signature
+  /** The meter (#990) or one signature: positions count in its bars, lengths in the starting signature's. */
+  signature: Meterish
   /** Current values: `<command>.<field>` to the text the field starts on. */
   current: Readonly<Record<string, string>>
 }
@@ -143,9 +144,10 @@ export function resolveFields(entry: CatalogEntry, ctx: PaletteContext): { field
  * The ticks a text means for a field of a unit, or `null` when it means nothing. A position is "Go to"'s (`33`, `33.2`,
  * `33.2.3`); a length is a number of bars (`2`, `0.5`; a comma works too; a distance may be negative); a step is a number of beats.
  */
-export function parseTickText(unit: TickUnit, text: string, sig: Signature, signed: boolean): number | null {
+export function parseTickText(unit: TickUnit, text: string, m: Meterish, signed: boolean): number | null {
+  const sig = meterOf(m)[0]!.signature
   const t = text.trim()
-  if (unit === 'position') return parseBarBeat(t, sig)
+  if (unit === 'position') return parseBarBeat(t, m)
   const found = /^([+-]?)(\d+(?:[.,]\d+)?)$/.exec(t)
   if (!found || (found[1] !== '' && !signed)) return null
   const amount = Number(found[2]!.replace(',', '.'))
@@ -155,11 +157,9 @@ export function parseTickText(unit: TickUnit, text: string, sig: Signature, sign
 }
 
 /** A tick position as "Go to" would take it back: bar.beat (the sixteenth only when it is not on the beat). */
-export function positionText(tick: number, sig: Signature): string {
+export function positionText(tick: number, m: Meterish): string {
   const whole = Math.max(0, Math.round(tick))
-  const bar = Math.floor(whole / barTicks(sig))
-  const inBar = whole - bar * barTicks(sig)
-  const beat = Math.floor(inBar / beatTicks(sig))
-  const sixteenth = Math.floor((inBar - beat * beatTicks(sig)) / (PPQ / 4))
+  const { bar, beat, ticks } = barPositionOf(m, whole)
+  const sixteenth = Math.floor(ticks / (PPQ / 4))
   return sixteenth === 0 ? `${bar + 1}.${beat + 1}` : `${bar + 1}.${beat + 1}.${sixteenth + 1}`
 }
