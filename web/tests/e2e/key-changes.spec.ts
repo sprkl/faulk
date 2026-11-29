@@ -173,3 +173,60 @@ test('the key change texts are in French too', async ({ page }) => {
   await expect(changes(page)).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+test('the ruler: a key change keeps the focus through Alt+arrows, a refused move and Delete, which hands it to the next change or the ruler (#964)', async ({
+  page,
+}) => {
+  const { errors } = watch(page)
+  await start(page)
+  await song(page)
+  await run(page, { type: 'arrangement.key_change.set', tick: BAR, root: 5, mode: 'major' })
+  await run(page, { type: 'arrangement.key_change.set', tick: 4 * BAR, root: 7, mode: 'major' })
+  await expect(changes(page)).toHaveCount(2)
+  const at = (bar: number) => page.locator(`[data-testid=arr-key-change][data-tick="${(bar - 1) * BAR}"]`)
+
+  // A click focuses the marker; Alt+Left toward bar 1 is refused and the focus stays.
+  await at(2).click()
+  await expect(at(2)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect(page.getByTestId('arr-said')).toContainText(/cannot|Cannot/)
+  await expect(at(2)).toBeFocused()
+  // Two Alt+Right in a row, with no click between: bar 3, then bar 4.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(3)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(4)).toBeFocused()
+  // Bar 5 holds another change: refused, the marker stays on bar 4 with the focus.
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(4)).toBeFocused()
+  await expect(changes(page)).toHaveCount(2)
+  // Delete hands the focus to the neighbouring change, then to the ruler when there is none.
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(1)
+  await expect(at(5)).toBeFocused()
+  await page.keyboard.press('Delete')
+  await expect(changes(page)).toHaveCount(0)
+  await expect(page.getByTestId('timegrid')).toBeFocused()
+  expect(errors).toEqual([])
+})
+
+test('a key change moved from its menu keeps the focus, and Delete held down removes one change only (#964)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await song(page)
+  await run(page, { type: 'arrangement.key_change.set', tick: BAR, root: 5, mode: 'major' })
+  await run(page, { type: 'arrangement.key_change.set', tick: 6 * BAR, root: 7, mode: 'major' })
+  const at = (bar: number) => page.locator(`[data-testid=arr-key-change][data-tick="${(bar - 1) * BAR}"]`)
+  await at(2).click({ button: 'right' })
+  await page.getByRole('menuitem', { name: 'One bar later' }).click()
+  await expect(at(3)).toBeFocused()
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect(at(4)).toBeFocused()
+  // A held Delete (auto-repeat) removes the one change; the other stays.
+  await page.keyboard.down('Delete')
+  await page.keyboard.down('Delete')
+  await page.keyboard.up('Delete')
+  await expect(changes(page)).toHaveCount(1)
+  await expect(at(7)).toBeFocused()
+  expect(errors).toEqual([])
+})

@@ -19,6 +19,7 @@
     onbegin,
     onend,
     live,
+    named = true,
   }: {
     device: DeviceDescriptor
     param: ParamDescriptor
@@ -32,6 +33,8 @@
     onend?: () => void
     /** The value the engine moves the parameter to right now, in its unit (knobs only, #686): a dot on the knob. */
     live?: number
+    /** Show a choice's name above it (#974). False where a legend beside it already names it (a Contour band's switch). */
+    named?: boolean
   } = $props()
 
   const { ui } = useStores()
@@ -64,39 +67,44 @@
     data-testid="param-{param.key}"
     title={automated ?? hint}
   >
-    {#if automated !== undefined}
-      <svg
-        class="auto-glyph"
-        width="12"
-        height="12"
-        viewBox="0 0 12 12"
-        fill="none"
-        stroke="currentColor"
-        stroke-width="1.4"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-        data-testid="automated-glyph"><path d="M1 9 L4 4 L7 8 L11 2" /></svg
-      >
-    {/if}
-    <div role="radiogroup" aria-label={label} class="segmented">
-      {#each choices(param) as choice (choice.value)}
-        <button
-          role="radio"
-          aria-checked={value === choice.value}
-          aria-label={valueLabel(choice.key)}
-          title={valueLabel(choice.key)}
-          onclick={() => onchange(choice.value)}
+    <!-- The name, as a knob shows its own: the values alone ("No / Yes") do not say what they set (#974). -->
+    {#if named}<span class="label">{label}</span>{/if}
+    <!-- The mark sits on the buttons, not on the name above them, which can be wider (#974). -->
+    <div class="group">
+      {#if automated !== undefined}
+        <svg
+          class="auto-glyph"
+          width="12"
+          height="12"
+          viewBox="0 0 12 12"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="1.4"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+          data-testid="automated-glyph"><path d="M1 9 L4 4 L7 8 L11 2" /></svg
         >
-          {#if ICONS[choice.key]}
-            <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true"
-              ><path d={ICONS[choice.key]} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg
-            >
-          {:else}
-            {valueLabel(choice.key)}
-          {/if}
-        </button>
-      {/each}
+      {/if}
+      <div role="radiogroup" aria-label={label} class="segmented">
+        {#each choices(param) as choice (choice.value)}
+          <button
+            role="radio"
+            aria-checked={value === choice.value}
+            aria-label={valueLabel(choice.key)}
+            title={valueLabel(choice.key)}
+            onclick={() => onchange(choice.value)}
+          >
+            {#if ICONS[choice.key]}
+              <svg width="24" height="20" viewBox="0 0 24 20" aria-hidden="true"
+                ><path d={ICONS[choice.key]} fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" /></svg
+              >
+            {:else}
+              {valueLabel(choice.key)}
+            {/if}
+          </button>
+        {/each}
+      </div>
     </div>
   </div>
 {:else}
@@ -137,6 +145,12 @@
 
 <style>
   .choice {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--fk-space-1);
+  }
+  .group {
     position: relative;
     display: flex;
   }

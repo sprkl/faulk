@@ -88,6 +88,9 @@ export class LevelHold {
 /** How an offline measure ended. */
 export type AnalysisOutcome = { status: 'done'; levels: ContentLevels } | { status: 'busy' } | { status: 'aborted' } | { status: 'failed'; reason: string }
 
+/** How a run of several offline renders ended (`RenderAnalyzer.runAll`): the levels of each, in order. */
+export type AnalysesOutcome = { status: 'done'; levels: ContentLevels[] } | Exclude<AnalysisOutcome, { status: 'done' }>
+
 /** What a measure needs of the browser: the Worker and the engine module (the export's, `export/browser.ts`). */
 export interface AnalyzerDeps {
   spawn(): ExportWorkerPort
@@ -120,11 +123,39 @@ export class RenderAnalyzer {
   }
 
   async run(job: AnalysisJob, folder: FileSystemDirectoryHandle | null, signal?: AbortSignal): Promise<AnalysisOutcome> {
+    const outcome = await this.runAll([job], folder, signal)
+    return outcome.status === 'done' ? { status: 'done', levels: outcome.levels[0] } : outcome
+  }
+
+  /**
+   * Runs the renders of `jobs` one after the other (`project.measure_audio`'s, #1005), under the one busy flag and
+   * the one cap: the cap is the whole call's, not each render's. A Worker per render, terminated once it answered.
+   * Any stop or failure answers it, and the levels of the renders already done are dropped.
+   */
+  async runAll(jobs: readonly AnalysisJob[], folder: FileSystemDirectoryHandle | null, signal?: AbortSignal): Promise<AnalysesOutcome> {
     if (this.running) return { status: 'busy' }
     this.running = true
     try {
+      const deadline = Date.now() + this.capMs
+      const levels: ContentLevels[] = []
+      for (const job of jobs) {
+        const outcome = await this.render(job, folder, deadline, signal)
+        if (outcome.status !== 'done') return outcome
+        levels.push(outcome.levels)
+      }
+      return { status: 'done', levels }
+    } finally {
+      this.running = false
+    }
+  }
+
+  /** One render in a Worker of its own, stopped by `signal` or at `deadline` (ms since the epoch). */
+  private async render(job: AnalysisJob, folder: FileSystemDirectoryHandle | null, deadline: number, signal?: AbortSignal): Promise<AnalysisOutcome> {
+    try {
       const module = await this.deps.engineModule()
       if (signal?.aborted) return { status: 'aborted' }
+      const left = deadline - Date.now()
+      if (left <= 0) return { status: 'failed', reason: `the render took longer than ${this.capMs / 1000} s` }
       const worker = this.deps.spawn()
       return await new Promise<AnalysisOutcome>((resolve) => {
         const onAbort = () => finish({ status: 'aborted' })
@@ -136,7 +167,7 @@ export class RenderAnalyzer {
           worker.terminate()
           resolve(outcome)
         }
-        const timer = setTimeout(() => finish({ status: 'failed', reason: `the render took longer than ${this.capMs / 1000} s` }), this.capMs)
+        const timer = setTimeout(() => finish({ status: 'failed', reason: `the render took longer than ${this.capMs / 1000} s` }), left)
         signal?.addEventListener('abort', onAbort, { once: true })
         worker.onmessage = (event: MessageEvent<FromExport>) => {
           const message = event.data
@@ -166,8 +197,6 @@ export class RenderAnalyzer {
       })
     } catch (error) {
       return { status: 'failed', reason: `the render could not start: ${String(error)}` }
-    } finally {
-      this.running = false
     }
   }
 }

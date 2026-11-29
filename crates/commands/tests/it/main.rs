@@ -42,6 +42,7 @@ mod key_change;
 mod levels;
 mod live_input;
 mod marker;
+mod measure;
 mod midi_effect;
 mod mixer;
 mod preset;

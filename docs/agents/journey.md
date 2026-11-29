@@ -31,6 +31,7 @@ Copy the latest file of `web/src/lib/journey/entries/` to `<date>-<slug>.ts` (th
 - `journal`: the URL of the run's comment in #362;
 - `tracks`: names and colours from the saved project (`track.json` of each track);
 - `sections`: name (EN and FR), bars and number of parts, from the arrangement block of `sheet_tool.py check`. They must add up to `bars`.
+  - `beats` (optional): the section's length in beats (quarter notes at `bpm`, so a 6/8 bar counts 3 and a 7/8 bar 3.5, never the eighths the app's transport counts), to state only when it is not `bars × 4`, that is when the section holds a bar of another time signature (a bar of 2/4 in a 4/4 song makes `bars × 4 − 2`: `Crue`'s bars 49 to 64 are `bars: 16, beats: 62`). The player marks the section playing from the beats (`sectionBeats` in `entries.ts`, the `data-beats` of the form's `li`); the drawn form and the art stay computed from `bars`. A positive number; the check refuses anything else (#1012).
 
 Write the texts short and factual: what the agent tried, how far it got, what was missing. No hype, no claim the run does not support, never the name of another DAW.
 
