@@ -11,6 +11,8 @@ import {
   SNAP_SETTINGS,
   clampView,
   gridStep,
+  keyStepAt,
+  keyTargetAt,
   minPxPerTick,
   rulerMarks,
   scrollBy,
@@ -370,5 +372,61 @@ describe('the triplet snap of the piano roll (#711)', () => {
       const snapped = snapTick(xToTick(x, v), snapStep('eighth-triplet', common, v.pxPerTick))
       if (snapped >= v.scrollTick && snapped <= visibleRange(v, WIDTH)[1]) expect(marks.has(snapped), `x=${x}`).toBe(true)
     }
+  })
+})
+
+describe('keyStepAt (#1000)', () => {
+  const change = 24 * barTicks(common)
+  const meter = [
+    { tick: 0, signature: common },
+    { tick: change, signature: compound },
+  ]
+  const px = DEFAULT_PX_PER_TICK
+
+  it('steps one bar of the signature in force at the position, going later', () => {
+    expect(keyStepAt(meter, 'bar', px, change, 1)).toBe(barTicks(compound))
+    expect(keyStepAt(meter, 'bar', px, change - barTicks(common), 1)).toBe(barTicks(common))
+  })
+  it('going earlier, takes the bar that ends at the position', () => {
+    expect(keyStepAt(meter, 'bar', px, change, -1)).toBe(barTicks(common))
+    expect(keyStepAt(meter, 'bar', px, change + barTicks(compound), -1)).toBe(barTicks(compound))
+  })
+  it('follows the beat of the signature in force', () => {
+    expect(keyStepAt(meter, 'beat', px, change, 1)).toBe(beatTicks(compound))
+    expect(keyStepAt(meter, 'beat', px, change, -1)).toBe(beatTicks(common))
+  })
+  it('with the snap off, steps a bar', () => {
+    expect(keyStepAt(meter, 'off', px, change, 1)).toBe(barTicks(compound))
+  })
+  it('with one signature, is the starting step', () => {
+    expect(keyStepAt([{ tick: 0, signature: waltz }], 'bar', px, 5000, 1)).toBe(barTicks(waltz))
+  })
+})
+
+describe('keyTargetAt (#1000)', () => {
+  // 4/4 to bar 3 (tick 7680), then 6/8: the bars after it start at 7680 + k * 2880, not at multiples of 2880.
+  const change = 2 * barTicks(common)
+  const meter = [
+    { tick: 0, signature: common },
+    { tick: change, signature: compound },
+  ]
+  const px = DEFAULT_PX_PER_TICK
+
+  it('goes to the next bar line of the section, counted from its change', () => {
+    expect(keyTargetAt(meter, 'bar', px, change, 1)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'bar', px, change + barTicks(compound), 1)).toBe(change + 2 * barTicks(compound))
+  })
+  it('goes to the previous bar line, and over the change back into the 4/4 bars', () => {
+    expect(keyTargetAt(meter, 'bar', px, change + 2 * barTicks(compound), -1)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'bar', px, change + barTicks(compound), -1)).toBe(change)
+    expect(keyTargetAt(meter, 'bar', px, change, -1)).toBe(barTicks(common))
+  })
+  it('stops at the change going later, and never goes before 0', () => {
+    expect(keyTargetAt(meter, 'bar', px, change - 100, 1)).toBe(change)
+    expect(keyTargetAt(meter, 'bar', px, 0, -1)).toBe(0)
+  })
+  it('counts beats from the change too', () => {
+    expect(keyTargetAt(meter, 'beat', px, change, 1)).toBe(change + beatTicks(compound))
+    expect(keyTargetAt(meter, 'beat', px, change + 10, -1)).toBe(change)
   })
 })

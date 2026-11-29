@@ -116,3 +116,50 @@ test('the piano roll counts in the signature where the open placement starts', a
   await expect(page.getByTestId('roll-length')).toHaveValue('1')
   expect(errors).toEqual([])
 })
+
+test('Alt+arrows step a bar of the signature in force: a clip and a marker at a 6/8 change (#1000)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await page.getByTestId('arr-snap').selectOption('bar')
+  await page.getByTestId('track-header').first().click()
+  const track = await page.evaluate(
+    () => Object.keys((window as unknown as { __faulkView(): { project: { tracks: Record<string, unknown> } } }).__faulkView().project.tracks)[0]!,
+  )
+  await run(page, { type: 'clip.create', track, at: { at: 'arrangement', start: 2 * BAR } })
+  const starts = async (): Promise<number[]> =>
+    (JSON.parse((await page.getByTestId('arrangement').getAttribute('data-blocks')) ?? '[]') as { start: number }[]).map((b) => b.start)
+  await expect.poll(starts).toEqual([2 * BAR])
+  await page.getByTestId('arr-item').first().focus()
+  await page.keyboard.press('Alt+ArrowRight')
+  // One 6/8 bar later (2880 ticks), not one 4/4 bar (3840).
+  await expect.poll(starts).toEqual([2 * BAR + BAR_6_8])
+  // Alt+Left from the first 6/8 bar goes back to the change; the steps are symmetrical.
+  await page.getByTestId('arr-item').first().focus()
+  await page.keyboard.press('Alt+ArrowLeft')
+  await expect.poll(starts).toEqual([2 * BAR])
+
+  // Alt+Shift+Right on the clip's end (one 6/8 bar long): the end goes to the next 6/8 bar line, counted from the change.
+  const lengths = async (): Promise<number[]> =>
+    (JSON.parse((await page.getByTestId('arrangement').getAttribute('data-blocks')) ?? '[]') as { length: number }[]).map((b) => b.length)
+  await expect.poll(lengths).toEqual([BAR_6_8])
+  await page.getByTestId('arr-item').first().focus()
+  await page.keyboard.press('Alt+Shift+ArrowRight')
+  await expect.poll(lengths).toEqual([2 * BAR_6_8])
+  await page.keyboard.press('Alt+Shift+ArrowLeft')
+  await expect.poll(lengths).toEqual([BAR_6_8])
+
+  // A marker on the change: Alt+Right goes one 6/8 bar on (its tick, since the bar's name alone would not tell 3840 from 2880).
+  await run(page, { type: 'arrangement.marker.add', tick: 2 * BAR, name: 'Verse' })
+  const markerTicks = (): Promise<number[]> =>
+    page.evaluate(() =>
+      Object.values(
+        (window as unknown as { __faulkView(): { project: { markers?: Record<string, { tick: number }> } } }).__faulkView().project.markers ?? {},
+      ).map((m) => m.tick),
+    )
+  const marker = page.getByTestId('arr-marker').filter({ hasText: 'Verse' })
+  await marker.focus()
+  await page.keyboard.press('Alt+ArrowRight')
+  await expect.poll(markerTicks).toEqual([2 * BAR + BAR_6_8])
+  expect(errors).toEqual([])
+})

@@ -187,6 +187,34 @@ export function snapIn(tick: number, setting: SnapSetting, m: Meterish, pxPerTic
   return Math.max(0, at)
 }
 
+/**
+ * The step of a keyboard move from `tick`, in ticks (#1000): the snap setting's step in the signature in force where the
+ * move goes through, a bar of it with the snap off. Going later that is the section `tick` is in; going earlier, the
+ * section of the tick before (a position on a change steps back over the bar that ends there).
+ */
+export function keyStepAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1): number {
+  const at = direction > 0 ? tick : tick - 1
+  const sig = sectionAt(m, Math.max(0, finiteOr(at, 0))).signature
+  const step = snapStep(setting, sig, pxPerTick)
+  return step !== null && step > 0 ? step : barTicks(sig)
+}
+
+/**
+ * The grid line one step later or earlier than `tick` (#1000), on the lines of the signature in force: counted from the
+ * section's change, as `snapIn` does, and stopping at a change (a line of the grid itself). Going earlier from the first
+ * line of the timeline gives 0 again.
+ */
+export function keyTargetAt(m: Meterish, setting: SnapSetting, pxPerTick: number, tick: number, direction: 1 | -1): number {
+  const safe = Math.max(0, finiteOr(tick, 0))
+  const s = sectionAt(m, direction > 0 ? safe : safe - 1)
+  const step = keyStepAt(m, setting, pxPerTick, safe, direction)
+  if (direction > 0) {
+    const next = s.start + (Math.floor((safe - s.start) / step) + 1) * step
+    return s.end === null ? next : Math.min(next, s.end)
+  }
+  return Math.max(s.start, s.start + (Math.ceil((safe - s.start) / step) - 1) * step, 0)
+}
+
 export type MarkKind = 'bar' | 'beat' | 'sub'
 
 export interface Mark {
