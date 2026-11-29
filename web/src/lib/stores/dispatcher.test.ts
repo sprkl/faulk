@@ -3089,6 +3089,10 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
         { muted: true, without: [SINGLE_SYNTH.track] },
         { muted: false },
         { measure: false },
+        { analysis: false },
+        { region: null },
+        { bit_depth: null },
+        { sample_rate: null },
       ]) {
         const result = await session.dispatcher.runForAgent(measure(fields), 'agent:a')
         expect(['refused', 'invalid'], JSON.stringify(fields)).toContain(result.status)
@@ -3106,6 +3110,13 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
       const { session, analyzer } = await withSong(async () => ({ status: 'done', levels: [] }))
       analyzer.busy = true
       expect(await session.dispatcher.runForAgent(measure({}), 'agent:a')).toMatchObject({ status: 'unavailable' })
+      // The user's export is running: no second render beside it.
+      analyzer.busy = false
+      session.dispatcher.audioExport = { busy: true } as never
+      expect(await session.dispatcher.runForAgent(measure({}), 'agent:a')).toMatchObject({
+        status: 'unavailable',
+        reason: expect.stringContaining('exporting'),
+      })
       expect(analyzer.runAll).not.toHaveBeenCalled()
     })
   })

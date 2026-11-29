@@ -385,6 +385,7 @@ describe('project.measure_audio through the shipped modules (#1005)', () => {
     const placed = core.run({ type: 'clip.import_audio', track: second, media: MEDIA, at: { at: 'arrangement', start: 0 } })
     if (placed.report.status !== 'applied') throw new Error(JSON.stringify(placed.report))
     const before = JSON.stringify(core.project())
+    const history = JSON.stringify(core.history())
     const folder = folderWith(toneWav())
     const fields = { from_bar: 1, to_bar: 1, without: [second] }
     const mix = await measured(core, { ...fields, measure: true }, folder)
@@ -412,6 +413,7 @@ describe('project.measure_audio through the shipped modules (#1005)', () => {
     expect(out.without).toEqual([second])
     // Nothing of the project, its session or its history moved; the measure is taken once.
     expect(JSON.stringify(core.project())).toBe(before)
+    expect(JSON.stringify(core.history())).toBe(history)
     expect(core.run({ type: 'project.measure_audio', ...fields }).report.status).toBe('refused')
   })
 })

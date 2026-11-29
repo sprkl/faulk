@@ -1113,9 +1113,9 @@ export class Dispatcher {
     if (!core || !this.engine || !analyzer) return { status: 'unavailable', reason: 'the page has no project yet: start audio in the page first' }
     if (analyzer.busy) return { status: 'unavailable', reason: 'another analysis is running: retry when it is done' }
     if (this.audioExport?.busy) return { status: 'unavailable', reason: 'the page is exporting a file: retry when it is done' }
-    // The job's own flags are the page's to set: an agent's call that carries one runs as it is, and the core refuses it
-    // as a field the command does not have, before any render.
-    if ('measure' in fields || 'muted' in fields) return null
+    // The job's request has fields the command does not (its own flags, the export's): an agent's call that carries any
+    // other field than the command's runs as it is, and the core refuses it before any render.
+    if (Object.keys(fields).some((name) => !['from_bar', 'to_bar', 'without'].includes(name))) return null
     const first = core.exportJob({ ...fields, measure: true })
     if (first.status === 'refused') return { status: 'refused', error: first.error }
     if (first.status !== 'ready') return { status: 'unavailable', reason: `the project could not be prepared for a render (${first.stream_error})` }

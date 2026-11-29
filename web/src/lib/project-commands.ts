@@ -32,8 +32,8 @@ export const analyzeRange = (command: Command): { from_bar?: number; to_bar?: nu
   command.type === 'project.analyze_render' ? { from_bar: command.from_bar ?? undefined, to_bar: command.to_bar ?? undefined } : null
 /**
  * The fields of a `project.measure_audio` (#1005: the page renders the range offline, twice with `without`, then the
- * command answers), all of them as the agent sent them, so that the core's job refuses a field it does not know before
- * any render; `null` for any other command.
+ * command answers), all of them as the agent sent them, so that a field the command does not have is seen before any
+ * render; `null` for any other command.
  */
 export const measureFields = (command: Command): Record<string, unknown> | null => {
   if (command.type !== 'project.measure_audio') return null

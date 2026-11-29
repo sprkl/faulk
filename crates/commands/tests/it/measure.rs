@@ -179,7 +179,10 @@ fn a_bad_range_an_unknown_track_or_an_empty_arrangement_is_refused_before_any_re
             CommandError::Invalid {
                 field: got,
                 message,
-            } => assert_eq!(got, field, "{from}..{to}: {message}"),
+            } => {
+                assert_eq!(got, field, "{from}..{to}: {message}");
+                assert!(!message.contains("export"), "{message}");
+            }
             other => panic!("{from} {to}: {other:?}"),
         }
         assert!(commands::export::measure_plan(&state.project, from, to, &[]).is_err());
@@ -197,7 +200,10 @@ fn a_bad_range_an_unknown_track_or_an_empty_arrangement_is_refused_before_any_re
         track.placements.clear();
     }
     match check_refusal(&measure(1, 1, vec![]), &empty, &ctx).unwrap() {
-        CommandError::Invalid { message, .. } => assert!(message.contains("empty"), "{message}"),
+        CommandError::Invalid { message, .. } => assert_eq!(
+            message,
+            "the arrangement is empty: there is nothing to measure"
+        ),
         other => panic!("{other:?}"),
     }
 }

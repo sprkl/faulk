@@ -209,6 +209,15 @@ pub fn arrangement_end(project: &Project) -> Tick {
 
 /// What `settings` renders of the project, or why nothing can be.
 pub fn plan(project: &Project, settings: ExportSettings) -> Result<ExportPlan, CommandError> {
+    plan_to("export", project, settings)
+}
+
+/// [`plan`], its refusals saying what the range was to be used for (`export`, `measure`).
+fn plan_to(
+    verb: &str,
+    project: &Project,
+    settings: ExportSettings,
+) -> Result<ExportPlan, CommandError> {
     let (start, end) = match settings.region {
         ExportRegion::Song => (Tick(0), arrangement_end(project)),
         ExportRegion::Bars => {
@@ -234,10 +243,10 @@ pub fn plan(project: &Project, settings: ExportSettings) -> Result<ExportPlan, C
                 return Err(CommandError::Invalid {
                     field: "from_bar".into(),
                     message: if ends == 0 {
-                        "the arrangement is empty: there is nothing to export".into()
+                        format!("the arrangement is empty: there is nothing to {verb}")
                     } else {
                         format!(
-                            "the arrangement ends in bar {bars}: there is nothing to export from bar {from}"
+                            "the arrangement ends in bar {bars}: there is nothing to {verb} from bar {from}"
                         )
                     },
                 });
@@ -258,7 +267,7 @@ pub fn plan(project: &Project, settings: ExportSettings) -> Result<ExportPlan, C
     if end.0 <= start.0 {
         return Err(CommandError::Invalid {
             field: "region".into(),
-            message: "the arrangement is empty: there is nothing to export".into(),
+            message: format!("the arrangement is empty: there is nothing to {verb}"),
         });
     }
     let tempo = project.tempo();
@@ -348,7 +357,7 @@ pub fn measure_plan(
         entity: "analyze seconds".into(),
         max,
     };
-    let plan = plan(project, settings).map_err(|error| match error {
+    let plan = plan_to("measure", project, settings).map_err(|error| match error {
         // Past the export's own bound, the measure's is past too: one refusal, the measure's.
         CommandError::Limit { .. } => limit(),
         other => other,
