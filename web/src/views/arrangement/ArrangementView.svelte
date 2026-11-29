@@ -75,6 +75,7 @@
     hasChanges,
     isBarStart,
     signatureAt,
+    signatureBefore,
   } from '../transport/time'
   import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
   import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
@@ -432,6 +433,14 @@
     ui.pickedPlacements = selection.map((b) => ({ id: b.id, clip: b.clip }))
     return () => (ui.pickedPlacements = [])
   })
+  // The palette's audio clip commands act on the clip last picked (#1008): a selection that changes picks its one clip, or none.
+  let pickedIds = ''
+  $effect(() => {
+    const ids = selection.map((b) => b.id).join(' ')
+    if (ids === pickedIds) return
+    pickedIds = ids
+    if (selection.length > 0) ui.pickedAudioClip = selection.length === 1 ? selection[0]!.clip : null
+  })
   const selectedIds = $derived(new Set(selection.map((b) => b.id)))
   // The placements a scene just sent from the grid made (#987): selected as soon as the timeline holds them, the first brought
   // into view. A request none of whose placements exist (an undo before the timeline opened) waits: identifiers are never reused.
@@ -583,8 +592,8 @@
     barCount = count
     const at = timeSel ? timeSel.start : barFloorOf(meter, position ?? 0)
     timeSel = null
-    // `count` bars of the signatures in force from `at` (#990).
-    run(insertTime(at, barStartOf(meter, barPositionOf(meter, at).bar + count) - barFloorOf(meter, at)))
+    // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
+    run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1227,6 +1236,8 @@
 
   /** The piano roll follows the MIDI clip a gesture picks (#470); an audio clip has no editor there (AU-6). */
   function followClip(block: Block) {
+    // The palette's audio clip commands follow it too, a clip that was selected already included (#1008).
+    ui.pickedAudioClip = block.clip
     if (!block.audio) ui.editClip(block.clip, block.id)
   }
 
@@ -1234,7 +1245,8 @@
   function openBlock(block: Block) {
     followClip(block)
     select(block.track)
-    ui.showPanel(block.audio ? 'clips' : 'piano-roll')
+    if (block.audio) ui.showAudioClip(block.clip)
+    else ui.showPanel('piano-roll')
   }
 
   function onPointerDown(event: PointerEvent) {

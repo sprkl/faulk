@@ -1,4 +1,4 @@
-import type { Command, Note, TickLoop } from './generated/protocol'
+import type { Command, FrameLoop, Note, TickLoop } from './generated/protocol'
 
 /**
  * The commands of the piano roll: every edit of a clip is one of them, and a gesture sends one
@@ -32,6 +32,9 @@ export const repeatNotes = (clip: string, notes: Note[], until: number, grid: nu
 /** A shorter clip cuts what lies past its end (`trim`): the edit is one history entry, so one undo brings the notes back. */
 export const setClipLength = (clip: string, length: number): Command => ({ type: 'clip.set_length', clip, length, trim: true })
 export const setClipLoop = (clip: string, looping: TickLoop | null): Command => ({ type: 'clip.set_loop', clip, looping })
+
+/** The loop of an audio clip, in frames from its start; `null` for none (#1008). */
+export const setAudioLoop = (clip: string, looping: FrameLoop | null): Command => ({ type: 'clip.audio.set_loop', clip, looping })
 
 /** The commands of a clip in the launch grid: each gesture of a cell is one of them. */
 export const deleteClip = (clip: string): Command => ({ type: 'clip.delete', clip })

@@ -1,0 +1,2 @@
+2026-11-29
+* **Update** (#962): `architecture/02-modele-projet.md` and `specs/02-decoupage-mvp.md` (AR-6): inserting and deleting time move the key changes and the time-signature changes, what follows a deletion keeps its key and its signature (the last change of the range goes to its start, the starting key or signature at tick 0, dropped when it restates the value in force; the others go), and an edit that would leave a time-signature change inside a bar is refused. `arrangement.restore_time` takes `keys` and `meter` (protocol 66, provisional).

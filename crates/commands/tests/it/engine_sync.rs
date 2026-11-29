@@ -1176,6 +1176,55 @@ fn insert_time_sends_the_track_table_the_master_lane_and_the_loop_once_and_so_do
     assert_eq!(counts(&msgs), (1, 1, 1), "{msgs:?}");
 }
 
+#[test]
+fn a_time_edit_sends_the_changes_it_moves_once_and_so_does_its_undo() {
+    let (mut s, _, _) = synced();
+    run(
+        &mut s,
+        json!({"type": "arrangement.key_change.set", "tick": 7680, "root": 2, "mode": "dorian"}),
+    );
+    run(
+        &mut s,
+        json!({"type": "arrangement.time_signature_change.set", "tick": 7680,
+               "numerator": 6, "denominator": 8}),
+    );
+    // (key changes, signature changes) uploads with their first tick, and whether the starting
+    // key and the transport were sent.
+    let sent = |msgs: &[ControlMsg]| {
+        let mut out = (vec![], vec![], 0, 0);
+        for m in msgs {
+            match m {
+                ControlMsg::SetKeyChanges { changes } => {
+                    out.0.push(changes.first().map(|c| c.0.get()));
+                }
+                ControlMsg::SetSignatureChanges { changes } => {
+                    out.1.push(changes.first().map(|c| c.0.get()));
+                }
+                ControlMsg::SetScale { .. } => out.2 += 1,
+                ControlMsg::SetTransport { .. } => out.3 += 1,
+                _ => {}
+            }
+        }
+        out
+    };
+    let undo = json!({"type": "history.undo"});
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.insert_time", "at": 0, "length": 3840}),
+    );
+    assert_eq!(sent(&msgs), (vec![Some(11_520)], vec![Some(11_520)], 0, 0));
+    let (_, msgs) = run(&mut s, undo.clone());
+    assert_eq!(sent(&msgs), (vec![Some(7680)], vec![Some(7680)], 0, 0));
+    // The changes become the starting ones: the lists empty, the scale and the transport sent.
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.delete_time", "from": 0, "to": 7680}),
+    );
+    assert_eq!(sent(&msgs), (vec![None], vec![None], 1, 1));
+    let (_, msgs) = run(&mut s, undo);
+    assert_eq!(sent(&msgs), (vec![Some(7680)], vec![Some(7680)], 1, 1));
+}
+
 /// The epoch of the first message of a stream (header bytes 4..6).
 fn epoch_of(bytes: &[u8]) -> u16 {
     u16::from_le_bytes([bytes[4], bytes[5]])
