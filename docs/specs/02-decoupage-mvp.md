@@ -788,6 +788,7 @@ Chaque contrat est figé **en code** (types, traits, schémas) dans la pull requ
 **PN-1 — Éditeur piano roll**
 - But : clavier vertical, grille `TimeGrid`, dessin, sélection (clic, rectangle), déplacement, redimensionnement, suppression, ligne de vélocité, écoute de la note éditée, longueur et boucle du clip.
 - Critères : chaque geste = une commande, un glisser = un groupe ; fluide avec 2 000 notes (mesuré) ; test Playwright dessin + annulation.
+- Réalisé (#192, première partie) : inspecteur des notes sélectionnées dans la barre du piano roll (début, longueur, hauteur, vélocité). Un champ montre la valeur commune ou « — » ; un texte sans signe donne la même valeur à toutes les notes, un texte avec signe les déplace toutes. Une saisie est un seul `clip.notes.update`, donc une annulation. Les positions et les temps comptent dans la signature de la règle du piano roll, celle en vigueur où le placement commence (#990). Accord fin, chance et répétitions restent à faire.
 - Touche : `web/src/views/piano-roll/`, `web/src/lib/i18n/piano-roll.ts`.
 - Dépend de : CL-1, AR-3, PR-5.
 - Phase : 3.

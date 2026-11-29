@@ -39,6 +39,8 @@
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
   import EuclideanPanel from './EuclideanPanel.svelte'
+  import NoteInspector from './NoteInspector.svelte'
+  import { entryChanges, type Entry, type NoteField } from './note-inspector'
   import { DEFAULT_GATE, euclideanFault, euclideanNotes, euclideanPlan, parsePitch, type EuclideanDraft, type EuclideanSettings } from './euclidean'
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
@@ -1647,6 +1649,38 @@
     return sendWithRoom((command, options) => dispatcher.run(command, options), grow, commands)
   }
 
+  /**
+   * An entry of the note inspector (#192) on the notes it was typed for, as one `clip.notes.update`. Those notes are the
+   * selection, or were: leaving a field by a click that selects others must not select them again.
+   */
+  function applyInspector(target: { clip: string; notes: readonly Note[] }, field: NoteField, entry: Entry) {
+    const present = new Set(notes.map(noteKey))
+    if (edited?.id !== target.clip || target.notes.length === 0 || !target.notes.every((n) => present.has(noteKey(n))))
+      return { ok: false, why: 'gone' } as const
+    const result = entryChanges(notes, target.notes, field, entry, clipLength)
+    if (!result.ok) return result
+    const { changes, limited } = result
+    // Nothing to change sends no command: no empty entry in the history.
+    if (changes.length > 0) {
+      if (!run(updateNotes(target.clip, changes))) return { ok: false, why: 'refused' } as const
+      if (target.notes.every((n) => picked.has(noteKey(n)))) picked = afterChanges(picked, changes)
+      // A pitch is heard, as a transposition is; not over a gesture that already sounds its note.
+      if (field === 'pitch' && !gesture) {
+        sound(changes[0]!.to.pitch, changes[0]!.to.velocity)
+        release()
+      }
+    }
+    const to = new Map(changes.map((c) => [noteKey(c.from), c.to]))
+    return { ok: true, notes: target.notes.map((n) => to.get(noteKey(n)) ?? n), limited, changed: changes.length } as const
+  }
+
+  /** The keyboard leaves the inspector for the notes: the one edited, else the grid's tab stop. */
+  function leaveInspector(focus?: Note) {
+    const key = focus ? noteKey(focus) : null
+    if (key && noteItems.some((i) => i.id === key)) void focusNote(key)
+    else itemsEl?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+  }
+
   /** Copies of the chosen notes right after the selection, which they become; from a cell, the first copy takes the focus (#771). */
   function duplicateChosen() {
     if (!edited || chosenNotes.length === 0) return
@@ -2168,6 +2202,16 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
+      <NoteInspector
+        clip={edited.id}
+        notes={chosenNotes}
+        {signature}
+        sounds={keyNames}
+        {nameOf}
+        apply={applyInspector}
+        say={announce}
+        onleave={leaveInspector}
+      />
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >

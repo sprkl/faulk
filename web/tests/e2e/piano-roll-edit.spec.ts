@@ -36,7 +36,7 @@ async function openRoll(page: Page, lang?: 'fr') {
     if (message.type() === 'warning') warnings.push(message.text())
   })
   if (lang) await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
-  await page.setViewportSize({ width: 1400, height: 900 })
+  await page.setViewportSize({ width: 1400, height: 960 })
   await page.goto('/app')
   await page.getByTestId('engine-state').getByRole('button').click()
   await engineUp(page)
