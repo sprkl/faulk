@@ -8,7 +8,7 @@ export default {
   genre: { en: 'Electronic instrumental, a drop built on silence', fr: 'Instrumental électronique, un drop bâti sur le silence' },
   bpm: 122,
   key: { tonic: 'E', mode: 'minor' },
-  bars: 72,
+  bars: 69,
   duration: 137.7,
   model: 'Claude Fable',
   skills: ['music-producer'],
@@ -63,6 +63,8 @@ export default {
     { name: { en: 'Verse 2', fr: 'Couplet 2' }, bars: 8, parts: 4 },
     { name: { en: 'Single note', fr: 'Note seule' }, bars: 1, parts: 1 },
     { name: { en: 'Drop 2', fr: 'Drop 2' }, bars: 7, parts: 3 },
-    { name: { en: 'Outro', fr: 'Sortie' }, bars: 15, parts: 2 },
+    // The sheet plans 72 bars (an outro of 15, bars 58 to 72) but its last three, the tail, are not in the project: the project and the audio
+    // hold 69, with 2 s of tail after them. Measured on the raw files of sprkl/faulk-journey (#1019).
+    { name: { en: 'Outro', fr: 'Sortie' }, bars: 12, parts: 2 },
   ],
 } satisfies JourneyEntry
