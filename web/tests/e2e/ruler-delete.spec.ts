@@ -111,6 +111,43 @@ for (const kind of KINDS) {
   }
 }
 
+for (const what of ['clips', 'points'] as const) {
+  test(`the ${what} stay selected after a ruler item went: Delete on the grid then removes them`, async ({ page }) => {
+    await start(page)
+    await select(page, what)
+    await page.getByTestId('arr-key-change').first().focus()
+    await page.keyboard.press('Delete')
+    await expect.poll(async () => ((await project(page)).key_changes ?? []).length).toBe(0)
+    await page.getByTestId('arr-stage').getByTestId('timegrid').focus()
+    await page.keyboard.press('Delete')
+    if (what === 'clips') await expect.poll(() => clipCount(page)).toBe(0)
+    else await expect.poll(() => pointCount(page)).toBe(0)
+  })
+}
+
+// The only item of its kind: the focus goes to the time grid, where the repeats of the held key arrive.
+for (const kind of KINDS) {
+  for (const what of ['clips', 'points'] as const) {
+    test(`a held Delete on the only ${kind.name} removes it and leaves the ${what} selected`, async ({ page }) => {
+      await start(page)
+      if (kind.testid === 'arr-marker') {
+        const [id] = Object.keys((await project(page)).markers ?? {})
+        await run(page, { type: 'arrangement.marker.delete', marker: id })
+        await expect.poll(() => kind.count(page)).toBe(1)
+      }
+      await select(page, what)
+      await page.getByTestId(kind.testid).first().focus()
+      const before = await kind.count(page)
+      for (let i = 0; i < 4; i++) await page.keyboard.down('Delete')
+      await page.keyboard.up('Delete')
+      await expect.poll(() => kind.count(page)).toBe(before - 1)
+      await page.waitForTimeout(300)
+      expect(await clipCount(page)).toBe(2)
+      expect(await pointCount(page)).toBe(2)
+    })
+  }
+}
+
 test('a held Delete on a marker removes one marker and leaves the selected clips', async ({ page }) => {
   await start(page)
   await select(page, 'clips')

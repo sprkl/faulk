@@ -743,6 +743,11 @@
     if (stageW > 0) view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to.tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
     announce(t('arrangement.markerSaid', { name: to.name, bar: barNumberOf(meter, to.tick) }))
   }
+  /**
+   * A Delete or Backspace was just taken by a ruler item (a marker, a key or a time-signature change): the repeats of the held key
+   * that reach the grid, where the focus goes after the removal, must not remove the selection (#1055). A new press clears it.
+   */
+  let rulerDelete = false
   /** The marker being renamed, and the text typed. */
   let renaming = $state<{ id: string; text: string } | null>(null)
   /** Ends the rename: the name is kept (Enter, a click elsewhere) or dropped; with `refocus` (Enter, Escape) the keyboard goes back to the marker (#1051). */
@@ -982,6 +987,7 @@
       event.preventDefault()
       // The key is the marker's alone: the stage's own Delete would remove the selected clips or points too (#1055).
       event.stopPropagation()
+      rulerDelete = true
       // A held key removes one marker, not the ones after it: the focus moves to the next one.
       if (event.repeat) return
       removeMarkerFocused(marker)
@@ -1084,6 +1090,7 @@
       event.preventDefault()
       // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
       event.stopPropagation()
+      rulerDelete = true
       // A held key removes one change, not the ones after it.
       if (event.repeat) return
       removeKeyFocused(change)
@@ -1184,6 +1191,7 @@
       event.preventDefault()
       // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
       event.stopPropagation()
+      rulerDelete = true
       if (event.repeat) return
       removeSigFocused(change)
     }
@@ -2368,7 +2376,10 @@
     // A point's cell handles its own keys (#769); the ones it leaves (Shift+Delete, Ctrl+D) must not act on the selection behind it.
     if ((event.target as HTMLElement | null)?.dataset?.pointLane !== undefined) return
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey
+    if (!event.repeat) rulerDelete = false
     if (event.key === 'Delete' || event.key === 'Backspace') {
+      // A key held after a ruler item was removed (the focus then went to the grid) is that item's, not the selection's (#1055).
+      if (event.repeat && rulerDelete) return event.preventDefault()
       if (autoSel) removePicked()
       else removeSelected()
     } else if (event.key === 'Escape') {
