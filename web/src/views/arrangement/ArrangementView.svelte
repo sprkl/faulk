@@ -3659,10 +3659,13 @@
                 data-testid="arr-marker-field"
                 bind:value={renaming.text}
                 onkeydown={(e) => {
-                  if (e.key === 'Enter' || e.key === 'Escape') {
-                    // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
+                  // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
+                  if (e.key === 'Enter') {
                     e.preventDefault()
-                    finishRename(e.key === 'Enter', true)
+                    finishRename(true, true)
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    finishRename(false, true)
                   }
                   e.stopPropagation()
                 }}
