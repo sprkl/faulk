@@ -745,13 +745,16 @@
   }
   /** The marker being renamed, and the text typed. */
   let renaming = $state<{ id: string; text: string } | null>(null)
-  function commitRename() {
+  /** Ends the rename: the name is kept (Enter, a click elsewhere) or dropped; with `refocus` (Enter, Escape) the keyboard goes back to the marker (#1051). */
+  function finishRename(keep: boolean, refocus: boolean) {
     const r = renaming
     renaming = null
     if (!r) return
     const marker = markers.find((m) => m.id === r.id)
-    if (marker && r.text.trim() && r.text.trim() !== marker.name) run(renameMarker(r.id, r.text))
+    if (keep && marker && r.text.trim() && r.text.trim() !== marker.name) run(renameMarker(r.id, r.text))
+    if (refocus) void focusMarker(r.id)
   }
+  const commitRename = () => finishRename(true, false)
   /** Moves a marker by the snap step, earlier or later (Alt+Left and Alt+Right, #554, and the marker's menu), so a section can be placed without the mouse. */
   function nudgeMarker(marker: MarkerView, direction: 1 | -1) {
     const to = Math.max(0, marker.tick + direction * nudgeAt(marker.tick, direction))
@@ -764,12 +767,41 @@
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
     }
     announce(t('arrangement.saidMarkerMoved', { name: marker.name, ...barBeat(to) }))
+    void focusMarker(marker.id)
+  }
+  /**
+   * The keyboard goes to the marker `id` once it is drawn (the view scrolls to it first), else to the time grid, the ruler's own
+   * stop (#1051). A menu gives the focus back to the element that opened it, and a rename or a removal rebuilds the button: without
+   * this the focus fell to the page and no key acted until the next click (the same family as #964).
+   */
+  async function focusMarker(id: string | null) {
+    const target = id === null ? undefined : markers.find((m) => m.id === id)
+    if (target) revealTick(target.tick)
+    await tick()
+    const button = id === null ? null : stage?.querySelector<HTMLElement>(`[data-testid="arr-marker"][data-marker="${id}"]`)
+    if (button) button.focus()
+    else stage?.querySelector<HTMLElement>('[data-testid="timegrid"]')?.focus()
+  }
+  /** The id of the marker nearest to `marker` among the others (the next one first), or `null` when it is alone. */
+  function neighbourMarker(marker: MarkerView): string | null {
+    const others = markers.filter((m) => m.id !== marker.id)
+    return (others.find((m) => m.tick > marker.tick || (m.tick === marker.tick && m.id > marker.id)) ?? others[others.length - 1])?.id ?? null
+  }
+  /** Removes a marker from its key or its menu: the keyboard goes to the neighbouring marker, else to the time grid. */
+  function removeMarkerFocused(marker: MarkerView) {
+    const next = neighbourMarker(marker)
+    if (run(deleteMarker(marker.id))) void focusMarker(next)
   }
   /** Puts the playhead on a marker, as a click on it does. */
   function goToMarker(marker: MarkerView) {
     lastMarker = marker.id
     jumpedTo = null
     run(seek(marker.tick))
+  }
+  /** The same, from a menu entry: the keyboard follows the playhead onto the marker. */
+  function goToMarkerFocused(marker: MarkerView) {
+    goToMarker(marker)
+    void focusMarker(marker.id)
   }
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
@@ -781,7 +813,10 @@
         id: 'marker-color-none',
         label: t('palette.noColor'),
         detail: marker.color === null ? '✓' : undefined,
-        run: () => run(setMarkerColor(marker.id, null)),
+        run: () => {
+          run(setMarkerColor(marker.id, null))
+          void focusMarker(marker.id)
+        },
       },
       ...TRACK_COLORS.map((color) => {
         const key = hueKey(color)
@@ -790,14 +825,17 @@
           label: key ? t(key) : color,
           swatch: color,
           detail: color === marker.color?.toLowerCase() ? '✓' : undefined,
-          run: () => run(setMarkerColor(marker.id, color)),
+          run: () => {
+            run(setMarkerColor(marker.id, color))
+            void focusMarker(marker.id)
+          },
         }
       }),
     ]
     ui.openMenu(
       event,
       [
-        { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarker(marker) },
+        { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarkerFocused(marker) },
         { id: 'marker-rename', label: t('arrangement.markerEdit'), shortcut: chordText(['F2']), run: () => (renaming = { id: marker.id, text: marker.name }) },
         {
           id: 'marker-color',
@@ -812,7 +850,7 @@
           label: t('arrangement.markerRemove'),
           shortcut: chordText(['Delete']),
           separator: true,
-          run: () => run(deleteMarker(marker.id)),
+          run: () => removeMarkerFocused(marker),
         },
       ],
       t('arrangement.markerMenu', { name: marker.name }),
@@ -891,8 +929,7 @@
       swatch: m.color ?? undefined,
       detail: positionText(t, meter, m.tick),
       run: () => {
-        goToMarker(m)
-        revealTick(m.tick)
+        goToMarkerFocused(m)
         announce(t('arrangement.markerSaid', { name: m.name, bar: barNumberOf(meter, m.tick) }))
       },
     }))
@@ -908,7 +945,10 @@
           label: t('arrangement.addMarkerHere'),
           detail: positionText(t, meter, at),
           run: () => {
-            if (run(addMarker(at))) announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+            const before = new Set(markers.map((m) => m.id))
+            if (!run(addMarker(at))) return
+            announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+            void focusMarker(markers.find((m) => !before.has(m.id))?.id ?? null)
           },
         },
         {
@@ -940,7 +980,9 @@
       renaming = { id: marker.id, text: marker.name }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      run(deleteMarker(marker.id))
+      // A held key removes one marker, not the ones after it nor the selection the focus then reaches.
+      if (event.repeat) return
+      removeMarkerFocused(marker)
     }
   }
   // --- the key changes (#953) ----------------------------------------------------------------------
@@ -3617,8 +3659,8 @@
                 data-testid="arr-marker-field"
                 bind:value={renaming.text}
                 onkeydown={(e) => {
-                  if (e.key === 'Enter') commitRename()
-                  else if (e.key === 'Escape') renaming = null
+                  if (e.key === 'Enter') finishRename(true, true)
+                  else if (e.key === 'Escape') finishRename(false, true)
                   e.stopPropagation()
                 }}
                 onblur={commitRename}
