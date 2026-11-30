@@ -980,8 +980,10 @@
       renaming = { id: marker.id, text: marker.name }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      // A held key removes one marker, not the ones after it: the focus moves to the next one, and a repeat must not reach the stage's own Delete.
-      if (event.repeat) return void event.stopPropagation()
+      // The key is the marker's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
+      // A held key removes one marker, not the ones after it: the focus moves to the next one.
+      if (event.repeat) return
       removeMarkerFocused(marker)
     }
   }
@@ -1080,7 +1082,9 @@
       moveKeyFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      // A held key removes one change, not the ones after it nor the selection the focus then reaches.
+      // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
+      // A held key removes one change, not the ones after it.
       if (event.repeat) return
       removeKeyFocused(change)
     }
@@ -1178,6 +1182,8 @@
       moveSigFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
+      // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
       if (event.repeat) return
       removeSigFocused(change)
     }
