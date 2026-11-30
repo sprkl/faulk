@@ -70,8 +70,13 @@ test.describe('the marker keeps the keyboard', () => {
     await page.keyboard.press('Enter')
     await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Peak@9:#f08098', 'Bridge@13'])
     await expect.poll(() => focused(page)).toBe('marker Peak')
+    // Enter validates the name, it does not press the marker's button: the playhead stays at bar 1.
+    await expect(page.getByTestId('transport-position')).toContainText('1.1.000')
     await page.keyboard.press('Alt+ArrowRight')
-    await expect.poll(() => markers(page)).toHaveLength(3)
+    await expect.poll(() => markers(page)).not.toContain('Peak@9:#f08098')
+    await expect.poll(() => focused(page)).toBe('marker Peak')
+    await page.keyboard.press('Alt+ArrowLeft')
+    await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Peak@9:#f08098', 'Bridge@13'])
     await expect.poll(() => focused(page)).toBe('marker Peak')
     await page.keyboard.press('Delete')
     await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Bridge@13'])
@@ -205,7 +210,18 @@ test.describe('the marker keeps the keyboard', () => {
     await page.getByTestId('ctx-more-markers').focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('Escape')
-    await expect.poll(() => focused(page)).not.toMatch(/^BODY/)
+    await expect.poll(() => focused(page)).toBe('BUTTON arr-more')
+  })
+
+  test('a click elsewhere ends the rename and keeps the name, and does not take the focus back', async ({ page }) => {
+    await start(page)
+    await marker(page, 'Verse').focus()
+    await page.keyboard.press('F2')
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('Intro')
+    await page.getByTestId('arr-more').focus()
+    await expect.poll(() => markers(page)).toEqual(['Intro@5', 'Chorus@9', 'Bridge@13'])
+    await expect.poll(() => focused(page)).toBe('BUTTON arr-more')
   })
 
   test('the ruler’s menu: “Add a marker here” puts the keyboard on the new marker', async ({ page }) => {

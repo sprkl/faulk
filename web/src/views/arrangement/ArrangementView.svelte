@@ -980,8 +980,8 @@
       renaming = { id: marker.id, text: marker.name }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      // A held key removes one marker, not the ones after it nor the selection the focus then reaches.
-      if (event.repeat) return
+      // A held key removes one marker, not the ones after it: the focus moves to the next one, and a repeat must not reach the stage's own Delete.
+      if (event.repeat) return void event.stopPropagation()
       removeMarkerFocused(marker)
     }
   }
@@ -3659,8 +3659,11 @@
                 data-testid="arr-marker-field"
                 bind:value={renaming.text}
                 onkeydown={(e) => {
-                  if (e.key === 'Enter') finishRename(true, true)
-                  else if (e.key === 'Escape') finishRename(false, true)
+                  if (e.key === 'Enter' || e.key === 'Escape') {
+                    // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
+                    e.preventDefault()
+                    finishRename(e.key === 'Enter', true)
+                  }
                   e.stopPropagation()
                 }}
                 onblur={commitRename}
