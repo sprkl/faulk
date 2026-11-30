@@ -1,6 +1,8 @@
 <script module lang="ts">
   /** Where the focus was before the menu that is open (or was just replaced by a second list) took it. */
   let lastOpener: Element | null = null
+  /** An entry was just picked: a menu that mounts before the next flush ends replaces this one (an entry that leads to a second list). */
+  let picking = false
 </script>
 
 <script lang="ts">
@@ -40,8 +42,9 @@
 
   onMount(() => {
     // A second list opened from the first one inherits its opener: the focus was on the first menu's entry.
+    // The first menu's button may already be gone, the focus then being on the page: `picking` tells the same chain.
     const active = document.activeElement
-    opener = active?.closest('[data-context-menu]') ? lastOpener : active
+    opener = active?.closest('[data-context-menu]') || picking ? lastOpener : active
     lastOpener = opener
     // Measured once it is in the page, so that it never leaves the window.
     const box = root!.getBoundingClientRect()
@@ -78,6 +81,8 @@
       return
     }
     // The menu goes first: the command may rebuild the very element the focus returns to.
+    picking = true
+    void tick().then(() => (picking = false))
     close(true)
     item.run()
   }
