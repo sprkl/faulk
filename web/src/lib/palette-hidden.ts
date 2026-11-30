@@ -52,7 +52,6 @@ const AGENT_INPUT = [
   'clip.set_content',
   'clip.create',
   'clip.set_loop',
-  'clip.audio.set_loop',
   'transport.set_loop',
   'automation.lane.create',
   'clip.notes.add',
@@ -69,10 +68,22 @@ const AGENT_INPUT = [
   'preset.rename',
   'preset.copy',
   'view.select_track',
+  'view.fold_track',
+  'view.set_snap',
 ] as const
 
 /** Live input that a played key or a MIDI keyboard sends: sounding a note by name or a controller by number is not a thing to look for. */
 const LIVE_INPUT = ['live.note_on', 'live.note_off', 'live.input_note_on', 'live.input_note_off', 'live.control_change'] as const
+
+/** The key changes (#953): a musician puts, moves and removes them on the ruler and in the key's panel, by bar, never by tick. */
+const KEY_CHANGES = ['arrangement.key_change.set', 'arrangement.key_change.move', 'arrangement.key_change.remove'] as const
+
+/** The time signature changes (#990): likewise, put, moved and removed on the ruler and in the transport, by bar, never by tick. */
+const SIGNATURE_CHANGES = [
+  'arrangement.time_signature_change.set',
+  'arrangement.time_signature_change.move',
+  'arrangement.time_signature_change.remove',
+] as const
 
 /** Every hidden command, by group. */
 export const HIDDEN_GROUPS = {
@@ -81,6 +92,8 @@ export const HIDDEN_GROUPS = {
   hostDriven: HOST_DRIVEN,
   agentInput: AGENT_INPUT,
   liveInput: LIVE_INPUT,
+  keyChanges: KEY_CHANGES,
+  signatureChanges: SIGNATURE_CHANGES,
 } as const
 
 /** The names of the hidden commands. */

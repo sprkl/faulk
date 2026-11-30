@@ -187,8 +187,18 @@ describe('dropLast', () => {
 
 describe('barBeat', () => {
   it('counts from 1, the beat to a hundredth', () => {
-    expect(barBeat(0, 480, 4)).toEqual({ bar: 1, beat: 1 })
-    expect(barBeat(720, 480, 4)).toEqual({ bar: 1, beat: 2.5 })
-    expect(barBeat(1920, 480, 4)).toEqual({ bar: 2, beat: 1 })
+    const four = { numerator: 4, denominator: 4 }
+    expect(barBeat(0, four)).toEqual({ bar: 1, beat: 1 })
+    expect(barBeat(1440, four)).toEqual({ bar: 1, beat: 2.5 })
+    expect(barBeat(3840, four)).toEqual({ bar: 2, beat: 1 })
+  })
+
+  it("counts in the denominator's beat (#981)", () => {
+    const six8 = { numerator: 6, denominator: 8 }
+    expect(barBeat(480, six8)).toEqual({ bar: 1, beat: 2 })
+    expect(barBeat(2880, six8)).toEqual({ bar: 2, beat: 1 })
+    expect(barBeat(2880 + 720, six8)).toEqual({ bar: 2, beat: 2.5 })
+    expect(barBeat(960 * 3 + 960, { numerator: 3, denominator: 4 })).toEqual({ bar: 2, beat: 2 })
+    expect(barBeat(960, { numerator: 3, denominator: 2 })).toEqual({ bar: 1, beat: 1.5 })
   })
 })

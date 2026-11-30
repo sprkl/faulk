@@ -25,39 +25,43 @@
     transposeNotes,
     updateNotes,
   } from '../../lib/clip-commands'
+  import { parseSnap, setSnap } from '../../lib/snap'
   import { createDrag, DRAG_SLOP_PX, fineKey, type Drag } from '../../lib/continuous'
   import TimeGrid from '../../lib/components/timegrid/TimeGrid.svelte'
   import GestureLabel from '../../lib/components/GestureLabel.svelte'
   import { clipLengthText, lengthText as gestureLength, positionText, snapText } from '../../lib/gesture-label'
   import type { MenuItem } from '../../lib/context-menu'
   import { chordText, positionKey, stepKeyParams, withShortcut } from '../../lib/shortcuts'
-  import {
-    DEFAULT_PX_PER_TICK,
-    ROLL_SNAP_SETTINGS,
-    clampView,
-    snapStep,
-    snapTick,
-    xToTick,
-    zoomAt,
-    type SnapSetting,
-    type View,
-  } from '../../lib/components/timegrid/grid'
+  import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
-  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
+  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
   import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
   import EuclideanPanel from './EuclideanPanel.svelte'
+  import NoteInspector from './NoteInspector.svelte'
+  import { entryChanges, type Entry, type NoteField } from './note-inspector'
   import { DEFAULT_GATE, euclideanFault, euclideanNotes, euclideanPlan, parsePitch, type EuclideanDraft, type EuclideanSettings } from './euclidean'
   import { instrumentNamedKeys, isMidi, trackColor as colorOfTrack } from '../../lib/project/tracks'
   import { inGroup, type RunAll } from '../../lib/history-group'
   import { useStores } from '../../lib/stores'
-  import { MAX_GOTO_BAR, barTicks, beatTicks, PPQ } from '../transport/time'
+  import { MAX_GOTO_BAR, barNumberOf, barTicks, beatTicks, signatureAt } from '../transport/time'
   import { cursorJumpKey, itemAt, jumpCursor, moveCursor, rovingKey, step as stepItem, zoomKey, type RovingKey } from '../../lib/roving'
   import { sortedScenes } from '../grid/cells'
-  import { clipEntries, clipLabel, clipOrigin, editedClip, editedPlacement, ghostNotes, midiClips, type ClipEntry, type MidiClip } from './clips'
+  import {
+    clipEntries,
+    clipLabel,
+    clipOrigin,
+    editedClip,
+    editedPlacement,
+    ghostNotes,
+    midiClips,
+    placementToShow,
+    type ClipEntry,
+    type MidiClip,
+  } from './clips'
   import { drawKeys, drawLane, drawRoll } from './draw'
-  import { pitchClasses } from '../../lib/scale'
+  import { pitchClasses, scaleAt, usesFlats } from '../../lib/scale'
   import {
     DEFAULT_ROW_HEIGHT,
     DEFAULT_VELOCITY,
@@ -97,7 +101,6 @@
     afterChanges,
     clickGivesFocus,
     parseLastLength,
-    parseSnap,
     parseTool,
     DEFAULT_QUANTIZE_GRID,
     DEFAULT_QUANTIZE_STRENGTH,
@@ -138,11 +141,11 @@
 
   type Tool = 'draw' | 'select'
   type Gesture =
-    | { kind: 'draw'; clip: string; pressTick: number; pitch: number; note: Note | null; dragged?: boolean }
+    | { kind: 'draw'; clip: string; pressTick: number; startX: number; pitch: number; note: Note | null; dragged?: boolean }
     | { kind: 'move' | 'resize'; clip: string; grabbed: Note; key: string; startX: number; startY: number; changes: Change[] }
     | { kind: 'velocity'; clip: string; grabbed: Note; key: string; startX: number; startY: number; moved: boolean; drag: Drag; changes: Change[] }
     | { kind: 'band'; clip: string; x0: number; y0: number; base: ReadonlySet<string>; rect: Rect }
-    | { kind: 'loop'; clip: string; from: number; to: number }
+    | { kind: 'loop'; clip: string; startX: number; from: number; to: number }
 
   // What is edited: the selected MIDI track's clip.
   const track = $derived(project.selected && isMidi(project.selected.track) ? project.selected : null)
@@ -157,17 +160,27 @@
     const named = track ? instrumentNamedKeys(track.track) : []
     return named.length === 0 ? null : new Map(named.map((k) => [k.key, k.name]))
   })
-  /** The project's scale (#695, #511): its rows stand out; none on a drum kit, whose rows are its sounds. */
+  /**
+   * The project's scale (#695, #511): its rows stand out; none on a drum kit, whose rows are its sounds. The key in force where
+   * the placement the roll is on starts (#953: the first placement for a clip opened from the clip list; a clip with none, the
+   * starting key).
+   */
   const rollScale = $derived.by(() => {
-    const value = project.view?.project.scale ?? null
+    const value = scaleAt(project.view?.project, placement?.start ?? 0)
     const classes = keyNames ? null : pitchClasses(value)
-    return value && classes ? { classes, root: value.root } : null
+    return value && classes ? { classes, root: value.root, flats: usesFlats(value, t) } : null
   })
+  /** A key's name in this roll: the drum kit's sound, else the note, with flats in a key that has them (#943). */
+  const nameOf = (pitch: number): string => keyNames?.get(pitch) ?? pitchName(pitch, rollScale?.flats)
   // The notes of the clip are drawn in the track's colour; the other tracks' notes at the same time range show hollow (#470).
   const trackColor = $derived(track ? colorOfTrack(track.track.color, track.index) : '')
   let showOthers = $state(true)
   const others = $derived(showOthers && track ? ghostNotes(project.tracks, track.id, edited, track.track, placement?.id ?? null) : [])
-  const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /**
+   * The signature the roll counts in (#990): the one in force where the placement it was opened from starts, the same rule
+   * as the key (#953); the starting one for a clip with no placement.
+   */
+  const signature = $derived(signatureAt(project.view?.project.meter ?? [], placement?.start ?? 0))
   const bar = $derived(barTicks(signature))
   const clipLength = $derived(edited?.length ?? bar)
   const totalBars = $derived(Math.max(1, Math.ceil(clipLength / bar)))
@@ -186,7 +199,7 @@
       entry,
       {
         grid: (id) => t('pianoRoll.originGrid', { scene: sceneLabel(id) }),
-        arrangement: (at) => t('pianoRoll.originArrangement', { n: Math.floor(at / bar) + 1 }),
+        arrangement: (at) => t('pianoRoll.originArrangement', { n: barNumberOf(project.view?.project.meter ?? [], at) }),
         pool: () => t('pianoRoll.originPool'),
       },
       start,
@@ -228,13 +241,11 @@
   }
 
   // View state.
-  // The tool and the snap are kept for the session, across clips (#835): the view is built again for each clip, so they are recalled.
+  // The tool is kept for the session, across clips (#835): the view is built again for each clip, so it is recalled.
   let tool = $state<Tool>(untrack(() => parseTool(ui.recall<string>('piano-roll-tool'))))
-  let snap = $state<SnapSetting>(untrack(() => parseSnap(ui.recall<string>('piano-roll-snap'))))
-  $effect(() => {
-    ui.remember('piano-roll-tool', tool)
-    ui.remember('piano-roll-snap', snap)
-  })
+  // The snap is the project's session's (#194): it stays across clips and views, and an agent sets it like the user.
+  const snap = $derived(project.snap.piano_roll)
+  $effect(() => ui.remember('piano-roll-tool', tool))
   // Zoom and scroll of the clip come back when the panel returns to the roll (it is torn down when another tab is shown).
   const left = ui.recall<{ clip: string | null; view: View; scrollY: number }>('piano-roll')
   let view = $state<View>(left?.view ?? { pxPerTick: DEFAULT_PX_PER_TICK, scrollTick: 0 })
@@ -402,6 +413,7 @@
     if (!note) return null
     const names = {
       bar: t('pianoRoll.snap.bar'),
+      halfBar: t('pianoRoll.snap.half-bar'),
       beat: t('pianoRoll.snap.beat'),
       eighthTriplet: t('pianoRoll.snap.eighth-triplet'),
       sixteenthTriplet: t('pianoRoll.snap.sixteenth-triplet'),
@@ -521,8 +533,8 @@
     const givesFocus = clickGivesFocus(rollEl?.contains(document.activeElement) ?? false, !!document.activeElement && document.activeElement !== document.body)
     stage!.setPointerCapture(event.pointerId)
     if (y < RULER_HEIGHT) {
-      const tick = snapTick(xToTick(x, shown), step)
-      gesture = { kind: 'loop', clip: edited.id, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
+      const tick = snapTick(xToTick(x, shown), fineKey(event) ? null : step)
+      gesture = { kind: 'loop', clip: edited.id, startX: x, from: Math.min(tick, clipLength), to: Math.min(tick, clipLength) }
       return
     }
     const hit = hitNote(notes, x, y, shown, layout)
@@ -542,9 +554,10 @@
     if (tool === 'draw') {
       if (givesFocus) return
       const pitch = pitchAt(y, layout)
-      const note = drawnNote(xToTick(x, shown), null, pitch, drawVelocity, drawing, nextLength, clipLength)
+      // Ctrl (Cmd on a Mac) puts the snap aside here too (#194): the note starts where the pointer is.
+      const note = drawnNote(xToTick(x, shown), null, pitch, drawVelocity, fineKey(event) ? null : drawing, nextLength, clipLength)
       if (!note) return
-      gesture = { kind: 'draw', clip: edited.id, pressTick: xToTick(x, shown), pitch, note }
+      gesture = { kind: 'draw', clip: edited.id, pressTick: xToTick(x, shown), startX: x, pitch, note }
       sound(pitch)
     } else {
       const base = event.shiftKey ? picked : new Set<string>()
@@ -566,13 +579,19 @@
     }
     if (!edited || edited.id !== g.clip) return cancel()
     if (g.kind === 'loop') {
-      gesture = { ...g, to: Math.min(clipLength, snapTick(xToTick(x, shown), step)) }
+      // Free of the snap, a press that trembles sets no loop: past the drag threshold only (#194).
+      const free = fineKey(event)
+      const to = Math.min(clipLength, snapTick(xToTick(x, shown), free ? null : step))
+      gesture = { ...g, to: free && Math.abs(x - g.startX) < DRAG_SLOP_PX ? g.from : to }
     } else if (g.kind === 'draw') {
-      const end = snapTick(xToTick(x, shown), drawing)
+      const stepNow = fineKey(event) ? null : drawing
+      const end = snapTick(xToTick(x, shown), stepNow)
       const pitch = g.note?.pitch ?? g.pitch
       // Dragged as drawnNote counts it: at least one step past the pressed cell; a click keeps the chosen length.
-      const dragged = end - floorTick(g.pressTick, drawing) >= (drawing !== null && drawing > 0 ? drawing : 1)
-      gesture = { ...g, dragged, note: drawnNote(g.pressTick, end, pitch, drawVelocity, drawing, nextLength, clipLength) }
+      // Free of the snap, a press that trembles is still a click: past the drag threshold only (#194).
+      const far = stepNow !== null || Math.abs(x - g.startX) >= DRAG_SLOP_PX
+      const dragged = far && end - floorTick(g.pressTick, stepNow) >= (stepNow !== null && stepNow > 0 ? stepNow : 1)
+      gesture = { ...g, dragged, note: drawnNote(g.pressTick, far ? end : null, pitch, drawVelocity, stepNow, nextLength, clipLength) }
     } else if (g.kind === 'band') {
       const rect = rectBetween(g.x0, g.y0, x, y)
       picked = new Set([...g.base, ...notesInRect(notes, rect, shown, layout)])
@@ -619,7 +638,7 @@
       // did not fit before the clip's end draws a shorter note: said with it (#623, #280).
       const written = g.note
       if (notes.some((n) => noteKey(n) === noteKey(written))) {
-        const added = t('pianoRoll.saidAdded', { pitch: keyNames?.get(written.pitch) ?? pitchName(written.pitch) })
+        const added = t('pianoRoll.saidAdded', { pitch: nameOf(written.pitch) })
         const cut = !g.dragged && written.length < nextLength
         announce(cut ? t('pianoRoll.saidAddedCut', { added, length: gestureLength(t, signature, written.length) }) : added)
         revealNote({ start: written.start, note: written })
@@ -704,8 +723,11 @@
       return
     }
     if (!inRoll) return
-    // The roll's own listener takes Alt+G from inside the roll; from the page itself (nothing focused) it is taken here.
-    if (target === document.body && generateShortcut(event)) {
+    // The roll's own listener takes Alt+G and Alt+P from inside the roll; from the page itself (nothing focused) they are taken here.
+    if (target === document.body && placementShortcut(event)) {
+      event.preventDefault()
+      goToPlacement()
+    } else if (target === document.body && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
     } else if (editShortcut(event)) event.preventDefault()
@@ -774,16 +796,13 @@
     (focusKey && noteItems.some((i) => i.id === focusKey) ? focusKey : null) ?? (chosenNotes[0] ? noteKey(chosenNotes[0]) : null) ?? noteItems[0]?.id ?? null,
   )
   function lengthText(ticks: number): string {
-    const beats = ticks / PPQ
+    const beats = ticks / beatTicks(signature)
     return beats === 1 ? t('pianoRoll.noteBeat') : t('pianoRoll.noteBeats', { n: Number(beats.toFixed(2)) })
   }
   function noteText(n: Note): string {
-    const beatsPerBar = bar / PPQ
-    const beat = n.start / PPQ
     const base = t('pianoRoll.noteItem', {
-      pitch: keyNames?.get(n.pitch) ?? pitchName(n.pitch),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      pitch: nameOf(n.pitch),
+      ...barBeat(n.start, signature),
       length: lengthText(n.length),
       velocity: n.velocity,
     })
@@ -847,7 +866,7 @@
   /** What the letters do now, shown beside the note counter (#899): write notes (step entry), play them, or nothing (musical typing off). */
   const lettersMode = $derived<'write' | 'play' | 'mute' | 'off'>(ui.typing !== 'notes' ? 'off' : ui.stepEntry ? 'write' : engine.started ? 'play' : 'mute')
   const cursorText = $derived.by(() => {
-    return t('pianoRoll.cursorItem', { pitch: keyNames?.get(cursorPos.pitch) ?? pitchName(cursorPos.pitch), ...barBeat(cursorPos.tick, PPQ, bar / PPQ) })
+    return t('pianoRoll.cursorItem', { pitch: nameOf(cursorPos.pitch), ...barBeat(cursorPos.tick, signature) })
   })
   // Another clip: the cursor starts again where the view looks, and the notes have the tab stop again.
   // The mode is global like musical typing (#899) and stays armed whatever the track (#916): with no clip to write into (no clip,
@@ -936,7 +955,7 @@
   }
 
   /** Where a tick is, as the words say it: bar and beat. */
-  const place = (tick: number) => barBeat(tick, PPQ, bar / PPQ)
+  const place = (tick: number) => barBeat(tick, signature)
   const cursorWords = (tick: number) => {
     const { bar: cbar, beat: cbeat } = place(tick)
     return { cbar, cbeat }
@@ -957,10 +976,26 @@
     announce(t(on ? 'pianoRoll.saidStepOn' : 'pianoRoll.saidStepOff'))
   }
 
-  // Step entry asked from the command palette (#926): what the button and Alt+E do.
+  /**
+   * Alt+P (#944): the arrangement, with the open clip's placement selected, in sight and holding the keyboard focus, so that the
+   * next key (Alt+Shift+Left to cut the end, Alt+Left to move it) acts on it. A clip with no placement says so and nothing moves.
+   * No project change: the page's own view state.
+   */
+  function goToPlacement() {
+    // No clip open: the roll's empty state already says so (it has no live region to speak in).
+    if (!edited) return
+    const id = placementToShow(edited, chosenPlacement, shownTick === null ? null : Math.round(shownTick))
+    if (id === null) return announce(t('pianoRoll.saidNoPlacement'))
+    ui.show('arrangement')
+    ui.showPlaced([id])
+  }
+
+  // What the command palette asked for (#926, #944): what the button and Alt+E, or Alt+P, do.
   $effect(() => {
-    if (ui.takeGesture(PIANO_ROLL_GESTURES) !== 'stepEntry') return
+    const id = ui.takeGesture(PIANO_ROLL_GESTURES)
+    if (!id) return
     untrack(() => {
+      if (id === 'clipPlacement') return goToPlacement()
       // The key does nothing without a clip to write into; the palette says so.
       if (!edited && !ui.stepEntry) return announce(t('pianoRoll.saidStepNoClip'))
       setStepEntry(!ui.stepEntry)
@@ -995,7 +1030,7 @@
     revealNote({ start: note.start, note })
     announce(
       t('pianoRoll.saidStepNote', {
-        pitch: keyNames?.get(note.pitch) ?? pitchName(note.pitch),
+        pitch: nameOf(note.pitch),
         ...place(note.start),
         ...cursorWords(note.start + note.length),
       }),
@@ -1165,7 +1200,7 @@
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
     picked = new Set([noteKey(note)])
     onCursor = false
-    const added = t('pianoRoll.saidAdded', { pitch: keyNames?.get(note.pitch) ?? pitchName(note.pitch) })
+    const added = t('pianoRoll.saidAdded', { pitch: nameOf(note.pitch) })
     // The chosen length did not fit before the clip's end (#623, #280): the note is shorter, and that is said.
     announce(note.length < nextLength ? t('pianoRoll.saidAddedCut', { added, length: gestureLength(t, signature, note.length) }) : added)
     sound(note.pitch, note.velocity)
@@ -1273,7 +1308,7 @@
       picked = afterChanges(new Set(chosen.map(noteKey)), ok)
       const mine = ok.find((c) => noteKey(c.from) === current.id)
       if (mine) {
-        announce(t('pianoRoll.saidMoved', { pitch: keyNames?.get(mine.to.pitch) ?? pitchName(mine.to.pitch) }))
+        announce(t('pianoRoll.saidMoved', { pitch: nameOf(mine.to.pitch) }))
         sound(mine.to.pitch, mine.to.velocity)
         release()
         void focusNote(noteKey(mine.to))
@@ -1614,6 +1649,38 @@
     return sendWithRoom((command, options) => dispatcher.run(command, options), grow, commands)
   }
 
+  /**
+   * An entry of the note inspector (#192) on the notes it was typed for, as one `clip.notes.update`. Those notes are the
+   * selection, or were: leaving a field by a click that selects others must not select them again.
+   */
+  function applyInspector(target: { clip: string; notes: readonly Note[] }, field: NoteField, entry: Entry) {
+    const present = new Set(notes.map(noteKey))
+    if (edited?.id !== target.clip || target.notes.length === 0 || !target.notes.every((n) => present.has(noteKey(n))))
+      return { ok: false, why: 'gone' } as const
+    const result = entryChanges(notes, target.notes, field, entry, clipLength)
+    if (!result.ok) return result
+    const { changes, limited } = result
+    // Nothing to change sends no command: no empty entry in the history.
+    if (changes.length > 0) {
+      if (!run(updateNotes(target.clip, changes))) return { ok: false, why: 'refused' } as const
+      if (target.notes.every((n) => picked.has(noteKey(n)))) picked = afterChanges(picked, changes)
+      // A pitch is heard, as a transposition is; not over a gesture that already sounds its note.
+      if (field === 'pitch' && !gesture) {
+        sound(changes[0]!.to.pitch, changes[0]!.to.velocity)
+        release()
+      }
+    }
+    const to = new Map(changes.map((c) => [noteKey(c.from), c.to]))
+    return { ok: true, notes: target.notes.map((n) => to.get(noteKey(n)) ?? n), limited, changed: changes.length } as const
+  }
+
+  /** The keyboard leaves the inspector for the notes: the one edited, else the grid's tab stop. */
+  function leaveInspector(focus?: Note) {
+    const key = focus ? noteKey(focus) : null
+    if (key && noteItems.some((i) => i.id === key)) void focusNote(key)
+    else itemsEl?.querySelector<HTMLElement>('[tabindex="0"]')?.focus()
+  }
+
   /** Copies of the chosen notes right after the selection, which they become; from a cell, the first copy takes the focus (#771). */
   function duplicateChosen() {
     if (!edited || chosenNotes.length === 0) return
@@ -1726,6 +1793,12 @@
       void openEuclid()
       return
     }
+    if (placementShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      goToPlacement()
+      return
+    }
     if (!repeatShortcut(event)) return
     event.preventDefault()
     event.stopPropagation()
@@ -1770,13 +1843,10 @@
   const euclidPlan = $derived(euclid && euclidSettings && !euclidFault ? euclideanPlan(notes, euclidMade, euclidSettings, euclid.start, clipLength) : null)
   const euclidSummary = $derived.by(() => {
     if (!euclid || !euclidSettings || !euclidPlan) return ''
-    const beatsPerBar = bar / PPQ
-    const beat = euclid.start / PPQ
     const vars = {
       n: euclidMade.length,
-      pitch: keyNames?.get(euclidSettings.pitch!) ?? pitchName(euclidSettings.pitch!),
-      bar: Math.floor(beat / beatsPerBar) + 1,
-      beat: Number(((beat % beatsPerBar) + 1).toFixed(2)),
+      pitch: nameOf(euclidSettings.pitch!),
+      ...barBeat(euclid.start, signature),
       m: euclidPlan.remove.length,
     }
     return t(euclidPlan.remove.length > 0 ? 'pianoRoll.euclideanSummaryReplace' : 'pianoRoll.euclideanSummary', vars)
@@ -1858,7 +1928,7 @@
     if (!done) return
     ui.remember('piano-roll-euclid', { ...draft, pitch: undefined, velocity: undefined })
     picked = new Set(made.map(noteKey))
-    const pitch = keyNames?.get(settings.pitch!) ?? pitchName(settings.pitch!)
+    const pitch = nameOf(settings.pitch!)
     announce(t(remove.length > 0 ? 'pianoRoll.saidEuclideanReplace' : 'pianoRoll.saidEuclidean', { n: add.length, pitch, m: remove.length }))
     if (!inCells && made[0]) revealNote({ start: made[0].start, note: made[0] })
     void closeEuclid(inCells ? (made[0] ?? null) : null)
@@ -1915,9 +1985,7 @@
     if (!done.ok) return announce(t(done.rolledBack ? 'pianoRoll.saidNonePasted' : 'pianoRoll.saidPastePartial'))
     picked = new Set(pasted.map(noteKey))
     const first = [...pasted].sort((a, b) => a.start - b.start || b.pitch - a.pitch)[0]!
-    const beatsPerBar = bar / PPQ
-    const beat = first.start / PPQ
-    const where = { bar: Math.floor(beat / beatsPerBar) + 1, beat: Number(((beat % beatsPerBar) + 1).toFixed(2)) }
+    const where = barBeat(first.start, signature)
     // The notes pasted, already there or not: they are the selection.
     announce(pasted.length === 1 ? t('pianoRoll.saidPastedOne', where) : t('pianoRoll.saidPasted', { n: pasted.length, ...where }))
     if (anchor.cell) void focusNote(noteKey(first))
@@ -1952,6 +2020,7 @@
     data-clip-length={clipLength}
     data-key-names={keyNames ? JSON.stringify(Object.fromEntries(keyNames)) : ''}
     data-scale={rollScale ? [...rollScale.classes].sort((a, b) => a - b).join(',') : ''}
+    data-flats={rollScale?.flats ? 'true' : 'false'}
     data-loop={edited.looping ? `${edited.looping.start}-${edited.looping.end}` : ''}
     data-notes={notes.length <= 32 ? JSON.stringify(notes) : undefined}
     data-first-note={notes[0] ? JSON.stringify(notes[0]) : undefined}
@@ -2005,7 +2074,15 @@
       </div>
       <label class="field">
         <span>{t('pianoRoll.snap')}</span>
-        <select aria-label={t('pianoRoll.snap')} data-testid="roll-snap" bind:value={snap}>
+        <select
+          aria-label={t('pianoRoll.snap')}
+          data-testid="roll-snap"
+          value={snap}
+          onchange={(e) => {
+            // Refused, the field shows the setting in force again.
+            if (!run(setSnap('piano_roll', parseSnap('piano_roll', e.currentTarget.value)))) e.currentTarget.value = snap
+          }}
+        >
           {#each ROLL_SNAP_SETTINGS as setting (setting)}
             <option value={setting}>{t(`pianoRoll.snap.${setting}`)}</option>
           {/each}
@@ -2125,6 +2202,16 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
+      <NoteInspector
+        clip={edited.id}
+        notes={chosenNotes}
+        {signature}
+        sounds={keyNames}
+        {nameOf}
+        apply={applyInspector}
+        say={announce}
+        onleave={leaveInspector}
+      />
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >

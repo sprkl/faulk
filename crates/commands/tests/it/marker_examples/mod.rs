@@ -2,7 +2,10 @@
 
 #![allow(dead_code)]
 
-use ::project::{Marker, MarkerId, Tick};
+use ::project::{Marker, MarkerId, Rgb, Tick};
+
+/// The colour of the fixture's chorus: a hue of the palette.
+pub const CHORUS_COLOR: Rgb = Rgb::new(0x4a, 0xc4, 0x95);
 use commands::testing::fixture;
 use commands::{Command, State, arrangement};
 
@@ -21,6 +24,7 @@ pub fn fx() -> Fx {
         Marker {
             tick: Tick(0),
             name: "Verse".into(),
+            color: None,
         },
     );
     state.project.markers.insert(
@@ -28,6 +32,7 @@ pub fn fx() -> Fx {
         Marker {
             tick: Tick(3840 * 8),
             name: "Chorus".into(),
+            color: Some(CHORUS_COLOR),
         },
     );
     state.project.validate().unwrap();
@@ -51,10 +56,12 @@ pub fn examples() -> Vec<(Command, State)> {
         on(arrangement::Command::AddMarker {
             tick: Tick(3840 * 16),
             name: Some("  Bridge ".into()),
+            color: Some(Rgb::new(0x6b, 0xaf, 0xff)),
         }),
         on(arrangement::Command::AddMarker {
             tick: Tick(3840 * 4),
             name: None,
+            color: None,
         }),
         on(arrangement::Command::RenameMarker {
             marker: f.verse.clone(),
@@ -72,8 +79,17 @@ pub fn examples() -> Vec<(Command, State)> {
                 marker: f.chorus.clone(),
                 tick: Tick(3840 * 8),
                 name: "Chorus".into(),
+                color: Some(CHORUS_COLOR),
             }),
             gone,
         ),
+        on(arrangement::Command::SetMarkerColor {
+            marker: f.verse.clone(),
+            color: Some(Rgb::new(0xf0, 0x80, 0x98)),
+        }),
+        on(arrangement::Command::SetMarkerColor {
+            marker: f.chorus.clone(),
+            color: None,
+        }),
     ]
 }

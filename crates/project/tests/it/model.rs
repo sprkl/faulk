@@ -82,6 +82,7 @@ fn fixture() -> Fx {
             params: BTreeMap::from([("attack".into(), 0.01), ("waveform".into(), 2.0)]),
             state: Some(hash(1)),
             preset: None,
+            sidechain: None,
         },
     );
     let filter = DeviceId::generate(&mut ids);
@@ -98,6 +99,7 @@ fn fixture() -> Fx {
             params: BTreeMap::from([("cutoff".into(), 800.0)]),
             state: None,
             preset: None,
+            sidechain: None,
         },
     );
     let midi_clip = ClipId::generate(&mut ids);
@@ -191,6 +193,7 @@ fn fixture() -> Fx {
             params: BTreeMap::new(),
             state: None,
             preset: None,
+            sidechain: None,
         },
     );
     let audio_clip = ClipId::generate(&mut ids);
@@ -248,6 +251,7 @@ fn fixture() -> Fx {
             params: BTreeMap::from([("strum".into(), 0.05)]),
             state: None,
             preset: None,
+            sidechain: None,
         },
     );
 
@@ -408,6 +412,7 @@ fn the_session_is_kept_apart_from_the_project() {
     session.midi_input = Some("Keystation 49".into());
     session.armed.insert(fx.midi.clone());
     session.monitor.insert(fx.midi.clone());
+    session.folded.insert(fx.midi.clone());
     // The project's text does not move; the session has its own.
     assert_eq!(serde_json::to_string(&fx.project).unwrap(), before);
     let s = serde_json::to_string(&session).unwrap();
@@ -419,12 +424,28 @@ fn the_session_is_kept_apart_from_the_project() {
     assert!(session.forget_missing_tracks(&other));
     assert!(session.solo.is_empty() && session.selected_track.is_none());
     assert!(session.armed.is_empty() && session.monitor.is_empty());
+    assert!(session.folded.is_empty());
     assert_eq!(session.midi_input.as_deref(), Some("Keystation 49"));
     assert!(!session.forget_missing_tracks(&other));
     let mut kept = SessionState::default();
     kept.solo.insert(fx.midi.clone());
     assert!(!kept.forget_missing_tracks(&fx.project));
     assert_eq!(kept.solo.len(), 1);
+    // A fold alone is something to forget, and an empty set is not written (#198): an older
+    // build still reads a session where nothing is folded.
+    let mut folded = SessionState::default();
+    folded.folded.insert(fx.midi.clone());
+    let text = |s: &SessionState| serde_json::to_string(s).unwrap();
+    assert!(text(&folded).contains("\"folded\""));
+    assert!(folded.forget_missing_tracks(&other) && folded.folded.is_empty());
+    assert!(!text(&folded).contains("\"folded\""));
+    // The snap is not written while both views are at their default (#194), one at a time.
+    assert!(!text(&SessionState::default()).contains("\"snap\""));
+    let mut snapped = SessionState::default();
+    snapped.snap.piano_roll = project::SnapSetting::Off;
+    assert!(text(&snapped).contains(r#""snap":{"arrangement":"auto","piano_roll":"off"}"#));
+    snapped.snap.piano_roll = project::SnapSetting::Auto;
+    assert!(!text(&snapped).contains("\"snap\""));
     // A session saved before arming existed still loads, with nothing armed.
     let old = r#"{"selected_track":null,"solo":[],"midi_input":null}"#;
     assert_eq!(
@@ -549,14 +570,28 @@ fn kind_name(kind: &ViolationKind) -> &'static str {
         BadSampleRate => "BadSampleRate",
         BadPreset => "BadPreset",
         ScaleRoot(_) => "ScaleRoot",
+        KeyChangeTick => "KeyChangeTick",
+        SignatureChangeTick => "SignatureChangeTick",
+        SidechainUnknownTrack => "SidechainUnknownTrack",
+        SidechainSelf => "SidechainSelf",
+        SidechainOnMaster => "SidechainOnMaster",
+        SidechainCycle => "SidechainCycle",
+        SidechainNotTaken => "SidechainNotTaken",
         TooMany { .. } => "TooMany",
     }
 }
 
-const ALL_KINDS: [&str; 37] = [
+const ALL_KINDS: [&str; 44] = [
+    "SidechainUnknownTrack",
+    "SidechainSelf",
+    "SidechainOnMaster",
+    "SidechainCycle",
+    "SidechainNotTaken",
     "MidiEffectOutOfPlace",
     "MidiEffectOnAudioTrack",
     "ScaleRoot",
+    "KeyChangeTick",
+    "SignatureChangeTick",
     "BadPreset",
     "MissingInstrument",
     "BadSampleRate",
@@ -593,6 +628,33 @@ const ALL_KINDS: [&str; 37] = [
     "TooMany",
 ];
 
+/// A Compressor (#952) on `track`, listening to `source`.
+fn keyed(fx: &mut Fx, track: TrackId, source: Option<TrackId>) -> DeviceId {
+    let f = fx.filter.clone();
+    let mut device = midi_track(fx).devices[&f].clone();
+    device.source = DeviceSource::Builtin {
+        id: "faulk.compressor".into(),
+        version: 1,
+    };
+    device.params.clear();
+    device.preset = None;
+    device.sidechain = source;
+    let n = fx
+        .project
+        .tracks
+        .values()
+        .map(|t| t.devices.len())
+        .sum::<usize>();
+    let id = DeviceId::generate(&mut IdGenerator::new(1_800_000_000_000, n as u128));
+    fx.project
+        .tracks
+        .get_mut(&track)
+        .unwrap()
+        .devices
+        .insert(id.clone(), device);
+    id
+}
+
 /// (description, mutation, expected kind name).
 fn cases() -> Vec<(&'static str, Mutation, &'static str)> {
     let midi_note = |n: Note| -> Mutation {
@@ -601,6 +663,52 @@ fn cases() -> Vec<(&'static str, Mutation, &'static str)> {
         })
     };
     vec![
+        (
+            "a sidechain to a track the project does not have",
+            Box::new(|fx| {
+                let (midi, gone) = (
+                    fx.midi.clone(),
+                    TrackId::generate(&mut IdGenerator::new(1_800_000_000_000, 99)),
+                );
+                keyed(fx, midi, Some(gone));
+            }),
+            "SidechainUnknownTrack",
+        ),
+        (
+            "a sidechain to its own track",
+            Box::new(|fx| {
+                let midi = fx.midi.clone();
+                keyed(fx, midi.clone(), Some(midi));
+            }),
+            "SidechainSelf",
+        ),
+        (
+            "a sidechain on the master's chain",
+            Box::new(|fx| {
+                let (midi, audio) = (fx.midi.clone(), fx.audio.clone());
+                let id = keyed(fx, midi.clone(), Some(audio));
+                let device = midi_track(fx).devices.remove(&id).unwrap();
+                fx.project.master_devices.insert(id, device);
+            }),
+            "SidechainOnMaster",
+        ),
+        (
+            "two tracks that listen to each other",
+            Box::new(|fx| {
+                let (midi, audio) = (fx.midi.clone(), fx.audio.clone());
+                keyed(fx, midi.clone(), Some(audio.clone()));
+                keyed(fx, audio, Some(midi));
+            }),
+            "SidechainCycle",
+        ),
+        (
+            "a sidechain on a Filter, which takes none",
+            Box::new(|fx| {
+                let (f, audio) = (fx.filter.clone(), fx.audio.clone());
+                midi_track(fx).devices.get_mut(&f).unwrap().sidechain = Some(audio);
+            }),
+            "SidechainNotTaken",
+        ),
         (
             "a newer format",
             Box::new(|fx| fx.project.format = FORMAT_VERSION + 1),
@@ -615,6 +723,29 @@ fn cases() -> Vec<(&'static str, Mutation, &'static str)> {
                 })
             }),
             "ScaleRoot",
+        ),
+        (
+            "a key change at tick 0",
+            Box::new(|fx| {
+                fx.project.key_changes = vec![project::KeyChange {
+                    tick: Tick(0),
+                    scale: None,
+                }]
+            }),
+            "KeyChangeTick",
+        ),
+        (
+            "no meter point at tick 0",
+            Box::new(|fx| fx.project.meter[0].tick = Tick(3840)),
+            "MeterMap",
+        ),
+        (
+            "a time-signature change at tick 0",
+            Box::new(|fx| {
+                let first = fx.project.meter[0];
+                fx.project.meter.push(first);
+            }),
+            "SignatureChangeTick",
         ),
         (
             "project preset with an untrimmed name",

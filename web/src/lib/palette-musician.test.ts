@@ -111,13 +111,15 @@ describe('the gestures of the registry (#926)', () => {
   /**
    * The lines of the registry that are neither a gesture nor a command of the palette, with why. A key that needs a focus
    * (an item, a cursor, a lane, a point, a note, a slider) acts on what holds it, which the palette cannot give; the rest is
-   * a key the page reads itself.
+   * a key the page reads itself; `palette` is a line that has no key and points at the palette (#978).
    */
-  const NOT_IN_PALETTE: Readonly<Record<string, 'focus' | 'keys' | 'later'>> = {
+  const NOT_IN_PALETTE: Readonly<Record<string, 'focus' | 'keys' | 'later' | 'palette'>> = {
     'shortcut.renameProject': 'focus',
     'shortcut.views': 'keys',
     'shortcut.tap': 'later',
     'shortcut.palette': 'keys',
+    'shortcut.timeInsert': 'palette',
+    'shortcut.timeDelete': 'palette',
     'shortcut.tab': 'keys',
     'shortcut.cancel': 'keys',
     'shortcut.typing': 'keys',
@@ -222,6 +224,8 @@ describe('the gestures of the registry (#926)', () => {
     expect(find(fr, 'rampe')).toContain('laneRamp')
     expect(find(fr, 'tout le morceau')).toContain('fitSong')
     expect(find(fr, 'saisie pas à pas')).toContain('stepEntry')
+    expect(find(fr, 'placement du clip')).toContain('clipPlacement')
+    expect(find(en, 'clip’s placement')).toContain('clipPlacement')
     expect(find(en, 'lengthen')).toContain('clipLengthen')
     expect(find(en, 'step entry')).toContain('stepEntry')
   })
@@ -264,7 +268,8 @@ describe('running a gesture', () => {
     const { ui, calls } = double()
     runGesture('clipLengthen', ui)
     runGesture('stepEntry', ui)
-    expect(calls).toEqual(['show:arrangement', 'ask:clipLengthen', 'panel:piano-roll', 'ask:stepEntry'])
+    runGesture('clipPlacement', ui)
+    expect(calls).toEqual(['show:arrangement', 'ask:clipLengthen', 'panel:piano-roll', 'ask:stepEntry', 'panel:piano-roll', 'ask:clipPlacement'])
   })
 })
 

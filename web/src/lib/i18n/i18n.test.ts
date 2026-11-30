@@ -115,4 +115,66 @@ describe('i18n', () => {
     expect(defaultLang('xx', undefined)).toBe('en')
     expect(defaultLang(null, '')).toBe('en')
   })
+
+  describe('the French of the app speaks to the user as "tu" (#1028)', () => {
+    /**
+     * A form of "vous": the pronoun and its possessives, "veuillez", and any plural verb in -ez ("Saisissez", "cliquez", "montrez-lui"),
+     * which is also what the imperative and the present of "vous" end in; "faites", "dites" and "êtes" end in -tes. The landing page and
+     * the Journey page are not the app and keep their own address.
+     */
+    const VOUS = /(?<![\p{L}])(?:vous|v[oô]tres?|vos|veuillez|[\p{L}]*(?:faites|dites)|êtes|[\p{L}]+ez)(?![\p{L}])/giu
+    /** The words of the app's French that match without being a "vous", each with why: one entry per occurrence excused. */
+    const NOT_VOUS: Readonly<Record<string, readonly string[]>> = {
+      // "assez": an adverb ("not enough room").
+      'pack.noRoom': ['assez'],
+      // "faites": the past participle of "faire" ("the changes made since the last save", "the pairs are made of").
+      'confirm.loadFolder.body': ['faites'],
+      'agentConfirm.loadFolder.body': ['faites'],
+      'swing.grid.hint': ['faites'],
+    }
+    const vouvoiements = (fr: Record<string, string>) =>
+      Object.entries(fr).flatMap(([key, text]) => {
+        const excused = [...(NOT_VOUS[key] ?? [])]
+        return (text.match(VOUS) ?? [])
+          .filter((word) => {
+            const at = excused.indexOf(word.toLowerCase())
+            if (at === -1) return true
+            excused.splice(at, 1)
+            return false
+          })
+          .map((word) => `${key}: ${word}`)
+      })
+
+    it('has no form of "vous" in a text of the app, but the listed exceptions', () => {
+      expect(vouvoiements(messages.fr)).toEqual([])
+    })
+
+    it('finds the forms it is meant to refuse, and none of the "tu" ones', () => {
+      const found = (text: string) => vouvoiements({ 'some.key': text })
+      expect(found('Saisissez une mesure.')).toEqual(['some.key: Saisissez'])
+      expect(found('Montrez-lui le dossier, puis cliquez.')).toEqual(['some.key: Montrez', 'some.key: cliquez'])
+      expect(found('Vos modifications et celles de votre agent.')).toEqual(['some.key: Vos', 'some.key: votre'])
+      expect(found('Veuillez patienter. Vous pouvez fermer.')).toEqual(['some.key: Veuillez', 'some.key: Vous', 'some.key: pouvez'])
+      expect(found('Faites-le. Vous êtes prêt.')).toEqual(['some.key: Faites', 'some.key: Vous', 'some.key: êtes'])
+      expect(found('À la vôtre. Refaites-le, puis redites-le.')).toEqual(['some.key: vôtre', 'some.key: Refaites', 'some.key: redites'])
+      expect(found('Saisis une mesure, clique, montre-lui le dossier. Tes modifications.')).toEqual([])
+    })
+
+    it('excuses an occurrence once: a second "faites" in an excused text is still refused', () => {
+      const text = 'Les modifications faites. Faites-le.'
+      expect(vouvoiements({ 'swing.grid.hint': text })).toEqual(['swing.grid.hint: Faites'])
+    })
+
+    it('keeps every exception real: the word is still in the text it excuses', () => {
+      for (const [key, words] of Object.entries(NOT_VOUS)) {
+        const text = (messages.fr as Record<string, string>)[key]
+        expect(text, key).toBeDefined()
+        for (const word of words) expect(text!.toLowerCase(), key).toMatch(new RegExp(`(?<![\\p{L}])${word}(?![\\p{L}])`, 'u'))
+      }
+    })
+
+    it('has no French address in the English texts', () => {
+      for (const [key, text] of Object.entries(messages.en)) expect(text, key).not.toMatch(/(?<![\p{L}])(?:vous|tu|toi)(?![\p{L}])/iu)
+    })
+  })
 })

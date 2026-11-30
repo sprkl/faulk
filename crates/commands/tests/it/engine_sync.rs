@@ -1176,6 +1176,55 @@ fn insert_time_sends_the_track_table_the_master_lane_and_the_loop_once_and_so_do
     assert_eq!(counts(&msgs), (1, 1, 1), "{msgs:?}");
 }
 
+#[test]
+fn a_time_edit_sends_the_changes_it_moves_once_and_so_does_its_undo() {
+    let (mut s, _, _) = synced();
+    run(
+        &mut s,
+        json!({"type": "arrangement.key_change.set", "tick": 7680, "root": 2, "mode": "dorian"}),
+    );
+    run(
+        &mut s,
+        json!({"type": "arrangement.time_signature_change.set", "tick": 7680,
+               "numerator": 6, "denominator": 8}),
+    );
+    // (key changes, signature changes) uploads with their first tick, and whether the starting
+    // key and the transport were sent.
+    let sent = |msgs: &[ControlMsg]| {
+        let mut out = (vec![], vec![], 0, 0);
+        for m in msgs {
+            match m {
+                ControlMsg::SetKeyChanges { changes } => {
+                    out.0.push(changes.first().map(|c| c.0.get()));
+                }
+                ControlMsg::SetSignatureChanges { changes } => {
+                    out.1.push(changes.first().map(|c| c.0.get()));
+                }
+                ControlMsg::SetScale { .. } => out.2 += 1,
+                ControlMsg::SetTransport { .. } => out.3 += 1,
+                _ => {}
+            }
+        }
+        out
+    };
+    let undo = json!({"type": "history.undo"});
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.insert_time", "at": 0, "length": 3840}),
+    );
+    assert_eq!(sent(&msgs), (vec![Some(11_520)], vec![Some(11_520)], 0, 0));
+    let (_, msgs) = run(&mut s, undo.clone());
+    assert_eq!(sent(&msgs), (vec![Some(7680)], vec![Some(7680)], 0, 0));
+    // The changes become the starting ones: the lists empty, the scale and the transport sent.
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.delete_time", "from": 0, "to": 7680}),
+    );
+    assert_eq!(sent(&msgs), (vec![None], vec![None], 1, 1));
+    let (_, msgs) = run(&mut s, undo);
+    assert_eq!(sent(&msgs), (vec![Some(7680)], vec![Some(7680)], 1, 1));
+}
+
 /// The epoch of the first message of a stream (header bytes 4..6).
 fn epoch_of(bytes: &[u8]) -> u16 {
     u16::from_le_bytes([bytes[4], bytes[5]])
@@ -1222,4 +1271,46 @@ fn a_resync_after_another_engine_starts_newer_than_both() {
     assert_eq!(epoch_of(&s.resync().unwrap()), 11);
     // An older other engine changes nothing but the step.
     assert_eq!(epoch_of(&s.resync_after(3).unwrap()), 12);
+}
+
+#[test]
+fn a_key_change_reaches_the_engine_as_the_whole_list_and_an_undo_sends_it_again() {
+    let (mut s, _, _) = synced();
+    let bar = 3840;
+    let d_major: u16 = (1 << 2) | (1 << 4) | (1 << 6) | (1 << 7) | (1 << 9) | (1 << 11) | (1 << 1);
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.key_change.set", "tick": bar * 4, "root": 2, "mode": "major"}),
+    );
+    assert_eq!(
+        msgs,
+        vec![ControlMsg::SetKeyChanges {
+            changes: vec![(Tick(bar * 4), d_major)]
+        }]
+    );
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.key_change.set", "tick": bar * 2, "root": 0, "mode": "chromatic"}),
+    );
+    assert_eq!(
+        msgs,
+        vec![ControlMsg::SetKeyChanges {
+            changes: vec![(Tick(bar * 2), 0), (Tick(bar * 4), d_major)]
+        }]
+    );
+    let (_, msgs) = run(&mut s, json!({"type": "history.undo"}));
+    assert_eq!(msgs.len(), 1, "{msgs:?}");
+    assert!(matches!(&msgs[0], ControlMsg::SetKeyChanges { changes } if changes.len() == 1));
+    // A project with key changes sends them in its snapshot, one without sends none.
+    let (snap, _) = snapshot(&s.state.project, &s.state.session);
+    assert!(
+        snap.iter()
+            .any(|m| matches!(m, ControlMsg::SetKeyChanges { .. }))
+    );
+    let (plain, _) = snapshot(&testing::fixture().state.project, &s.state.session);
+    assert!(
+        !plain
+            .iter()
+            .any(|m| matches!(m, ControlMsg::SetKeyChanges { .. }))
+    );
 }

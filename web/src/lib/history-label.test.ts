@@ -15,6 +15,7 @@ const subject = (s: Partial<Subject>): Subject => ({
   to: null,
   param: null,
   value: null,
+  at: null,
   ...s,
 })
 
@@ -54,7 +55,8 @@ describe('history labels that name the objects (#473)', () => {
   it('falls back to the generic label, and counts the other edits of a group', () => {
     expect(label({ name: 'track.rename', subject: subject({ objects: ['Synth'] }) }, en)).toBe('Rename a track')
     expect(label({ name: 'mixer.set_mute', subject: null }, en)).toBe('Mute or unmute a track')
-    expect(label({ name: 'arrangement.insert_time', subject: null }, en)).toBe('arrangement insert time')
+    expect(label({ name: 'arrangement.insert_time', subject: null }, en)).toBe('Insert time')
+    expect(label({ name: 'arrangement.delete_time', subject: null }, fr)).toBe('Supprimer du temps')
     expect(label({ name: 'clip.notes.add', subject: subject({ count: 4, within: ['Bass 1'] }), others: 12 }, en)).toBe('Add 4 notes (Bass 1), +12 more')
     expect(label({ name: 'transport.set_metronome', subject: subject({ count: 0 }) }, en)).toBe('Change the metronome')
   })
@@ -120,5 +122,40 @@ describe('history labels that name what was done, and on what (#934)', () => {
     )
     // No parameter at all: the generic phrase of the device.
     expect(label({ name: 'device.set_param', subject: subject({ objects: ['Filter'], within: ['Master'] }) }, en)).toBe('Change a parameter of Filter (Master)')
+  })
+})
+
+describe('history labels of inserted and deleted time (#978)', () => {
+  const time = (s: Partial<Subject>) => subject({ count: 0, ...s })
+  it('says the length in bars and the bar it is inserted at', () => {
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41', value: 4 }) }, en)).toBe('Insert 4 bars at bar 41')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41', value: 4 }) }, fr)).toBe('Insérer 4 mesures à la mesure 41')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '9', value: 1 }) }, en)).toBe('Insert 1 bar at bar 9')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '9', value: 1 }) }, fr)).toBe('Insérer 1 mesure à la mesure 9')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41.3', value: 0.5 }) }, en)).toBe('Insert 0.5 bars at bar 41, beat 3')
+    // A part of a bar: the decimal mark of the language, and French says "0,5 mesure", "1,5 mesure".
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41', value: 1.5 }) }, en)).toBe('Insert 1.5 bars at bar 41')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41', value: 0.5 }) }, fr)).toBe('Insérer 0,5 mesure à la mesure 41')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41', value: 1.5 }) }, fr)).toBe('Insérer 1,5 mesure à la mesure 41')
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: '41.2.2', value: 2 }) }, fr)).toBe(
+      'Insérer 2 mesures à la mesure 41, temps 2, double-croche 2',
+    )
+  })
+
+  it('says the bars a deletion removes, the end position being kept', () => {
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '45' }) }, en)).toBe('Delete bars 41 to 44')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '45' }) }, fr)).toBe('Supprimer les mesures 41 à 44')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '42' }) }, en)).toBe('Delete bar 41')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '42' }) }, fr)).toBe('Supprimer la mesure 41')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41.3', to: '45' }) }, en)).toBe('Delete from bar 41, beat 3 up to bar 45')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41.3', to: '45' }) }, fr)).toBe(
+      'Supprimer de la mesure 41, temps 3 jusqu’à la mesure 45',
+    )
+  })
+
+  it('falls back to the generic words when the entry does not say where, and counts the other edits of a group', () => {
+    expect(label({ name: 'arrangement.insert_time', subject: time({ at: null, value: 4 }) }, en)).toBe('Insert time')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: null }) }, fr)).toBe('Supprimer du temps')
+    expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '45' }), others: 2 }, en)).toBe('Delete bars 41 to 44, +2 more')
   })
 })

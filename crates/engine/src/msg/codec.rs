@@ -47,6 +47,10 @@ pub const NOTE_WIRE_BYTES: usize = 21;
 pub const POINT_WIRE_BYTES: usize = 13;
 /// Bytes of a [`Placement`] on the wire.
 pub const PLACEMENT_WIRE_BYTES: usize = 33;
+/// Bytes of one key change on the wire: its tick and its pitch-class bits.
+pub const KEY_CHANGE_WIRE_BYTES: usize = 10;
+/// Bytes of one time-signature change on the wire: its tick, numerator and denominator.
+pub const SIGNATURE_CHANGE_WIRE_BYTES: usize = 10;
 /// Bytes of one `(param id, value)` pair of a device's initial state.
 pub const STATE_PAIR_BYTES: usize = 8;
 
@@ -436,6 +440,21 @@ impl ControlMsg {
                 w.bool(*mute);
             }
             ControlMsg::SetScale { pitch_classes } => w.u16(*pitch_classes),
+            ControlMsg::SetKeyChanges { changes } => {
+                w.count(changes.len());
+                for (tick, bits) in changes {
+                    w.i64(tick.0);
+                    w.u16(*bits);
+                }
+            }
+            ControlMsg::SetSignatureChanges { changes } => {
+                w.count(changes.len());
+                for (tick, signature) in changes {
+                    w.i64(tick.0);
+                    w.u8(signature.numerator());
+                    w.u8(signature.denominator());
+                }
+            }
             ControlMsg::TrackCreate { track, kind } => {
                 w.u32(track.0);
                 w.u8(*kind as u8);
@@ -492,6 +511,16 @@ impl ControlMsg {
                 w.u32(track.0);
                 w.u16(from.0);
                 w.u16(to.0);
+            }
+            ControlMsg::DeviceSidechain {
+                track,
+                device,
+                source,
+            } => {
+                w.u32(track.0);
+                w.u16(device.0);
+                w.bool(source.is_some());
+                w.u32(source.map_or(0, |t| t.0));
             }
             ControlMsg::DeviceSetEnabled {
                 track,
@@ -685,6 +714,32 @@ impl ControlMsg {
             Tag::SetScale => ControlMsg::SetScale {
                 pitch_classes: r.u16()?,
             },
+            Tag::SetKeyChanges => {
+                let changes = r.list(KEY_CHANGE_WIRE_BYTES, |r| Ok((r.tick()?, r.u16()?)))?;
+                // The audio side searches the table: it holds only a sorted one.
+                check(changes.len() <= limits::MAX_KEY_CHANGES as usize)?;
+                let mut previous = 0;
+                for (tick, _) in &changes {
+                    check(tick.0 > previous)?;
+                    previous = tick.0;
+                }
+                ControlMsg::SetKeyChanges { changes }
+            }
+            Tag::SetSignatureChanges => {
+                let changes = r.list(SIGNATURE_CHANGE_WIRE_BYTES, |r| {
+                    let tick = r.tick()?;
+                    let (num, den) = (r.u8()?, r.u8()?);
+                    Ok((tick, TimeSignature::new(num, den).ok_or(Bad::Payload)?))
+                })?;
+                // The audio side searches the table: it holds only a sorted one.
+                check(changes.len() <= limits::MAX_SIGNATURE_CHANGES as usize)?;
+                let mut previous = 0;
+                for (tick, _) in &changes {
+                    check(tick.0 > previous)?;
+                    previous = tick.0;
+                }
+                ControlMsg::SetSignatureChanges { changes }
+            }
             Tag::TrackCreate => ControlMsg::TrackCreate {
                 track: r.track()?,
                 kind: r.track_kind()?,
@@ -743,6 +798,11 @@ impl ControlMsg {
                 track: r.track()?,
                 from: r.device()?,
                 to: r.device()?,
+            },
+            Tag::DeviceSidechain => ControlMsg::DeviceSidechain {
+                track: r.track()?,
+                device: r.device()?,
+                source: r.option(Reader::track)?,
             },
             Tag::DeviceSetEnabled => ControlMsg::DeviceSetEnabled {
                 track: r.track()?,

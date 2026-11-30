@@ -1,4 +1,4 @@
-import type { Command, IfOccupied, Tick } from './generated/protocol'
+import type { Command, IfOccupied, ScaleKind, Tick } from './generated/protocol'
 
 /**
  * The commands of the arrangement view: every gesture of the timeline is one of them, sent once when the
@@ -57,12 +57,13 @@ export const placeFromSlot = (clip: string, start: Tick, linked: boolean, ifOccu
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
 })
 /** The same for every clip of a scene, each on its own track: one command, one history entry. */
-export const placeScene = (scene: string, start: Tick, linked: boolean, ifOccupied: IfOccupied = 'replace'): Command => ({
+export const placeScene = (scene: string, start: Tick, linked: boolean, ifOccupied: IfOccupied = 'replace', length?: Tick): Command => ({
   type: 'arrangement.place_scene',
   scene,
   start,
   linked,
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
+  ...(length === undefined ? {} : { length }),
 })
 /** Opens `length` ticks of empty time at a tick, in every track and the master (#396): one command, one history entry. */
 export const insertTime = (at: Tick, length: Tick): Command => ({ type: 'arrangement.insert_time', at, length })
@@ -73,8 +74,14 @@ export const addMarker = (tick: Tick, name?: string): Command =>
   name === undefined ? { type: 'arrangement.marker.add', tick } : { type: 'arrangement.marker.add', tick, name }
 export const renameMarker = (marker: string, name: string): Command => ({ type: 'arrangement.marker.rename', marker, name })
 export const moveMarker = (marker: string, tick: Tick): Command => ({ type: 'arrangement.marker.move', marker, tick })
+export const setMarkerColor = (marker: string, color: string | null): Command => ({ type: 'arrangement.marker.set_color', marker, color })
 export const deleteMarker = (marker: string): Command => ({ type: 'arrangement.marker.delete', marker })
 /** The start of the bar a tick lies in: where a clip sent from the grid is put. */
 export const barStart = (tick: number, bar: number): number => (bar > 0 ? Math.floor(Math.max(0, tick) / bar) * bar : 0)
 /** A one-bar clip put in the arrangement of a track, from a tick. */
 export const createClipAt = (track: string, start: Tick, length: Tick): Command => ({ type: 'clip.create', track, at: { at: 'arrangement', start }, length })
+
+/** Key changes (#953): put one at a bar start (replacing the one there), move it to another bar, remove it. */
+export const setKeyChange = (tick: Tick, root: number, mode: ScaleKind): Command => ({ type: 'arrangement.key_change.set', tick, root, mode })
+export const moveKeyChange = (fromTick: Tick, toTick: Tick): Command => ({ type: 'arrangement.key_change.move', from_tick: fromTick, to_tick: toTick })
+export const removeKeyChange = (tick: Tick): Command => ({ type: 'arrangement.key_change.remove', tick })

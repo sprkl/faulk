@@ -21,6 +21,7 @@ import {
   isSaveCommand,
   isStoredProjectCommand,
   listStored as listStoredCommand,
+  measureFields,
   newProject as newProjectCommand,
   newProjectName,
   renameProject as renameProjectCommand,
@@ -29,6 +30,7 @@ import type { AudioExport, ExportHost } from '../export/audio-export.svelte'
 import { browserCanAsk, importCommand, type AudioImport, type ImportPlacer } from '../audio/import/audio-import.svelte'
 import { audioNameOf } from '../audio/import/from-url'
 import { sortedTracks } from '../project/tracks'
+import { isSetSnap } from '../snap'
 import { importAudioFileOutput, importAudioUrlOutput, isImportAudioFile, isImportAudioUrl, type ImportAudioFile, type ImportAudioUrl } from '../clip-commands'
 import { audioMediaOf } from '../audio/import/media'
 import type { HelperLinkWrite, ProjectHost, ProjectStorage } from '../storage/storage.svelte'
@@ -47,7 +49,10 @@ import type { PresetLibrary } from '../storage/presets'
 import type { PresetList } from '../presets'
 import { listPresets as listPresetsCommand } from '../preset-commands'
 import type { Recorder } from './recorder.svelte'
-import { refusalOf } from './refusal'
+import { refusalOf, type Refusal } from './refusal'
+import { lostNotice, sidechainRefusal } from '../sidechain'
+import { signatureRefusal } from '../signature-changes'
+import { barsUntil } from '../../views/transport/time'
 import { storage, TOKEN_KEY } from './storage'
 import { isSetTheme, isThemeChoice, SET_THEME_OUTPUT, type ThemeChoice } from '../theme'
 
@@ -600,13 +605,12 @@ export class Dispatcher {
     songBars: () => {
       const view = this.project.view
       if (!view) return 1
-      const { numerator, denominator } = view.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 }
-      const bar = (numerator * 960 * 4) / denominator
       let end = 0
       for (const track of Object.values(view.project.tracks))
         for (const placement of Object.values(track?.placements ?? {}))
           if (placement && 'ticks' in placement.span) end = Math.max(end, placement.start + placement.span.ticks.length)
-      return Math.max(1, Math.ceil(end / bar))
+      // Bars of the signatures in force (#990).
+      return Math.max(1, barsUntil(view.project.meter, end))
     },
     job: (request) => this.core?.exportJob(request) ?? null,
     projectName: () => this.project.view?.project.name ?? '',
@@ -840,6 +844,13 @@ export class Dispatcher {
     return ran.status === 'applied' || ran.status === 'started'
   }
 
+  /** `run` that hands back the command's output when it was applied (its ids, its length), `null` when it was refused. */
+  runWithOutput(command: Command, options: RunOptions = {}): unknown {
+    const ran = this.execute(command, options)
+    if (ran.status !== 'applied') return null
+    return ran.output ?? {}
+  }
+
   /**
    * Runs an agent's command (AG-1) through the same path as a user's (`run`): the history records it as
    * `author`, its refusals go back to the agent (no toast), its undo is the user's. The commands the page
@@ -871,6 +882,11 @@ export class Dispatcher {
     const range = analyzeRange(command)
     if (range) {
       const early = await this.measureRender(range, signal)
+      if (early) return early
+    }
+    const measure = measureFields(command)
+    if (measure) {
+      const early = await this.measureAudio(measure, signal)
       if (early) return early
     }
     const question = agentQuestion(command, this.storage ? guardView(this.storage) : null)
@@ -1086,6 +1102,54 @@ export class Dispatcher {
     }
   }
 
+  /**
+   * `project.measure_audio` (#1005): renders the range offline, then again with the tracks of `without` muted (a job of
+   * its own, the project and the session untouched), and stages both measures in the core, so that the command answers
+   * with them. Both jobs are built before the first render, from the same project. `null` when the command is to run
+   * now; else the answer (refused, busy, stopped, failed), with nothing staged.
+   */
+  private async measureAudio(fields: Record<string, unknown>, signal?: AbortSignal): Promise<AgentResult | null> {
+    const core = this.core
+    const analyzer = this.analyzer
+    if (!core || !this.engine || !analyzer) return { status: 'unavailable', reason: 'the page has no project yet: start audio in the page first' }
+    if (analyzer.busy) return { status: 'unavailable', reason: 'another analysis is running: retry when it is done' }
+    if (this.audioExport?.busy) return { status: 'unavailable', reason: 'the page is exporting a file: retry when it is done' }
+    // The job's request has fields the command does not (its own flags, the export's): an agent's call that carries any
+    // other field than the command's runs as it is, and the core refuses it before any render.
+    if (Object.keys(fields).some((name) => !['from_bar', 'to_bar', 'without'].includes(name))) return null
+    const first = core.exportJob({ ...fields, measure: true })
+    if (first.status === 'refused') return { status: 'refused', error: first.error }
+    if (first.status !== 'ready') return { status: 'unavailable', reason: `the project could not be prepared for a render (${first.stream_error})` }
+    const asked = Array.isArray(fields.without) && fields.without.length > 0
+    const second = asked ? core.exportJob({ ...fields, measure: true, muted: true }) : null
+    if (second?.status === 'refused') return { status: 'refused', error: second.error }
+    if (second && second.status !== 'ready') return { status: 'unavailable', reason: `the project could not be prepared for a render (${second.stream_error})` }
+    const jobs = second?.status === 'ready' ? [first, second] : [first]
+    const outcome = await analyzer.runAll(jobs, this.folder, signal)
+    switch (outcome.status) {
+      case 'busy':
+        return { status: 'unavailable', reason: 'another analysis is running: retry when it is done' }
+      case 'aborted':
+        return { status: 'unavailable', reason: 'the call was cancelled: nothing was measured' }
+      case 'failed':
+        return { status: 'unavailable', reason: outcome.reason }
+      case 'done': {
+        const reading = (levels: (typeof outcome.levels)[number]) => ({ master: levels.master, silenced_frames: levels.silenced, reduction: levels.reduction })
+        // The project may have been replaced while it rendered: the command refuses a range, tracks or a list of muted
+        // tracks that are no longer these (it reads the list as the jobs did, each track once in display order).
+        core.stageMeasure({
+          start_tick: first.plan.start_tick,
+          end_tick: first.plan.end_tick,
+          slots: first.tracks,
+          without: second ? (fields.without as string[]) : [],
+          mix: reading(outcome.levels[0]),
+          without_mix: outcome.levels[1] ? reading(outcome.levels[1]) : null,
+        })
+        return null
+      }
+    }
+  }
+
   /** The page's questions before an agent's destructive call runs (AG-4), shown by `views/confirm/`. */
   readonly confirmations = new AgentConfirmations()
 
@@ -1161,8 +1225,8 @@ export class Dispatcher {
       return STARTED
     }
     // No engine (audio not started, or stopped after a refused stream): nothing to keep in step.
-    // Saving needs none: it is about the folder.
-    if (!core || (!this.engine && !isSaveCommand(command))) {
+    // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194).
+    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command))) {
       return {
         status: 'unavailable',
         reason: core ? 'the page plays no engine: start audio in the page' : 'the page has no project yet: start audio in the page',
@@ -1173,13 +1237,17 @@ export class Dispatcher {
       // The views do not send what a gesture rules out by itself (an occupied cell sends nothing),
       // so a refusal is the core's: the user is told, the developer message stays in the console.
       console.warn('the project refused a command', command, step.refused)
-      if (!options.quiet) this.showRefusal(step.refused)
+      if (!options.quiet) this.showRefusal(step.refused, command)
       const report = step.refused
       return report.status === 'refused'
         ? { status: 'refused', error: report.error }
         : { status: 'invalid', message: report.status === 'invalid' ? report.message : 'not a command' }
     }
+    // The devices that listened to a deleted track listen to their own again: the user is told, whatever deleted it (a
+    // click, an agent, a redo), the track named from the project as it was before the step (#952).
+    const lost = lostNotice(step.events, this.project.view?.project)
     this.mirror(step.events)
+    if (lost) this.toast(lost)
     this.recorder?.ran(command, 'output' in step ? step.output : undefined, step.events)
     this.writePresets(step.events)
     if ('streamError' in step) {
@@ -1360,9 +1428,17 @@ export class Dispatcher {
    * the same one again only raises its count, so a burst never piles up. A report that is not a
    * refusal (a malformed command, a page bug) shows nothing.
    */
-  private showRefusal(report: RunReport) {
+  private showRefusal(report: RunReport, command?: Command) {
     if (report.status !== 'refused') return
-    const next = refusalOf(report.error)
+    // A detection source that would loop names the track chosen (#952); any other refusal its generic text.
+    const sidechain = command ? sidechainRefusal(command, report.error, this.project.view?.project) : null
+    // An edit of the time signature that would leave a later change inside a bar names its bar (#990).
+    const meter = command && !sidechain ? signatureRefusal(command, report.error, this.project.view?.project.meter) : null
+    this.toast(sidechain ?? meter ?? refusalOf(report.error))
+  }
+
+  /** One toast at a time (`showRefusal`): a refusal, or what a command did that the user did not ask for (#952). */
+  private toast(next: Omit<Refusal, 'count'>) {
     const shown = this.state.refusal
     const same = shown && shown.key === next.key && shown.whatKey === next.whatKey && shown.vars.max === next.vars.max
     this.state.refusal = { ...next, count: same ? shown.count + 1 : 1 }

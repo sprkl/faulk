@@ -16,6 +16,8 @@ export function clampClipRow(height: number, fallback: number = CLIP_ROW): numbe
   if (!Number.isFinite(height)) return fallback
   return Math.min(CLIP_ROW_MAX, Math.max(CLIP_ROW_MIN, Math.round(height)))
 }
+/** The height of a folded track's row (#198): one line, the `row-compact` token, lower than any height a track may be given. */
+export const FOLDED_ROW = 22
 /** The height of a lane's row. */
 export const LANE_ROW = 84
 /** The height of the row that adds a lane. */
@@ -47,7 +49,8 @@ export interface Layout {
 /**
  * The rows of the tracks, in order. `lanes` gives the ids of the lanes a track shows, in the order they are drawn; only
  * the tracks in `open` use it. `heightOf` gives the height of a track's row of clips (the track's own, kept in the project, or the one being dragged), else
- * `base` (the `lane` token); either is clamped to the bounds.
+ * `base` (the `lane` token); either is clamped to the bounds. A track in `folded` has one low row and none of its lanes,
+ * whatever its height and `open` say: unfolded, it has both again.
  */
 export function layoutOf(
   entries: readonly { id: string }[],
@@ -55,6 +58,7 @@ export function layoutOf(
   lanes: (trackId: string) => readonly string[],
   heightOf: (trackId: string) => number | undefined = () => undefined,
   base: number = CLIP_ROW,
+  folded: ReadonlySet<string> = new Set(),
 ): Layout {
   const rows: Row[] = []
   const trackTop: number[] = []
@@ -62,12 +66,13 @@ export function layoutOf(
   const fallback = clampClipRow(base)
   let top = 0
   entries.forEach((entry, track) => {
-    const height = clampClipRow(heightOf(entry.id) ?? fallback, fallback)
+    const low = folded.has(entry.id)
+    const height = low ? FOLDED_ROW : clampClipRow(heightOf(entry.id) ?? fallback, fallback)
     trackTop.push(top)
     trackHeight.push(height)
     rows.push({ kind: 'track', track, trackId: entry.id, top, height })
     top += height
-    if (!open.has(entry.id)) return
+    if (low || !open.has(entry.id)) return
     for (const lane of lanes(entry.id)) {
       rows.push({ kind: 'lane', track, trackId: entry.id, lane, top, height: LANE_ROW })
       top += LANE_ROW

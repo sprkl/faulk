@@ -4,7 +4,7 @@
  * Pure: the caller gives the translator, so the same words serve the arrangement and the piano roll.
  */
 
-import { PPQ, barTicks, beatTicks, type Signature } from '../views/transport/time'
+import { PPQ, barPositionOf, barTicks, beatTicks, signatureAt, type Meterish, type Signature } from '../views/transport/time'
 import type { MessageKey } from './i18n/app'
 
 export type GestureT = (key: MessageKey, vars?: Record<string, string | number>) => string
@@ -12,6 +12,8 @@ export type GestureT = (key: MessageKey, vars?: Record<string, string | number>)
 /** The labels of the snap settings a step is named by. */
 export interface SnapNames {
   bar: string
+  /** Half a bar, where it is longer than a beat (#194). */
+  halfBar?: string
   beat: string
   /** The piano roll's triplet steps (#711), named as its snap field names them: a quarter note in three, and in six. */
   eighthTriplet?: string
@@ -22,10 +24,10 @@ export interface SnapNames {
 const plain = (n: number): number => Number(n.toFixed(2))
 
 /** "Bar 3, beat 2.5" for the tick `tick` (bars and beats count from 1). */
-export function positionText(t: GestureT, sig: Signature, tick: number): string {
-  const bar = barTicks(sig)
+export function positionText(t: GestureT, m: Meterish, tick: number): string {
   const at = Math.max(0, tick)
-  return t('gesture.position', { bar: Math.floor(at / bar) + 1, beat: plain((at % bar) / beatTicks(sig) + 1) })
+  const p = barPositionOf(m, at)
+  return t('gesture.position', { bar: p.bar + 1, beat: plain(p.beat + 1 + p.ticks / beatTicks(signatureAt(m, at))) })
 }
 
 /** "Length 2 bars, 1.5 beats" for a span of `ticks` (a part at zero is left out, except when both are). */
@@ -68,6 +70,7 @@ export function snapText(t: GestureT, sig: Signature, step: number | null, names
     const bar = barTicks(sig)
     if (step === bar) name = names.bar
     else if (step === beat) name = names.beat
+    else if (step === bar / 2 && step > beat && names.halfBar) name = names.halfBar
     else if (step === PPQ / 3 && names.eighthTriplet) name = names.eighthTriplet
     else if (step === PPQ / 6 && names.sixteenthTriplet) name = names.sixteenthTriplet
     // Finer than a beat: as a fraction of a whole note (1/16 for a quarter of a quarter-note beat).

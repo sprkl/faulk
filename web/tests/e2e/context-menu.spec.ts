@@ -178,7 +178,7 @@ test('the menu is in French when the page is', async ({ page }) => {
   expect(seen.errors).toEqual([])
 })
 
-test('arrangement: a clip, the free part of a row and a track head have their actions; the ruler has none', async ({ page }) => {
+test('arrangement: a clip, the free part of a row and a track head have their actions; the ruler adds a marker', async ({ page }) => {
   test.setTimeout(120_000)
   const seen = await openRoll(page)
   await page.getByTestId('nav-arrangement').click()
@@ -188,8 +188,10 @@ test('arrangement: a clip, the free part of a row and a track head have their ac
   const box = (await arr.boundingBox())!
   const ppt = Number(await arr.getByTestId('timegrid').getAttribute('data-px-per-tick'))
 
-  // The ruler: nothing.
+  // The ruler: a marker there (#194).
   await page.mouse.click(box.x + 60, box.y + 8, { button: 'right' })
+  await expect(page.getByTestId('ctx-ruler-marker')).toBeVisible()
+  await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
 
   // The free part of the MIDI row: creating a clip there.

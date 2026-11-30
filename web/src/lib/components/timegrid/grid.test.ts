@@ -11,9 +11,12 @@ import {
   SNAP_SETTINGS,
   clampView,
   gridStep,
+  keyStepAt,
+  keyTargetAt,
   minPxPerTick,
   rulerMarks,
   scrollBy,
+  snapIn,
   snapStep,
   snapTick,
   tickToX,
@@ -219,6 +222,51 @@ describe('snapping', () => {
     }
   })
 
+  it('snaps to half a bar, whole in ticks, in every signature (#194)', () => {
+    for (const sig of SIGNATURES) {
+      const half = snapStep('half-bar', sig, 0.1) as number
+      expect(half, `${sig.numerator}/${sig.denominator}`).toBe(barTicks(sig) / 2)
+      expect(Number.isInteger(half)).toBe(true)
+      // Every bar line stays a snap point.
+      expect(snapTick(barTicks(sig) * 5 + 1, half)).toBe(barTicks(sig) * 5)
+    }
+    // Under changes of signature, counted from the change: 4/4 for two bars, then 3/4.
+    const changed = [
+      { tick: 0, signature: common },
+      { tick: 7680, signature: waltz },
+    ]
+    expect(snapIn(1900, 'half-bar', changed, 0.1)).toBe(1920)
+    expect(snapIn(7680 + 1300, 'half-bar', changed, 0.1)).toBe(7680 + 1440)
+    expect(snapIn(7680 + 2800, 'half-bar', changed, 0.1)).toBe(7680 + 2880)
+    expect(snapIn(7600, 'half-bar', changed, 0.1)).toBe(7680)
+  })
+
+  it('every mode holds at the project start, at the zoom limits and at the far end of a grid (#194)', () => {
+    for (const sig of SIGNATURES) {
+      const total = totalTicksOf(DEFAULT_TOTAL_BARS, sig)
+      const meter = [{ tick: 0, signature: sig }]
+      for (const px of [MIN_PX_PER_TICK, 0.02, 0.1, MAX_PX_PER_TICK]) {
+        for (const setting of SNAP_SETTINGS) {
+          const at = `${setting} ${sig.numerator}/${sig.denominator} ${px}`
+          for (const tick of [-1e9, -1, -0.4, 0, NaN]) expect(snapIn(tick, setting, meter, px), at).toBe(0)
+          const end = snapIn(total, setting, meter, px)
+          expect(Number.isInteger(end), at).toBe(true)
+          // The last bar line is a snap point of every mode, but for the bars by two, four... of a far zoom.
+          if (setting !== 'auto') expect(end, at).toBe(total)
+          const once = snapIn(1234.5, setting, meter, px)
+          expect(snapIn(once, setting, meter, px), at).toBe(once)
+        }
+        // Off moves by the tick, whatever the zoom; the fixed divisions do not follow it.
+        expect(snapIn(1234.4, 'off', meter, px)).toBe(1234)
+        expect(snapStep('beat', sig, px)).toBe(beatTicks(sig))
+      }
+      // Auto is finer at every step in, never coarser.
+      const steps = [MIN_PX_PER_TICK, 0.002, 0.005, 0.02, 0.05, 0.1, 0.5, MAX_PX_PER_TICK].map((px) => snapStep('auto', sig, px) as number)
+      for (let i = 1; i < steps.length; i++) expect(steps[i]!).toBeLessThanOrEqual(steps[i - 1]!)
+      expect(steps.at(-1)!).toBeLessThan(steps[0]!)
+    }
+  })
+
   it('auto follows the zoom, so snapping gets coarser as the grid zooms out', () => {
     expect(snapStep('auto', common, 0.1)).toBe(gridStep(common, 0.1))
     expect(snapStep('auto', common, 0.005)).toBeGreaterThan(snapStep('auto', common, 0.1) as number)
@@ -370,5 +418,71 @@ describe('the triplet snap of the piano roll (#711)', () => {
       const snapped = snapTick(xToTick(x, v), snapStep('eighth-triplet', common, v.pxPerTick))
       if (snapped >= v.scrollTick && snapped <= visibleRange(v, WIDTH)[1]) expect(marks.has(snapped), `x=${x}`).toBe(true)
     }
+  })
+})
+
+describe('keyStepAt (#1000)', () => {
+  const change = 24 * barTicks(common)
+  const meter = [
+    { tick: 0, signature: common },
+    { tick: change, signature: compound },
+  ]
+  const px = DEFAULT_PX_PER_TICK
+
+  it('steps one bar of the signature in force at the position, going later', () => {
+    expect(keyStepAt(meter, 'bar', px, change, 1)).toBe(barTicks(compound))
+    expect(keyStepAt(meter, 'bar', px, change - barTicks(common), 1)).toBe(barTicks(common))
+  })
+  it('going earlier, takes the bar that ends at the position', () => {
+    expect(keyStepAt(meter, 'bar', px, change, -1)).toBe(barTicks(common))
+    expect(keyStepAt(meter, 'bar', px, change + barTicks(compound), -1)).toBe(barTicks(compound))
+  })
+  it('follows the beat of the signature in force', () => {
+    expect(keyStepAt(meter, 'beat', px, change, 1)).toBe(beatTicks(compound))
+    expect(keyStepAt(meter, 'beat', px, change, -1)).toBe(beatTicks(common))
+  })
+  it('with the snap off, steps a bar', () => {
+    expect(keyStepAt(meter, 'off', px, change, 1)).toBe(barTicks(compound))
+  })
+  it('with a beat floor (the free cursor, #1003), never goes finer than a beat of the signature in force', () => {
+    // Auto at the default zoom is finer than a beat: the floor lifts it to the beat, of each signature.
+    expect(keyStepAt(meter, 'auto', px, 0, 1, true)).toBe(beatTicks(common))
+    expect(keyStepAt(meter, 'auto', px, change, 1, true)).toBe(beatTicks(compound))
+    expect(keyStepAt(meter, 'bar', px, change, 1, true)).toBe(barTicks(compound))
+    expect(keyStepAt(meter, 'off', px, change, 1, true)).toBe(barTicks(compound))
+    expect(keyTargetAt(meter, 'auto', px, change, 1, true)).toBe(change + beatTicks(compound))
+    expect(keyTargetAt(meter, 'off', px, change, 1, true)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'auto', px, change, -1, true)).toBe(change - beatTicks(common))
+  })
+  it('with one signature, is the starting step', () => {
+    expect(keyStepAt([{ tick: 0, signature: waltz }], 'bar', px, 5000, 1)).toBe(barTicks(waltz))
+  })
+})
+
+describe('keyTargetAt (#1000)', () => {
+  // 4/4 to bar 3 (tick 7680), then 6/8: the bars after it start at 7680 + k * 2880, not at multiples of 2880.
+  const change = 2 * barTicks(common)
+  const meter = [
+    { tick: 0, signature: common },
+    { tick: change, signature: compound },
+  ]
+  const px = DEFAULT_PX_PER_TICK
+
+  it('goes to the next bar line of the section, counted from its change', () => {
+    expect(keyTargetAt(meter, 'bar', px, change, 1)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'bar', px, change + barTicks(compound), 1)).toBe(change + 2 * barTicks(compound))
+  })
+  it('goes to the previous bar line, and over the change back into the 4/4 bars', () => {
+    expect(keyTargetAt(meter, 'bar', px, change + 2 * barTicks(compound), -1)).toBe(change + barTicks(compound))
+    expect(keyTargetAt(meter, 'bar', px, change + barTicks(compound), -1)).toBe(change)
+    expect(keyTargetAt(meter, 'bar', px, change, -1)).toBe(barTicks(common))
+  })
+  it('stops at the change going later, and never goes before 0', () => {
+    expect(keyTargetAt(meter, 'bar', px, change - 100, 1)).toBe(change)
+    expect(keyTargetAt(meter, 'bar', px, 0, -1)).toBe(0)
+  })
+  it('counts beats from the change too', () => {
+    expect(keyTargetAt(meter, 'beat', px, change, 1)).toBe(change + beatTicks(compound))
+    expect(keyTargetAt(meter, 'beat', px, change + 10, -1)).toBe(change)
   })
 })

@@ -33,7 +33,7 @@ function tone(seconds = 4, rate = 22050): Buffer {
 const WAV = tone()
 
 async function fakeCdn(page: Page) {
-  await page.route('https://cdn.jsdelivr.net/gh/sprkl/faulk-journey@main/tracks/**/track.mp3', (route) =>
+  await page.route('https://raw.githubusercontent.com/sprkl/faulk-journey/main/tracks/**/track.mp3', (route) =>
     route.fulfill({ status: 200, body: WAV, headers: { 'content-type': 'audio/wav', 'access-control-allow-origin': '*' } }),
   )
 }
@@ -62,13 +62,13 @@ for (const lang of ['en', 'fr'] as const) {
       await expect(a.locator('a[href*="faulk-journey/blob/main/tracks/"][href$="/sheet.md"]')).toHaveCount(1)
       await expect(a.locator('a[href$="/track.mid"]')).toHaveCount(1)
       await expect(a.locator('a[href^="https://github.com/sprkl/faulk/issues/362#issuecomment-"]')).toHaveCount(1)
-      // The day's project opens in Faulk (#497): the DAW, asked to open the pack on jsDelivr.
+      // The day's project opens in Faulk (#497): the DAW, asked to open the pack on the journey repository (raw.githubusercontent.com).
       const open = a.getByTestId('open-in-faulk')
       await expect(open).toHaveText(lang === 'en' ? 'Open in Faulk' : 'Ouvrir dans Faulk')
       const href = new URL((await open.getAttribute('href'))!, page.url())
       expect(href.pathname).toBe('/app')
       expect(href.searchParams.get('open')).toMatch(
-        /^https:\/\/cdn\.jsdelivr\.net\/gh\/sprkl\/faulk-journey@main\/tracks\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\/project\.faulkpack$/,
+        /^https:\/\/raw\.githubusercontent\.com\/sprkl\/faulk-journey\/main\/tracks\/\d{4}-\d{2}-\d{2}-[a-z0-9-]+\/project\.faulkpack$/,
       )
       await expect(a.locator('h2, h3').first()).not.toBeEmpty()
       // The style profile a run applied is said once, discreetly, by the entry that has one (#506).
@@ -218,7 +218,7 @@ test('journey: reduced motion switched on during playback drops the visualiser, 
 })
 
 test('journey: an audio file that fails says so and offers the link', async ({ page }) => {
-  await page.route('https://cdn.jsdelivr.net/gh/sprkl/faulk-journey@main/tracks/**/track.mp3', (route) => route.fulfill({ status: 404, body: '' }))
+  await page.route('https://raw.githubusercontent.com/sprkl/faulk-journey/main/tracks/**/track.mp3', (route) => route.fulfill({ status: 404, body: '' }))
   await page.goto('/en/journey')
   const first = players(page).nth(0)
   await first.locator('button[data-fk-play]').click()
@@ -289,9 +289,9 @@ test('journey: an unprefixed day page moves a French reader to /fr', async ({ pa
 test('journey: the section playing is marked, follows a seek, stays on pause and one track at a time (#851)', async ({ page }) => {
   const { errors } = watch(page)
   await fakeCdn(page)
-  // A track long enough to cross sections (any entry's form lasts well under 240 s).
-  const long = tone(240, 8000)
-  await page.route('https://cdn.jsdelivr.net/gh/sprkl/faulk-journey@main/tracks/**/track.mp3', (route) => {
+  // A track long enough to cross every section of the entry under test: made below from its form, before any play.
+  let long = tone(1, 8000)
+  await page.route('https://raw.githubusercontent.com/sprkl/faulk-journey/main/tracks/**/track.mp3', (route) => {
     // Byte ranges, like the CDN, so that the browser can seek far into the file.
     const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '')
     const headers = { 'content-type': 'audio/wav', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' }
@@ -306,11 +306,12 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   const form = page.locator(`[data-fk-form="${await first.getAttribute('data-fk-stage-id')}"]`)
   const current = form.locator('li[aria-current]')
   const bpm = Number(await form.getAttribute('data-bpm'))
-  const bars = await form.locator('li').evaluateAll((lis) => lis.map((li) => Number((li as HTMLElement).dataset.bars)))
-  const startOf = (i: number) => (bars.slice(0, i).reduce((a, b) => a + b, 0) * 4 * 60) / bpm
+  // The sections' lengths in beats: not always four a bar (the bar of 2/4 of Crue, #1012).
+  const bars = await form.locator('li').evaluateAll((lis) => lis.map((li) => Number((li as HTMLElement).dataset.beats)))
+  const startOf = (i: number) => (bars.slice(0, i).reduce((a, b) => a + b, 0) * 60) / bpm
   const audio = first.locator('audio')
-  // The seeks below stay inside the generated track.
-  expect(startOf(bars.length)).toBeLessThan(230)
+  // The seeks below stay inside the generated track: the form's length plus a margin.
+  long = tone(Math.ceil(startOf(bars.length)) + 10, 8000)
 
   // Nothing is marked before a play.
   await expect(current).toHaveCount(0)
@@ -344,6 +345,42 @@ test('journey: the section playing is marked, follows a seek, stays on pause and
   await audio.evaluate((a: HTMLAudioElement) => (a.currentTime = a.duration - 0.3))
   await expect(first).toHaveAttribute('data-state', 'idle')
   await expect(form.locator('li[aria-current]')).toHaveCount(0)
+  expect(errors).toEqual([])
+})
+
+test("journey: Crue's section with the bar of 2/4 is 62 beats, and the mark moves on to the next one in time (#1012)", async ({ page }) => {
+  const { errors } = watch(page)
+  await fakeCdn(page)
+  // A track long enough to reach the end of the section: 112 bpm, 62 + 16 + ... beats; two minutes is plenty for the sections before it.
+  const long = tone(240, 8000)
+  await page.route('https://raw.githubusercontent.com/sprkl/faulk-journey/main/tracks/**/track.mp3', (route) => {
+    const range = /bytes=(\d+)-(\d*)/.exec(route.request().headers()['range'] ?? '')
+    const headers = { 'content-type': 'audio/wav', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' }
+    if (!range) return route.fulfill({ status: 200, body: long, headers })
+    const from = Number(range[1])
+    const to = range[2] ? Math.min(Number(range[2]), long.length - 1) : long.length - 1
+    return route.fulfill({ status: 206, body: long.subarray(from, to + 1), headers: { ...headers, 'content-range': `bytes ${from}-${to}/${long.length}` } })
+  })
+  await page.goto('/en/journey')
+  await page.goto((await page.locator('a.permalink[href*="2026-11-29"]').first().getAttribute('href'))!)
+  const player = players(page).first()
+  const form = page.locator(`[data-fk-form="${await player.getAttribute('data-fk-stage-id')}"]`)
+  const items = form.locator('li')
+  const bpm = Number(await form.getAttribute('data-bpm'))
+  // The fifth section, bars 49 to 64, is 16 bars drawn and 62 beats played; the others are four a bar.
+  await expect(items.nth(4)).toHaveAttribute('data-bars', '16')
+  await expect(items.nth(4)).toHaveAttribute('data-beats', '62')
+  await expect(items.nth(3)).toHaveAttribute('data-beats', '64')
+  const startOfNext = (((8 + 8 + 16 + 16 + 16) * 4 - 2) * 60) / bpm
+  await player.locator('button[data-fk-play]').click()
+  await expect(player).toHaveAttribute('data-state', 'playing')
+  const audio = player.locator('audio')
+  // 0.2 s after the end of the fifth section: with four beats a bar the mark would still be on it for another second.
+  await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOfNext + 0.2)
+  await expect(items.nth(5)).toHaveAttribute('aria-current', 'true')
+  // 0.2 s before it, the fifth section is still the one marked.
+  await audio.evaluate((a: HTMLAudioElement, t) => (a.currentTime = t), startOfNext - 0.2)
+  await expect(items.nth(4)).toHaveAttribute('aria-current', 'true')
   expect(errors).toEqual([])
 })
 

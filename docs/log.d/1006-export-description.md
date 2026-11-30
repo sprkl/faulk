@@ -1,0 +1,2 @@
+2026-11-29
+* **Update** (#1006): the description of `project.export_audio` (and so its MCP tool and the generated schema) says where the render runs: the page's Worker in Web mode, the helper in Boost mode when it holds the project's folder (#319), the page again otherwise; `03-stockage-local.md` § 5.11 and the MVP split no longer say the render is always in the page or that audio clips are not heard in Boost. No behaviour change.

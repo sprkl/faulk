@@ -68,8 +68,8 @@ export class UiStore {
     this.editedPlacement = placement
   }
   /**
-   * What undo or redo just did, in words (#494), for the live regions of the timeline and the piano roll; `n` counts
-   * the messages so that the same words twice are said twice. Set by `announceHistory`.
+   * What undo or redo just did, in words (#494), or an action on every track from a menu (#198), for the live regions of the
+   * timeline and the piano roll; `n` counts the messages so that the same words twice are said twice. Set by `announceHistory`.
    */
   historySaid = $state<{ text: string; n: number }>({ text: '', n: 0 })
   announceHistory(text: string) {
@@ -140,6 +140,12 @@ export class UiStore {
   }
   /** The clips selected in the arrangement (#926), published by the timeline for the command palette: a placement and the clip it plays. */
   pickedPlacements = $state.raw<readonly { id: string; clip: string }[]>([])
+  /**
+   * The placements a scene just sent from the grid made (#987): a one-shot request that the timeline selects them
+   * (and brings the first into view) when it shows them. `ArrangementView` takes it with its own effect; a request
+   * for placements that no longer exist (an undo before the timeline opened) selects nothing and waits: identifiers are never reused.
+   */
+  pendingPick = $state.raw<readonly string[] | null>(null)
   /** The clip open in the piano roll and its selected notes (#926), published by the roll for the command palette. */
   rollSelection = $state.raw<{ clip: string | null; notes: readonly Note[] }>({ clip: null, notes: [] })
   /** The "Go to" field (#554) is open: a bar, or a bar and a beat, to put the playhead on. Page state, not project state. */
@@ -297,6 +303,11 @@ export class UiStore {
     this.keepSoon()
   }
 
+  /** Drops what was kept under `id`: it lives elsewhere now. */
+  forget(id: string) {
+    if (this.memory.delete(id)) this.keepSoon()
+  }
+
   // --- each project's layout (#473) -------------------------------------------------------------------
   /** The project whose layout the memory and the view are; `null` before one is known. */
   private project: string | null = null
@@ -399,6 +410,28 @@ export class UiStore {
    * consumes it with `takePlacedRequest()`; a second request before the first is consumed replaces it.
    */
   placedRequest = $state<string[] | null>(null)
+
+  /**
+   * The clip last picked in the grid, the timeline or the Clips panel (#1008), for the command palette's audio clip commands:
+   * an audio clip is open in no editor. It may be a MIDI clip, or one the project no longer has: the reader checks.
+   */
+  pickedAudioClip = $state.raw<string | null>(null)
+  /** A one-shot request that the Clips panel bring the row of a clip into view and give it the focus (#1008). */
+  audioClipRequest = $state.raw<string | null>(null)
+
+  /** Shows an audio clip where its gain and its loop are set: its row of the Clips panel (its track is the selected one). */
+  showAudioClip(clip: string) {
+    this.pickedAudioClip = clip
+    this.audioClipRequest = clip
+    this.showPanel('clips')
+  }
+
+  /** Reads and clears the pending clip request: its id, or `null` when none was pending. */
+  takeAudioClipRequest(): string | null {
+    const clip = this.audioClipRequest
+    this.audioClipRequest = null
+    return clip
+  }
 
   /** Asks the arrangement to select and focus these placements, once. */
   showPlaced(ids: string[]) {

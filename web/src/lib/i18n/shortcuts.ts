@@ -28,6 +28,9 @@ export const shortcuts = defineFeature(
     'shortcut.help': 'Open this list',
     'shortcut.goTo': 'Go to a bar, a bar.beat or a bar.beat.sixteenth: put the playhead there',
     'shortcut.palette': 'Open the command palette: find any command by typing and run it',
+    'shortcut.timeInsert': 'Insert time, a gap of bars in the whole song: no key, use the command palette or “Insert bars…” in the arrangement’s “…” menu',
+    'shortcut.timeDelete':
+      'Delete time, cut bars out of the whole song: no key, use the command palette or “Delete selected bars” in the arrangement’s “…” menu',
     'shortcut.playheadCursor': 'Put the playhead at the free cursor (Enter on the ruler row, reached with Up from the first track)',
     'shortcut.markerMove': 'On a section marker: move it by the snap step (a bar with the snap off)',
     'shortcut.tab': 'Go to the next or previous control',
@@ -50,7 +53,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
     'shortcut.clipDuplicateLinked': 'Copy the selected clips right after them, linked: editing one changes every copy',
     'shortcut.clipRepeat': 'Repeat the selected clip, linked, end to end up to the end of a bar',
-    'shortcut.clipLengthen': 'Lengthen the selected clip to the end of a bar, in one go',
+    'shortcut.clipLengthen': 'Lengthen the selected clips to the end of a bar, in one go',
     'shortcut.cursorFree': 'Free the cursor at the clip or note (Esc again: clear the selection)',
     'shortcut.cursorMove': 'Move the free cursor by the snap (a beat at least) or a track',
     'shortcut.cursorBar': 'Move the free cursor by a bar',
@@ -58,6 +61,10 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Delete the selection',
     'shortcut.rename': 'Rename the track or clip',
     'shortcut.renameProject': 'Rename the project (its name in the top bar focused)',
+    'shortcut.trackFold': 'Fold or unfold the selected track',
+    'shortcut.trackFoldAll': 'Fold or unfold all tracks',
+    'shortcut.trackTaller': 'Make the selected track taller',
+    'shortcut.trackShorter': 'Make the selected track shorter',
     'shortcut.laneVolume': 'On a selected track row: type its volume',
     'shortcut.laneHeight': 'On a row’s height handle: resize it, or Enter for the default',
     'shortcut.lanePoint': 'On an automation lane or one of its points: add a point at the playhead, then type its value',
@@ -88,6 +95,8 @@ export const shortcuts = defineFeature(
     'shortcut.noteVelocity': 'Change the velocity of the selection by 10 (Shift: by 1)',
     'shortcut.stepEntry':
       'Step entry on or off: the letters of musical typing then write notes at the free cursor instead of playing, from clip to clip and track to track until Alt+E or Escape switches it off',
+    'shortcut.clipPlacement':
+      'Go to the arrangement, on the open clip’s placement (the one it was opened from, else the nearest to the playhead): selected, in sight and with the keyboard focus',
     'shortcut.stepRest': 'In step entry: a rest, the cursor moves on without writing ({rest})',
     'shortcut.stepLengthen': 'In step entry: lengthen the last step by the note length chosen in the toolbar, whatever the snap ({lengthen})',
     'shortcut.stepBack': 'In step entry: remove the last step written and put the cursor back (instead of removing the selection)',
@@ -134,6 +143,10 @@ export const shortcuts = defineFeature(
     'shortcut.help': 'Ouvrir cette liste',
     'shortcut.goTo': 'Aller à une mesure, une mesure.temps ou une mesure.temps.double-croche : y placer la tête de lecture',
     'shortcut.palette': 'Ouvrir la palette de commandes : trouver une commande en tapant, puis l’exécuter',
+    'shortcut.timeInsert':
+      'Insérer du temps, un vide de mesures dans tout le morceau : pas de touche, passe par la palette de commandes ou par « Insérer des mesures… » dans le menu « … » de l’arrangement',
+    'shortcut.timeDelete':
+      'Supprimer du temps, retirer des mesures de tout le morceau : pas de touche, passe par la palette de commandes ou par « Supprimer les mesures sélectionnées » dans le menu « … » de l’arrangement',
     'shortcut.playheadCursor': 'Placer la tête de lecture au curseur libre (Entrée sur la ligne de la règle, atteinte avec Haut depuis la première piste)',
     'shortcut.markerMove': 'Sur un repère de section : le déplacer du pas de la grille (une mesure sans grille)',
     'shortcut.tab': 'Aller au contrôle suivant ou précédent',
@@ -156,7 +169,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
     'shortcut.clipDuplicateLinked': 'Copier les clips sélectionnés juste après eux, en lié : modifier un clip change toutes les copies',
     'shortcut.clipRepeat': 'Répéter le clip sélectionné, en lié, bout à bout jusqu’à la fin d’une mesure',
-    'shortcut.clipLengthen': 'Allonger le clip sélectionné jusqu’à la fin d’une mesure, en un geste',
+    'shortcut.clipLengthen': 'Allonger les clips sélectionnés jusqu’à la fin d’une mesure, en un geste',
     'shortcut.cursorFree': 'Libérer le curseur sur le clip ou la note (Échap encore : vider la sélection)',
     'shortcut.cursorMove': 'Déplacer le curseur libre d’un pas d’accroche (un temps au moins) ou d’une piste',
     'shortcut.cursorBar': 'Déplacer le curseur libre d’une mesure',
@@ -164,6 +177,10 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Supprimer la sélection',
     'shortcut.rename': 'Renommer la piste ou le clip',
     'shortcut.renameProject': 'Renommer le projet (son nom dans la barre du haut ayant le focus)',
+    'shortcut.trackFold': 'Replier ou déplier la piste sélectionnée',
+    'shortcut.trackFoldAll': 'Replier ou déplier toutes les pistes',
+    'shortcut.trackTaller': 'Agrandir la piste sélectionnée',
+    'shortcut.trackShorter': 'Réduire la piste sélectionnée',
     'shortcut.laneVolume': 'Sur la ligne d’une piste sélectionnée : taper son volume',
     'shortcut.laneHeight': 'Sur la poignée de hauteur d’une ligne : la redimensionner, ou Entrée pour la hauteur par défaut',
     'shortcut.lanePoint': 'Sur un couloir d’automation ou l’un de ses points : poser un point à la tête de lecture, puis taper sa valeur',
@@ -196,6 +213,8 @@ export const shortcuts = defineFeature(
     'shortcut.noteVelocity': 'Changer la vélocité de la sélection de 10 (Maj : de 1)',
     'shortcut.stepEntry':
       'Saisie pas à pas activée ou non : les lettres de la saisie musicale écrivent alors des notes au curseur libre au lieu de jouer, d’un clip et d’une piste à l’autre jusqu’à ce qu’Alt+E ou Échap l’arrête',
+    'shortcut.clipPlacement':
+      'Aller dans l’arrangement, sur le placement du clip ouvert (celui d’où il a été ouvert, sinon le plus proche de la tête de lecture) : sélectionné, visible et avec le focus clavier',
     'shortcut.stepRest': 'En saisie pas à pas : un silence, le curseur avance sans rien écrire ({rest})',
     'shortcut.stepLengthen':
       'En saisie pas à pas : allonger le dernier pas de la longueur de note choisie dans la barre d’outils, quel que soit le magnétisme ({lengthen})',

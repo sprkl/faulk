@@ -7,7 +7,6 @@
    */
   import { onDestroy, onMount, tick, untrack } from 'svelte'
   import {
-    barStart,
     createClipAt,
     deletePlacements,
     deleteTime,
@@ -34,46 +33,64 @@
     DEFAULT_TOTAL_BARS,
     SNAP_SETTINGS,
     clampView,
+    snapBy,
+    snapIn,
     snapStep,
-    snapTick,
+    keyStepAt,
+    keyTargetAt,
+    type Snap,
     tickToX,
     totalTicksOf,
     visibleRange,
     xToTick,
     zoomAt,
-    type SnapSetting,
     type View,
   } from '../../lib/components/timegrid/grid'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import { arrangementShortcut, isTextTarget, lengthenShortcut, repeatShortcut } from '../../lib/keyboard'
   import { ARRANGEMENT_GESTURES } from '../../lib/palette-gestures'
-  import { MASTER_COLOR, MIN_GAIN_DB, isMidi, trackColor, trackLabel, type DragHooks } from '../../lib/project/tracks'
+  import { MASTER_COLOR, MIN_GAIN_DB, TRACK_COLORS, hueKey, isMidi, trackColor, trackLabel, type DragHooks } from '../../lib/project/tracks'
   import { offTimeline } from '../../lib/off-timeline'
   import { backTrackToArrangement } from '../../lib/scene-commands'
   import { useStores } from '../../lib/stores'
   import { MASTER } from '../../lib/stores/automated.svelte'
   import { MASTER_METER } from '../../lib/stores'
   import { inGroup as inHistoryGroup, runAll } from '../../lib/history-group'
-  import { moveTrack, selectTrack } from '../../lib/track-commands'
+  import { foldTrack, moveTrack, selectTrack, setTrackHeight } from '../../lib/track-commands'
+  import { allHeightItems, foldAll } from '../../lib/track-menu'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
-  import { parseSnap } from '../piano-roll/roll'
-  import { MAX_GOTO_BAR, PPQ, barTicks, beatTicks } from '../transport/time'
+  import { parseSnap, setSnap } from '../../lib/snap'
   import {
-    cursorJumpKey,
-    itemAt,
-    moveCursor,
-    rovingKey,
-    step as stepItem,
-    timelineCursorStep,
-    zoomKey,
-    type Cursor,
-    type Direction,
-    type RovingKey,
-  } from '../../lib/roving'
+    MAX_GOTO_BAR,
+    barCeilOf,
+    barFloorOf,
+    barNumberOf,
+    barPositionOf,
+    barStartOf,
+    barTicks,
+    barsUntil,
+    beatTicks,
+    hasChanges,
+    isBarStart,
+    signatureAt,
+    signatureBefore,
+  } from '../transport/time'
+  import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
+  import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
-  import { addMarker, deleteMarker, moveMarker, renameMarker } from '../../lib/arrangement-commands'
+  import {
+    addMarker,
+    deleteMarker,
+    moveKeyChange,
+    moveMarker,
+    removeKeyChange,
+    renameMarker,
+    setKeyChange,
+    setMarkerColor,
+  } from '../../lib/arrangement-commands'
+  import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
   import {
     blocksOf,
     clampScrollY,
@@ -82,6 +99,7 @@
     copyShift,
     landingOn,
     repeatCovers,
+    loops,
     freeRows,
     hitBlock,
     isFree,
@@ -123,7 +141,8 @@
     yOfPos,
     type Delta,
   } from './automation/gestures'
-  import { CLIP_ROW, CLIP_ROW_MIN, clampClipRow, layoutOf, rowsBetween, type Row } from './automation/layout'
+  import { laneBase as readLaneBase, presetHeight, stepPreset } from './track-heights'
+  import { CLIP_ROW, CLIP_ROW_MIN, layoutOf, rowsBetween, type Row } from './automation/layout'
   import LaneHeader from './LaneHeader.svelte'
   import { dragsFiles, dropTarget } from '../../lib/browser/dnd'
   import { isAudioFile, placeOnLane } from '../../lib/browser/audio-drop'
@@ -132,20 +151,7 @@
   import { putItem } from '../../lib/browser/put'
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
-  import {
-    CURVE_CODE,
-    POINT_CODE,
-    RAMP_CODE,
-    entryIndex,
-    goIndex,
-    laneKey,
-    nextShape,
-    nudgedTick,
-    pointKey,
-    rampPlan,
-    shapeAt,
-    stepValue,
-  } from './automation/keys'
+  import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
   import { SHAPE_NAMES } from './automation/shapes'
   import {
     lanesOf,
@@ -261,7 +267,10 @@
   const waveforms = $derived(blocks.map((b) => (b.audio ? peaks.of(b.audio.media).state : '')).join())
   /** The tracks that make no sound: muted, or silenced by another track's solo. */
   const silent = $derived(new Set(entries.filter((e) => e.track.mixer.mute || project.silencedBySolo(e.id)).map((e) => e.id)))
+  /** The meter (#990): the starting signature and the changes after it; the ruler, the snap and every bar said follow it. */
+  const meter = $derived(project.view?.project.meter ?? [])
   const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
+  /** The starting signature's bar: a size for fitting the view, not a place in the song, nor a keyboard step (those follow the signature in force: `keyTargetAt`, `signatureAt`). */
   const bar = $derived(barTicks(signature))
   /** The tick of the last point of any lane: a lane may reach further than the clips (an agent, a fade-out), and must stay in reach. */
   const lastPoint = $derived.by(() => {
@@ -273,22 +282,27 @@
     }
     return last
   })
-  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, Math.ceil(Math.max(lastEnd(blocks), lastPoint) / bar) + SPARE_BARS))
+  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, Math.max(lastEnd(blocks), lastPoint)) + SPARE_BARS))
   const transport = $derived(project.view?.project.transport ?? null)
   /** The section markers (#473), in timeline order. */
   const markers = $derived<MarkerView[]>(
     Object.entries(project.view?.project.markers ?? {})
-      .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name }] : []))
+      .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name, color: m.color ?? null }] : []))
       .sort((a, b) => a.tick - b.tick || (a.id < b.id ? -1 : 1)),
   )
-  /** Where the song ends: its last clip, automation point or marker. */
-  const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0))
+  /** The key changes (#953), in timeline order, each with its short key name ("Dm", "F"). */
+  const keyChanges = $derived(
+    (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleShort(c.scale ?? null, t) })),
+  )
+  /** The time-signature changes (#990), in timeline order, each with its bar and its short name ("6/8"). */
+  const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
+  /** Where the song ends: its last clip, automation point, marker, key or time-signature change. */
+  const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0, sigChanges.at(-1)?.tick ?? 0))
 
   // View state.
-  // The snap is kept for the session across every view change (#925): the view is built again when another view is shown,
-  // so it is recalled (the piano roll does the same, #835). It comes back with the project's layout, "Auto" for a new one.
-  let snap = $state<SnapSetting>(untrack(() => parseSnap(ui.recall<string>('arrangement-snap'))))
-  $effect(() => ui.remember('arrangement-snap', snap, layoutRev))
+  // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
+  // "Auto" for a new one; an agent sets it like the user.
+  const snap = $derived(project.snap.arrangement)
   // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
@@ -320,8 +334,10 @@
   /** Whether the view follows the play position while the transport runs. A hand scroll ends it; Follow or the next Play restores it. */
   let follow = $state(true)
 
-  const shown = $derived(clampView(view, stageW, totalBars * bar))
+  const shown = $derived(clampView(view, stageW, totalTicksOf(totalBars, meter)))
   const step = $derived(snapStep(snap, signature, shown.pxPerTick))
+  /** How the gestures snap (#990): the step of tick 0 without a change, else the bars and beats of the section in force. */
+  const snapper = $derived<Snap>(!hasChanges(meter) || step === null ? step : (tick: number) => snapIn(tick, snap, meter, shown.pxPerTick))
   // --- the automation lanes (AM-4) -----------------------------------------------------------------
   // Which tracks show their lanes is the page's view state; the lanes themselves are in the project.
   // The open lanes of the project's layout, kept to the tracks it still has (and the master).
@@ -361,8 +377,10 @@
     param: (d, p) => deviceText(ui.lang, labelKey(d, p.key)) ?? p.key,
     choice: (d, key) => deviceText(ui.lang, labelKey(d, key)) ?? key,
   })
+  /** The tracks folded to one line (#198, session state): their lanes are out of reach; `open` keeps them for the unfolding. The master has no fold. */
+  const folded = $derived(new Set<string>(project.folded))
   /** The lanes each unfolded track (and the master) shows. */
-  const shownLanes = $derived(new Map(allEntries.map((e) => [e.id, open.has(e.id) ? lanesOf(e.track, labels) : ([] as LaneInfo[])])))
+  const shownLanes = $derived(new Map(allEntries.map((e) => [e.id, open.has(e.id) && !folded.has(e.id) ? lanesOf(e.track, labels) : ([] as LaneInfo[])])))
   /** The master row's height: the `row` token (28 px), the lowest a track's row goes. */
   const MASTER_ROW = CLIP_ROW_MIN
   // The rows' height: the `lane` token of the stylesheet (44 px, 28 px in the compact density), else each track's own, kept in the project (#471, #490).
@@ -375,11 +393,12 @@
       // The master holds no clips: its row stays at the control line's height, so that 16 tracks and the master fit at 1080p.
       (id) => (id === MASTER ? MASTER_ROW : ui.laneHeightPreview?.track === id ? ui.laneHeightPreview.height : (trackHeightOf(id) ?? undefined)),
       laneBase,
+      folded,
     ),
   )
   // Read again when the density changes (`data-density` on the page's root or body), so that the compact rows follow.
   $effect(() => {
-    const read = () => (laneBase = clampClipRow(parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--fk-lane'))))
+    const read = () => (laneBase = readLaneBase())
     read()
     const observer = new MutationObserver(read)
     for (const node of [document.documentElement, document.body]) observer.observe(node, { attributes: true, attributeFilter: ['data-density'] })
@@ -426,7 +445,28 @@
     ui.pickedPlacements = selection.map((b) => ({ id: b.id, clip: b.clip }))
     return () => (ui.pickedPlacements = [])
   })
+  // The palette's audio clip commands act on the clip last picked (#1008): a selection that changes picks its one clip, or none.
+  let pickedIds = ''
+  $effect(() => {
+    const ids = selection.map((b) => b.id).join(' ')
+    if (ids === pickedIds) return
+    pickedIds = ids
+    if (selection.length > 0) ui.pickedAudioClip = selection.length === 1 ? selection[0]!.clip : null
+  })
   const selectedIds = $derived(new Set(selection.map((b) => b.id)))
+  // The placements a scene just sent from the grid made (#987): selected as soon as the timeline holds them, the first brought
+  // into view. A request none of whose placements exist (an undo before the timeline opened) waits: identifiers are never reused.
+  $effect(() => {
+    const wanted = ui.pendingPick
+    if (!wanted) return
+    const found = blocks.filter((b) => wanted.includes(b.id))
+    // Kept until some of them show: the project may be read a moment after the send, and identifiers are never reused.
+    if (found.length === 0) return
+    ui.pendingPick = null
+    picked = new Set(found.map((b) => b.id))
+    const first = [...found].sort((x, y) => x.start - y.start || x.row - y.row)[0]
+    if (first) void focusItem(first.id)
+  })
   /** The selected points, kept to the points the lane still has, earliest first. */
   const autoSel = $derived.by(() => {
     const pick = autoPick
@@ -463,7 +503,7 @@
   const drawnNow = $derived.by<{ span: { start: number; length: number }; ghost: Block } | null>(() => {
     const g = gesture
     if (g?.kind !== 'draw' || !g.moved) return null
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     const entry = entries[g.row]
     if (!span || !entry) return null
     const ghost: Block = {
@@ -506,16 +546,16 @@
     if (g.kind === 'resize' && g.to !== null) return new Set([g.grabbed.id])
     return new Set()
   })
+  /** The names of the steps the labels near the pointer say. */
+  const snapNames = $derived({ bar: t('pianoRoll.snap.bar'), halfBar: t('pianoRoll.snap.half-bar'), beat: t('pianoRoll.snap.beat') })
   /** The label near the pointer during a move or a resize (#612): the position or the length, the snap, the key that frees it. */
   const gestureLines = $derived.by<string[] | null>(() => {
     const g = gesture
-    const names = {
-      bar: t('pianoRoll.snap.bar'),
-      beat: t('pianoRoll.snap.beat'),
-    }
+    const names = snapNames
     // A clip being drawn (#615): its length, the snap, the key that frees it.
     if (g?.kind === 'draw' && g.moved && pointer && drawnNow) {
-      const lines = [lengthText(t, signature, drawnNow.span.length), snapText(t, signature, g.free ? null : step, names)]
+      const here = signatureAt(meter, drawnNow.span.start)
+      const lines = [lengthText(t, here, drawnNow.span.length), snapText(t, here, g.free ? null : stepAt(drawnNow.span.start), names)]
       if (!g.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
       return lines
     }
@@ -523,8 +563,8 @@
     const first = g.kind === 'resize' ? ghosts[0] : ghosts.find((b) => b.id === g.grabbed.id)
     if (!first) return null
     const lines = [
-      g.kind === 'resize' ? lengthText(t, signature, first.end - first.start) : positionText(t, signature, first.start),
-      snapText(t, signature, pointer.free ? null : step, names),
+      g.kind === 'resize' ? lengthText(t, signatureAt(meter, first.start), first.end - first.start) : positionText(t, meter, first.start),
+      snapText(t, signatureAt(meter, first.start), pointer.free ? null : stepAt(first.start), names),
     ]
     if (!pointer.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
     return lines
@@ -561,9 +601,10 @@
   function insertBarsFromDialog(count: number) {
     inserting = false
     barCount = count
-    const at = timeSel ? timeSel.start : barStart(position ?? 0, bar)
+    const at = timeSel ? timeSel.start : barFloorOf(meter, position ?? 0)
     timeSel = null
-    run(insertTime(at, count * bar))
+    // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
+    run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -607,7 +648,7 @@
   })
 
   // --- following the play position, the scrollbar and the zoom -----------------------------------------
-  const totalTicks = $derived(totalTicksOf(totalBars, signature))
+  const totalTicks = $derived(totalTicksOf(totalBars, meter))
   /** Share of the window kept before the play position when the view turns the page. */
   const PAGE_LEAD = 0.05
   const ZOOM_STEP = 1.25
@@ -677,7 +718,7 @@
   /** The tick the playhead stands on: a jump not reported yet, else the report's, else the start. */
   const headTick = () => Math.max(0, jumpedTo ?? shownTick ?? 0)
   function addMarkerHere() {
-    run(addMarker(Math.floor(headTick() / bar) * bar))
+    run(addMarker(barFloorOf(meter, headTick())))
   }
   /** Puts the playhead on a tick (`transport.seek`); the next marker jump starts from there even before the engine reports it. */
   function placeHead(tick: number) {
@@ -689,7 +730,10 @@
     jumpTimer = setTimeout(() => (jumpedTo = null), 1000)
   }
   /** Bar and beat (from 1) of a tick, for what the live region says. */
-  const barBeat = (tick: number) => ({ bar: Math.floor(tick / bar) + 1, beat: Number(((tick % bar) / beatTicks(signature) + 1).toFixed(2)) })
+  const barBeat = (tick: number) => {
+    const p = barPositionOf(meter, tick)
+    return { bar: p.bar + 1, beat: Number((p.beat + 1 + p.ticks / beatTicks(signatureAt(meter, tick))).toFixed(2)) }
+  }
   function jumpMarker(direction: 1 | -1) {
     const from = headTick()
     const to = markerJump(markers, from, direction, lastMarker)
@@ -697,7 +741,7 @@
     placeHead(to.tick)
     lastMarker = to.id
     if (stageW > 0) view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to.tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
-    announce(t('arrangement.markerSaid', { name: to.name, bar: Math.floor(to.tick / bar) + 1 }))
+    announce(t('arrangement.markerSaid', { name: to.name, bar: barNumberOf(meter, to.tick) }))
   }
   /** The marker being renamed, and the text typed. */
   let renaming = $state<{ id: string; text: string } | null>(null)
@@ -710,7 +754,7 @@
   }
   /** Moves a marker by the snap step, earlier or later (Alt+Left and Alt+Right, #554, and the marker's menu), so a section can be placed without the mouse. */
   function nudgeMarker(marker: MarkerView, direction: 1 | -1) {
-    const to = Math.max(0, marker.tick + direction * nudge)
+    const to = Math.max(0, marker.tick + direction * nudgeAt(marker.tick, direction))
     if (to === marker.tick) return announce(t('arrangement.saidCannotMove'))
     run(moveMarker(marker.id, to))
     // Out of sight, the view follows it: the button would be removed with the focus on it.
@@ -729,11 +773,38 @@
   }
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
+    markerDrag = null
+    const { clientX, clientY } = event
+    // The sixteen hues of the tracks and "No colour": the current one ticked. Read again from the project at each opening.
+    const hues = (): MenuItem[] => [
+      {
+        id: 'marker-color-none',
+        label: t('palette.noColor'),
+        detail: marker.color === null ? '✓' : undefined,
+        run: () => run(setMarkerColor(marker.id, null)),
+      },
+      ...TRACK_COLORS.map((color) => {
+        const key = hueKey(color)
+        return {
+          id: `marker-color-${color.slice(1)}`,
+          label: key ? t(key) : color,
+          swatch: color,
+          detail: color === marker.color?.toLowerCase() ? '✓' : undefined,
+          run: () => run(setMarkerColor(marker.id, color)),
+        }
+      }),
+    ]
     ui.openMenu(
       event,
       [
         { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarker(marker) },
         { id: 'marker-rename', label: t('arrangement.markerEdit'), shortcut: chordText(['F2']), run: () => (renaming = { id: marker.id, text: marker.name }) },
+        {
+          id: 'marker-color',
+          label: t('tracks.menu.color'),
+          swatch: marker.color ?? undefined,
+          run: () => ui.openMenuAt(clientX, clientY, hues(), t('arrangement.markerColorTitle')),
+        },
         { id: 'marker-earlier', label: t('arrangement.markerEarlier'), shortcut: chordText(['Alt', '←']), separator: true, run: () => nudgeMarker(marker, -1) },
         { id: 'marker-later', label: t('arrangement.markerLater'), shortcut: chordText(['Alt', '→']), run: () => nudgeMarker(marker, 1) },
         {
@@ -747,7 +818,117 @@
       t('arrangement.markerMenu', { name: marker.name }),
     )
   }
+  // --- a marker dragged on the ruler (#194) ---
+  /**
+   * The marker under a press: the tick it stood on, the pointer's tick at the press, and where it would land (the arrangement's
+   * snap; Ctrl free). `moved` past the drag threshold: before it, the press is a click.
+   */
+  let markerDrag = $state.raw<{
+    id: string
+    tick: number
+    grab: number
+    startX: number
+    x: number
+    y: number
+    to: number
+    free: boolean
+    moved: boolean
+  } | null>(null)
+  /** The markers as drawn: the dragged one where it would land. */
+  const shownMarkers = $derived.by(() => {
+    const d = markerDrag
+    return d?.moved ? markers.map((m) => (m.id === d.id ? { ...m, tick: d.to } : m)) : markers
+  })
+  /** The label near the pointer while a marker is dragged: its place, the snap, the key that frees it. */
+  const markerLines = $derived.by(() => {
+    const d = markerDrag
+    if (!d?.moved) return null
+    const lines = [positionText(t, meter, d.to), snapText(t, signatureAt(meter, d.to), d.free ? null : stepAt(d.to), snapNames)]
+    if (!d.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
+    return lines
+  })
+  // A change of the marker under the drag (undo, an agent, another project) ends it.
+  $effect(() => {
+    const d = markerDrag
+    if (d && markers.find((m) => m.id === d.id)?.tick !== d.tick) markerDrag = null
+  })
+  function onMarkerDown(event: PointerEvent, marker: MarkerView) {
+    event.stopPropagation()
+    if (event.button !== 0 || gesture || !stage) return
+    const button = event.currentTarget as HTMLElement
+    button.setPointerCapture(event.pointerId)
+    // Not every browser focuses a pressed button: Escape must reach it.
+    button.focus({ preventScroll: true })
+    const { x, y } = local(event)
+    markerDrag = { id: marker.id, tick: marker.tick, grab: xToTick(x, shown), startX: x, x, y, to: marker.tick, free: false, moved: false }
+  }
+  function onMarkerMove(event: PointerEvent) {
+    const d = markerDrag
+    if (!d) return
+    // The button went up without a word (another window, a replaced element): the drag is over.
+    if (!(event.buttons & 1)) return void (markerDrag = null)
+    const { x, y } = local(event)
+    const free = fineKey(event)
+    const to = Math.min(MAX_TICK, snapAt(d.tick + xToTick(x, shown) - d.grab, stepOf(event)))
+    markerDrag = { ...d, x, y, to, free, moved: d.moved || Math.abs(x - d.startX) >= DRAG_SLOP_PX }
+  }
+  /** A press that stayed under the threshold is a click (the playhead goes there); a longer one drops the marker. */
+  function onMarkerUp(event: PointerEvent, marker: MarkerView) {
+    if (event.button !== 0) return
+    const d = markerDrag
+    markerDrag = null
+    if (!d || d.id !== marker.id) return
+    if (!d.moved) return goToMarker(marker)
+    if (d.to === d.tick || !run(moveMarker(d.id, d.to))) return
+    announce(t('arrangement.saidMarkerMoved', { name: marker.name, ...barBeat(d.to) }))
+  }
+  /** The entries of the list of markers: each puts the playhead on one and shows it. */
+  const markerItems = (): MenuItem[] =>
+    markers.map((m) => ({
+      id: `marker-go-${m.id}`,
+      testid: 'ctx-marker-go',
+      label: m.name,
+      swatch: m.color ?? undefined,
+      detail: positionText(t, meter, m.tick),
+      run: () => {
+        goToMarker(m)
+        revealTick(m.tick)
+        announce(t('arrangement.markerSaid', { name: m.name, bar: barNumberOf(meter, m.tick) }))
+      },
+    }))
+  /** The right click on the free part of the ruler: a marker at the pointer, on the snap (Ctrl free), or going to one. */
+  function rulerContext(event: MouseEvent, x: number) {
+    const at = Math.min(MAX_TICK, snapAt(xToTick(x, shown), stepOf(event)))
+    const { clientX, clientY } = event
+    ui.openMenu(
+      event,
+      [
+        {
+          id: 'ruler-marker',
+          label: t('arrangement.addMarkerHere'),
+          detail: positionText(t, meter, at),
+          run: () => {
+            if (run(addMarker(at))) announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+          },
+        },
+        {
+          id: 'ruler-markers',
+          label: t('arrangement.goToMarker'),
+          disabled: markers.length === 0,
+          run: () => ui.openMenuAt(clientX, clientY, markerItems(), t('arrangement.markers')),
+        },
+      ],
+      t('arrangement.rulerMenu'),
+    )
+  }
   function onMarkerKey(event: KeyboardEvent, marker: MarkerView) {
+    if (markerDrag) {
+      // During a drag Escape cancels it; no other key renames, moves or removes the marker under the pointer.
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.key === 'Escape') markerDrag = null
+      return
+    }
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -761,6 +942,224 @@
       event.preventDefault()
       run(deleteMarker(marker.id))
     }
+  }
+  // --- the key changes (#953) ----------------------------------------------------------------------
+  type KeyChangeView = (typeof keyChanges)[number]
+  /** The key change being dragged on the ruler: where it started and the pointer's start and offset in pixels. */
+  let keyDrag = $state<{ tick: number; startX: number; dx: number } | null>(null)
+  const barOf = (tick: number) => barNumberOf(meter, tick)
+  /** A key change at the bar the playhead is in, in the key in force there (the ruler's menu and the palette). */
+  function addKeyChangeHere() {
+    const at = barFloorOf(meter, headTick())
+    if (at <= 0) return announce(t('scale.keyChange.saidFirstBar'))
+    if (keyChanges.some((c) => c.tick === at)) return announce(t('scale.keyChange.saidThere'))
+    const key = kindOf(keyOwner(project.view?.project, at).scale)
+    run(setKeyChange(at, key.root, key.mode))
+    announce(t('scale.keyChange.saidAdded', { bar: barOf(at) }))
+  }
+  function goToKeyChange(change: KeyChangeView) {
+    jumpedTo = null
+    run(seek(change.tick))
+  }
+  /** Moves a key change to another bar start; refused (said) at the first bar or onto another change. */
+  function moveKey(change: KeyChangeView, to: number): boolean {
+    if (to === change.tick) return false
+    if (to <= 0 || !isBarStart(meter, to) || keyChanges.some((c) => c.tick === to)) return (announce(t('scale.keyChange.saidCannotMove')), false)
+    if (!run(moveKeyChange(change.tick, to))) return false
+    revealTick(to)
+    announce(t('scale.keyChange.saidMoved', { bar: barOf(to) }))
+    return true
+  }
+  function removeKey(change: KeyChangeView): boolean {
+    if (!run(removeKeyChange(change.tick))) return false
+    announce(t('scale.keyChange.saidRemoved'))
+    return true
+  }
+  /** Scrolls the view to `at` when it lies outside the window (the ruler's buttons are only drawn inside it). */
+  function revealTick(at: number) {
+    const [from, end] = visibleRange(shown, stageW)
+    if (stageW > 0 && (at < from || at > end)) {
+      follow = false
+      view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: at - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
+    }
+  }
+  /**
+   * The ruler's buttons are keyed by their tick: a change that moves or goes is a new button, and the focus would fall to the
+   * page (#964). The focus goes to the button at `at` once it is drawn, else to the time grid, the ruler's own stop.
+   */
+  async function focusRulerButton(testid: string, at: number | null) {
+    if (at !== null) revealTick(at)
+    await tick()
+    const button = at === null ? null : stage?.querySelector<HTMLElement>(`[data-testid="${testid}"][data-tick="${at}"]`)
+    if (button) button.focus()
+    else stage?.querySelector<HTMLElement>('[data-testid="timegrid"]')?.focus()
+  }
+  /** The tick of the change nearest to `change` among `all` but itself (the next one first), or `null` when it is alone. */
+  function neighbourTick(all: readonly { tick: number }[], change: { tick: number }): number | null {
+    const others = all.filter((c) => c.tick !== change.tick)
+    return (others.find((c) => c.tick > change.tick) ?? others[others.length - 1])?.tick ?? null
+  }
+  /** A move or a removal from the keyboard or the menu: the focus follows the marker, which is a new button (#964). */
+  function moveKeyFocused(change: KeyChangeView, to: number) {
+    if (moveKey(change, to)) void focusRulerButton('arr-key-change', to)
+  }
+  function removeKeyFocused(change: KeyChangeView) {
+    const next = neighbourTick(keyChanges, change)
+    if (removeKey(change)) void focusRulerButton('arr-key-change', next)
+  }
+  function onKeyChangeContext(event: MouseEvent, change: KeyChangeView) {
+    ui.openMenu(
+      event,
+      [
+        { id: 'key-jump', label: t('scale.keyChange.jump'), run: () => goToKeyChange(change) },
+        {
+          id: 'key-earlier',
+          label: t('scale.keyChange.earlier'),
+          shortcut: chordText(['Alt', '←']),
+          separator: true,
+          run: () => moveKeyFocused(change, barStartOf(meter, barPositionOf(meter, change.tick).bar - 1)),
+        },
+        {
+          id: 'key-later',
+          label: t('scale.keyChange.later'),
+          shortcut: chordText(['Alt', '→']),
+          run: () => moveKeyFocused(change, barStartOf(meter, barPositionOf(meter, change.tick).bar + 1)),
+        },
+        { id: 'key-delete', label: t('scale.keyChange.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeKeyFocused(change) },
+      ],
+      t('scale.keyChange.menu', { name: change.name }),
+    )
+  }
+  function onKeyChangeKey(event: KeyboardEvent, change: KeyChangeView) {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const to = barStartOf(meter, barPositionOf(meter, change.tick).bar + (event.key === 'ArrowLeft' ? -1 : 1))
+      moveKeyFocused(change, to)
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      // A held key removes one change, not the ones after it nor the selection the focus then reaches.
+      if (event.repeat) return
+      removeKeyFocused(change)
+    }
+  }
+  function onKeyChangeDown(event: PointerEvent, change: KeyChangeView) {
+    event.stopPropagation()
+    if (event.button !== 0) return
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    keyDrag = { tick: change.tick, startX: event.clientX, dx: 0 }
+  }
+  function onKeyChangeMove(event: PointerEvent) {
+    if (keyDrag) keyDrag = { ...keyDrag, dx: event.clientX - keyDrag.startX }
+  }
+  /** A press that moved under 4 px is a click (the playhead goes there); a longer one drops the change on the nearest bar. */
+  function onKeyChangeUp(_event: PointerEvent, change: KeyChangeView) {
+    const drag = keyDrag
+    keyDrag = null
+    if (!drag || drag.tick !== change.tick) return
+    if (Math.abs(drag.dx) < 4) return goToKeyChange(change)
+    moveKey(change, nearestBar(change.tick + drag.dx / shown.pxPerTick))
+  }
+  /** The bar start nearest to `tick` (a drop on the ruler). */
+  function nearestBar(tick: number): number {
+    const t0 = Math.max(0, tick)
+    const floor = barFloorOf(meter, t0)
+    const ceil = barCeilOf(meter, t0)
+    return ceil - t0 < t0 - floor ? ceil : floor
+  }
+  // --- the time-signature changes (#990) ----------------------------------------------------------------------------
+  type SigChangeView = (typeof sigChanges)[number]
+  let sigDrag = $state<{ tick: number; startX: number; dx: number } | null>(null)
+  /** What an edit says when the page refuses it: a later change it would leave inside a bar, named by its bar. */
+  function sigEdit(edit: ReturnType<typeof removeChange> | { reason: 'cannot' }, said: string): boolean {
+    if (!edit) return false
+    if ('reason' in edit) return (announce(t('signature.saidCannotMove')), false)
+    // A change it would leave inside a bar: the command is sent all the same, and the core's refusal names the bar in the
+    // page's toast (the dispatcher's `signatureRefusal`), where everyone sees it.
+    if (!run(edit.command)) return false
+    announce(said)
+    return true
+  }
+  /** A time-signature change at the bar the playhead is in, in the signature in force there (the ruler's menu). */
+  function addSigChangeHere() {
+    const made = addChangeAt(meter, headTick())
+    if ('reason' in made) return announce(t(made.reason === 'first' ? 'signature.saidFirstBar' : 'signature.saidThere'))
+    if (run(made.command)) announce(t('signature.saidAdded', { bar: made.bar }))
+  }
+  function moveSig(change: SigChangeView, to: number): boolean {
+    if (to === change.tick || !sigEdit(moveChange(meter, change.tick, to), '')) return false
+    announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
+    return true
+  }
+  function removeSig(change: SigChangeView): boolean {
+    return sigEdit(removeChange(meter, change.tick), t('signature.saidRemoved'))
+  }
+  function moveSigFocused(change: SigChangeView, to: number) {
+    if (moveSig(change, to)) void focusRulerButton('arr-signature-change', to)
+  }
+  function removeSigFocused(change: SigChangeView) {
+    const next = neighbourTick(sigChanges, change)
+    if (removeSig(change)) void focusRulerButton('arr-signature-change', next)
+  }
+  function onSigContext(event: MouseEvent, change: SigChangeView) {
+    ui.openMenu(
+      event,
+      [
+        { id: 'sig-jump', label: t('signature.jump'), run: () => goToTick(change.tick) },
+        {
+          id: 'sig-earlier',
+          label: t('signature.earlier'),
+          shortcut: chordText(['Alt', '←']),
+          separator: true,
+          run: () => moveSigFocused(change, nextBarOf(meter, change.tick, -1)),
+        },
+        {
+          id: 'sig-later',
+          label: t('signature.later'),
+          shortcut: chordText(['Alt', '→']),
+          run: () => moveSigFocused(change, nextBarOf(meter, change.tick, 1)),
+        },
+        { id: 'sig-delete', label: t('signature.delete'), shortcut: chordText(['Delete']), separator: true, run: () => removeSigFocused(change) },
+      ],
+      t('signature.menu', { sig: change.name }),
+    )
+  }
+  function goToTick(tick: number) {
+    jumpedTo = null
+    run(seek(tick))
+  }
+  function onSigKey(event: KeyboardEvent, change: SigChangeView) {
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const to = nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1)
+      moveSigFocused(change, to)
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault()
+      if (event.repeat) return
+      removeSigFocused(change)
+    }
+  }
+  function onSigDown(event: PointerEvent, change: SigChangeView) {
+    event.stopPropagation()
+    if (event.button !== 0) return
+    ;(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId)
+    sigDrag = { tick: change.tick, startX: event.clientX, dx: 0 }
+  }
+  function onSigMove(event: PointerEvent) {
+    if (sigDrag) sigDrag = { ...sigDrag, dx: event.clientX - sigDrag.startX }
+  }
+  /** A press that moved under 4 px is a click (the playhead goes there); a longer one drops the change on the nearest bar of the meter without it. */
+  function onSigUp(_event: PointerEvent, change: SigChangeView) {
+    const drag = sigDrag
+    sigDrag = null
+    if (!drag || drag.tick !== change.tick) return
+    if (Math.abs(drag.dx) < 4) return goToTick(change.tick)
+    const rest = meter.filter((p, i) => i === 0 || p.tick !== change.tick)
+    const to = Math.max(0, change.tick + drag.dx / shown.pxPerTick)
+    const floor = barFloorOf(rest, to)
+    const ceil = barCeilOf(rest, to)
+    moveSig(change, ceil - to < to - floor ? ceil : floor)
   }
   // Alt+K, Alt+Page Up/Down and Alt+Z, wherever the focus is in the page (the arrangement is shown).
   onMount(() => {
@@ -783,7 +1182,14 @@
       const action = arrangementShortcut(event)
       if (!action) return
       event.preventDefault()
-      if (action === 'newClip') newClipAtHead()
+      if (action === 'fold' || action === 'foldAll') {
+        // A held key does not fold and unfold again and again.
+        if (event.repeat) return
+        if (action === 'fold') foldSelected()
+        else foldEvery()
+      } else if (action === 'taller') stepHeightOf(1)
+      else if (action === 'shorter') stepHeightOf(-1)
+      else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
       else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
@@ -804,6 +1210,10 @@
       else if (id === 'clipLengthen') openLengthen()
       else if (id === 'markerAdd') addMarkerHere()
       else if (id === 'laneRamp') rampFromPalette()
+      else if (id === 'trackFold') foldSelected()
+      else if (id === 'trackFoldAll') foldEvery()
+      else if (id === 'trackTaller') stepHeightOf(1)
+      else if (id === 'trackShorter') stepHeightOf(-1)
     })
   })
   /** "Ramp to…" asked from the palette: the lane that has the focus, else the only lane there is. */
@@ -879,7 +1289,9 @@
       timeSel: timeNow,
       fallbackName: t('arrangement.clipDefault'),
       silent,
-      markers,
+      markers: shownMarkers,
+      keyChanges,
+      sigChanges,
       handles: handlesNow,
       peaksOf: (media) => peaks.of(media).peaks,
     })
@@ -910,6 +1322,8 @@
     if (stage) {
       // The audio placements drawn with their waveform (AU-6).
       stage.dataset.waveforms = String(drawn.waveforms)
+      // The marks where a looped audio placement plays its loop again (#996).
+      stage.dataset.loopMarks = String(drawn.loopMarks)
       stage.dataset.lanePoints = String(stats.visible)
       stage.dataset.laneDense = String(stats.dense)
     }
@@ -935,6 +1349,7 @@
       pointPreview,
       gesture,
       handlesNow,
+      shownMarkers,
     ]
     grid?.invalidate()
   })
@@ -946,7 +1361,11 @@
     return { x: event.clientX - box.left, y: event.clientY - box.top }
   }
   /** The step of this event: Ctrl (Cmd on a Mac) puts the snap aside while it is held. */
-  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>) => (fineKey(event) ? null : step)
+  const stepOf = (event: Pick<MouseEvent, 'ctrlKey' | 'metaKey'>): Snap => (fineKey(event) ? null : snapper)
+  /** The snap step at `tick`: the setting's step in the signature in force there (#990). */
+  const stepAt = (tick: number) => snapStep(snap, signatureAt(meter, tick), shown.pxPerTick)
+  /** A tick snapped by the setting under the meter (#990); `null` step: no snap. */
+  const snapAt = (tick: number, by: Snap) => snapBy(tick, by)
 
   /**
    * Runs several commands as one history entry, all or nothing (#867): the first one the core refuses (its own message
@@ -977,6 +1396,8 @@
 
   /** The piano roll follows the MIDI clip a gesture picks (#470); an audio clip has no editor there (AU-6). */
   function followClip(block: Block) {
+    // The palette's audio clip commands follow it too, a clip that was selected already included (#1008).
+    ui.pickedAudioClip = block.clip
     if (!block.audio) ui.editClip(block.clip, block.id)
   }
 
@@ -984,7 +1405,8 @@
   function openBlock(block: Block) {
     followClip(block)
     select(block.track)
-    ui.showPanel(block.audio ? 'clips' : 'piano-roll')
+    if (block.audio) ui.showAudioClip(block.clip)
+    else ui.showPanel('piano-roll')
   }
 
   function onPointerDown(event: PointerEvent) {
@@ -992,7 +1414,7 @@
     const { x, y } = local(event)
     stage.setPointerCapture(event.pointerId)
     if (y < RULER_HEIGHT) {
-      const tick = snapTick(xToTick(x, shown), stepOf(event))
+      const tick = snapAt(xToTick(x, shown), stepOf(event))
       gesture = { kind: 'ruler', from: tick, to: tick, moved: false, startX: x, select: event.shiftKey }
       return
     }
@@ -1073,7 +1495,7 @@
       return
     }
     if (g.kind === 'ruler') {
-      const to = snapTick(xToTick(x, shown), stepOf(event))
+      const to = snapAt(xToTick(x, shown), stepOf(event))
       gesture = { ...g, to, moved: g.moved || Math.abs(x - g.startX) >= DRAG_SLOP_PX }
       return
     }
@@ -1144,7 +1566,7 @@
     }
     if (g.kind === 'draw') return finishDraw(g)
     if (g.kind === 'clipbox') return finishClipBox(g)
-    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : step)
+    if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : snapper)
     if (g.kind === 'point') return finishPoint(g)
     if (!g.moved || !unchanged(g.grabbed)) return
     if (g.kind !== 'resize' && !g.snapshot.every(unchanged)) return
@@ -1171,7 +1593,7 @@
   /** The end of a Draw drag (#615): one `clip.create` of the previewed span, so one undo; the new clip becomes the selection. */
   function finishDraw(g: Extract<Gesture, { kind: 'draw' }>) {
     if (!g.moved) return
-    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : step)
+    const span = drawnSpan(blocks, g.row, g.pressTick, g.to, g.free ? null : snapper)
     if (!span || !entries[g.row] || entries[g.row]!.id !== g.trackId) return
     const before = new Set(blocks.map((b) => b.id))
     select(g.trackId)
@@ -1318,7 +1740,7 @@
   }
 
   /** The end of a press on an empty part: a click of the Draw tool adds a point (the Select tool's selects only, #769), a drag selects the points in its box. */
-  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: number | null) {
+  function finishBox(g: Extract<Gesture, { kind: 'box' }>, tickStep: Snap) {
     const ref = laneRefs.get(g.lane)
     const row = layout.rows.find((r) => r.kind === 'lane' && r.lane === g.lane)
     if (!ref || !row) return
@@ -1383,7 +1805,8 @@
     // The field that types a point's value keeps the browser's menu.
     if (keepsBrowserMenu(event.target) || event.defaultPrevented) return
     const { x, y } = local(event)
-    const row = y >= RULER_HEIGHT ? rowAt(layout, y, y0) : null
+    if (y < RULER_HEIGHT) return rulerContext(event, x)
+    const row = rowAt(layout, y, y0)
     const ref = row?.kind === 'lane' && row.lane ? laneRefs.get(row.lane) : undefined
     if (row && !(ref && row.lane)) return clipContext(event, row, x, y)
     if (!row || !ref || !row.lane) return
@@ -1406,7 +1829,7 @@
 
   /**
    * The right click on a clip (#524): the clip joins the selection when it is not part of it, and its actions open. On the
-   * free part of a MIDI track's row: creating a clip there. Anywhere else (ruler, master, audio track) nothing opens.
+   * free part of a MIDI track's row: creating a clip there. On the ruler, `rulerContext`; on the master or an audio track nothing opens.
    */
   function clipContext(event: MouseEvent, where: Row, x: number, y: number) {
     autoPick = null
@@ -1428,7 +1851,7 @@
         { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), separator: true, run: () => duplicate(false) },
         { id: 'duplicate-linked', label: t('arrangement.duplicateLinked'), shortcut: mod(['Shift', 'D']), run: () => duplicate(true) },
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
-        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size !== 1, run: openLengthen },
+        { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size === 0, run: openLengthen },
         { id: 'split', label: t('arrangement.split'), shortcut: mod(['E']), disabled: cuts.length === 0, run: () => splitSelected() },
         {
           id: 'move-up',
@@ -1449,14 +1872,15 @@
       )
     } else {
       const entry = where.kind === 'track' ? entries[where.track] : undefined
-      const start = Math.floor(snapTick(xToTick(x, shown), stepOf(event)) / bar) * bar
-      if (entry && isMidi(entry.track) && isFree(blocks, where.track, start, start + bar)) {
+      const start = barFloorOf(meter, snapAt(xToTick(x, shown), stepOf(event)))
+      const length = barCeilOf(meter, start + 1) - start
+      if (entry && isMidi(entry.track) && isFree(blocks, where.track, start, start + length)) {
         items.push({
           id: 'create',
           label: t('pianoRoll.createClip'),
           run: () => {
             select(entry.id)
-            run(createClipAt(entry.id, start, bar))
+            run(createClipAt(entry.id, start, length))
           },
         })
       }
@@ -1468,7 +1892,7 @@
    * Opens the field to type the value of the point under a double click; on an empty part, the field of a new point there (the tick
    * snapped as a click of the Draw tool, the value under the pointer): Enter adds it, Escape leaves the lane as it was (#769).
    */
-  function editPoint(row: Row, x: number, y: number, tickStep: number | null): boolean {
+  function editPoint(row: Row, x: number, y: number, tickStep: Snap): boolean {
     const ref = row.lane ? laneRefs.get(row.lane) : undefined
     if (!ref || !row.lane) return false
     const geo = geoOf(row)
@@ -1568,17 +1992,23 @@
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
     const block = focused ?? (selection.length === 1 ? selection[0] : undefined)
     if (!block) return announce(t('arrangement.saidRepeatOne'))
-    repeating = { id: block.id, min: Math.floor(block.end / bar) + 1 }
+    repeating = { id: block.id, min: barNumberOf(meter, block.end) }
   }
   // --- lengthen to (#915) -----------------------------------------------------------------------------------------
   /** The clip being lengthened, and the first bar the field accepts (the one after the clip's end): the rule of "Repeat until". */
-  let lengthening = $state<{ id: string; min: number } | null>(null)
+  let lengthening = $state<{ id: string; ids: string[]; min: number } | null>(null)
+  /**
+   * Opens the field for the clip the keyboard focus is on when it is not selected (#805), else for the whole selection (#987:
+   * a section sent from the grid is selected whole, and lengthens whole). The first bar it accepts is the one after the end of
+   * the clip that ends last, so that no clip is asked to shrink.
+   */
   function openLengthen() {
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.block
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
-    const block = focused ?? (selection.length === 1 ? selection[0] : undefined)
-    if (!block) return announce(t('arrangement.saidLengthenOne'))
-    lengthening = { id: block.id, min: Math.floor(block.end / bar) + 1 }
+    const targets = focused ? [focused] : [...selection]
+    if (targets.length === 0) return announce(t('arrangement.saidLengthenOne'))
+    const min = Math.max(...targets.map((b) => barNumberOf(meter, b.end)))
+    lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min }
   }
   /** The end of the clip goes to the end of the bar, in one `arrangement.resize`: its content repeats, no other clip is carved. */
   function lengthenTo(barNumber: number) {
@@ -1588,10 +2018,11 @@
     // The clip may have gone while the field was open.
     const source = blocks.find((b) => b.id === target.id)
     if (!source) return
-    const to = barNumber * bar
-    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end stops at its clip's
-    // last frame, so the page cannot tell where it lands: the core decides (refusal toast).
-    const inTheWay = source.audio ? null : repeatCovers(source, to, blocks)
+    const to = barStartOf(meter, barNumber)
+    if (target.ids.length > 1) return lengthenMany(target.ids, barNumber)
+    // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end without a loop stops at
+    // its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast). A looped one goes on.
+    const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, blocks)
     if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     // Whether an empty clip takes the length with its placement, decided before the resize (#898).
     const withClip = followsPlacement(source)
@@ -1600,6 +2031,29 @@
     if (!now || now.end === source.end) return announce(t('arrangement.saidCannotResize'))
     // The bar actually reached: an audio clip stops at its file's last frame.
     announce(t(withClip ? 'arrangement.saidLengthenedWithClip' : 'arrangement.saidLengthened', { bar: barsOf(now).to }))
+  }
+  /**
+   * "Lengthen to" for several clips (#987): one `arrangement.resize` each, in one history entry, all or nothing. Nothing is
+   * sent when a clip of the selection would run over another clip that is not part of it (#863), the one in the way is named.
+   */
+  function lengthenMany(ids: string[], barNumber: number) {
+    const to = barStartOf(meter, barNumber)
+    const sources = ids.map((id) => blocks.find((b) => b.id === id)).filter((b): b is Block => !!b)
+    if (sources.length === 0) return
+    const rest = blocks.filter((b) => !ids.includes(b.id))
+    for (const source of sources) {
+      const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, rest)
+      if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
+    }
+    const done = inGroup(sources.map((b) => resizePlacement(b.id, 'end', to, 'refuse')))
+    if (!done.ok) return
+    // An audio clip without a loop stops at the end of its file: only the clips that reached the bar are counted.
+    const reached = sources.filter((b) => (current(b.id)?.end ?? 0) >= to).length
+    announce(
+      reached === sources.length
+        ? t('arrangement.saidLengthenedMany', { n: reached, bar: barNumber })
+        : t('arrangement.saidLengthenedSome', { n: reached, total: sources.length, bar: barNumber }),
+    )
   }
   /**
    * The "More" menu of the toolbar (#575): the actions that are not needed at every step of making a track, with their
@@ -1634,7 +2088,7 @@
           id: 'more-lengthen',
           label: t('arrangement.lengthenUntil'),
           shortcut: mod(['Shift', 'L']),
-          disabled: selection.length !== 1,
+          disabled: selection.length === 0,
           run: () => {
             returnFocus = button
             openLengthen()
@@ -1651,6 +2105,36 @@
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
+        {
+          id: 'more-markers',
+          label: t('arrangement.goToMarker'),
+          disabled: markers.length === 0,
+          run: () => ui.openMenuAt(box.left, box.bottom + 2, markerItems(), t('arrangement.markers')),
+        },
+        { id: 'more-key-change', label: t('scale.keyChange.addHere'), run: addKeyChangeHere },
+        { id: 'more-signature-change', label: t('signature.addHere'), run: addSigChangeHere },
+        // Every track at once (#198).
+        {
+          id: 'more-fold-all',
+          label: t('tracks.menu.foldAll'),
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          disabled: entries.every((e) => folded.has(e.id)),
+          separator: true,
+          run: () => foldAll(stores, true),
+        },
+        {
+          id: 'more-unfold-all',
+          label: t('tracks.menu.unfoldAll'),
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          disabled: !entries.some((e) => folded.has(e.id)),
+          run: () => foldAll(stores, false),
+        },
+        {
+          id: 'more-heights',
+          label: t('tracks.menu.heightAll'),
+          disabled: entries.length === 0,
+          run: () => ui.openMenuAt(box.left, box.bottom + 2, allHeightItems(stores), t('tracks.heightAll')),
+        },
         ...SHAPES.map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
@@ -1678,10 +2162,10 @@
     if (!target) return
     // The copies never cover a clip (#805): the page names the one in the way and sends nothing.
     const source = blocks.find((b) => b.id === target.id)
-    const inTheWay = source ? repeatCovers(source, barNumber * bar, blocks) : null
+    const inTheWay = source ? repeatCovers(source, barStartOf(meter, barNumber), blocks) : null
     if (inTheWay) return announce(t('arrangement.saidRepeatBlocked', blockerVars(inTheWay)))
     // A refusal (an audio clip, the limit, no audio started) shows in the page's own banner; only a success is said here.
-    if (run(repeatPlacement(target.id, barNumber * bar, 'refuse'))) announce(t('arrangement.saidRepeated', { bar: barNumber }))
+    if (run(repeatPlacement(target.id, barStartOf(meter, barNumber), 'refuse'))) announce(t('arrangement.saidRepeated', { bar: barNumber }))
   }
 
   function removeSelected() {
@@ -1726,11 +2210,12 @@
     // The master row has no clips and is not a real track: skip it.
     const entry = row === null ? null : entries[row]
     if (!entry || row === null || !isMidi(entry.track)) return
-    const start = Math.floor(snapTick(xToTick(x, shown), stepOf(event)) / bar) * bar
-    if (!isFree(blocks, row, start, start + bar)) return
+    const start = barFloorOf(meter, snapAt(xToTick(x, shown), stepOf(event)))
+    const length = barCeilOf(meter, start + 1) - start
+    if (!isFree(blocks, row, start, start + length)) return
     select(entry.id)
     const before = new Set(blocks.map((b) => b.id))
-    run(createClipAt(entry.id, start, bar))
+    run(createClipAt(entry.id, start, length))
     // The new clip opens below, as a double click on an existing one does (PN-3, #84).
     const made = blocks.find((b) => !before.has(b.id) && b.row === row)
     if (!made) return
@@ -1784,7 +2269,7 @@
     const files = Array.from(event.dataTransfer?.files ?? []).filter(isAudioFile)
     if (files.length === 0) return announce(t('audio.noAudioFile'))
     const { x } = local(event)
-    const start = Math.max(0, snapTick(xToTick(x, shown), stepOf(event)))
+    const start = Math.max(0, snapAt(xToTick(x, shown), stepOf(event)))
     select(target.id)
     const placer = placeOnLane(
       {
@@ -1816,7 +2301,7 @@
     const entry = poolOf(project.view.project, track).find((c) => c.id === dragged.clip)
     if (!entry) return
     const { x } = local(event)
-    const start = Math.max(0, snapTick(xToTick(x, shown), step))
+    const start = Math.max(0, snapAt(xToTick(x, shown), stepOf(event)))
     const command = placeCommand(entry, start, event.altKey)
     if (command) {
       select(track)
@@ -1903,8 +2388,39 @@
   $effect(() => {
     if (ui.openLanes === null) return
     const owner = untrack(() => ui.takeLanesRequest())
-    if (owner !== null && untrack(() => allEntries.some((e) => e.id === owner)) && !open.has(owner)) open = new Set([...open, owner])
+    if (owner === null || !untrack(() => allEntries.some((e) => e.id === owner))) return
+    // A folded track shows no lane: the request unfolds it (the master has no fold).
+    if (untrack(() => folded.has(owner))) run(foldTrack(owner, false))
+    if (!open.has(owner)) open = new Set([...open, owner])
   })
+
+  // --- folding and heights from the keys and the palette (#198): the selected track's, or every track's ---------
+  function foldSelected() {
+    const entry = project.selected
+    if (!entry) return announce(t('tracks.saidSelect'))
+    const fold = !folded.has(entry.id)
+    if (run(foldTrack(entry.id, fold))) announce(t(fold ? 'tracks.saidFolded' : 'tracks.saidUnfolded', { name: trackLabel(entry, t) }))
+  }
+  /** Folds every track, or unfolds them when all are folded already. */
+  function foldEvery() {
+    if (entries.length > 0)
+      foldAll(
+        stores,
+        entries.some((e) => !folded.has(e.id)),
+      )
+  }
+  function stepHeightOf(direction: 1 | -1) {
+    const entry = project.selected
+    if (!entry) return announce(t('tracks.saidSelect'))
+    const name = trackLabel(entry, t)
+    if (folded.has(entry.id)) {
+      if (direction < 0) return announce(t('tracks.saidIsFolded', { name }))
+      return foldSelected()
+    }
+    const preset = stepPreset(entry.track.height ?? null, laneBase, direction)
+    if (!preset) return announce(t(direction > 0 ? 'tracks.saidTallest' : 'tracks.saidShortest', { name }))
+    if (run(setTrackHeight(entry.id, presetHeight(preset)))) announce(t('tracks.saidHeight', { name, height: t(`tracks.height.${preset}`).toLowerCase() }))
+  }
 
   // The Clips panel placed clips and asks (once) that they be the selection and hold the keyboard focus (#624). The
   // request is consumed once the placements are in `blocks`; ids the project does not have are dropped.
@@ -1939,12 +2455,12 @@
   const items = $derived(blocks.map((b) => ({ id: b.id, row: b.row, start: b.start, end: b.end })))
   /** The cell in the tab order: the focused clip when it still exists, else the first selected, else the first clip. */
   const tabId = $derived((focusId && blocks.some((b) => b.id === focusId) ? focusId : null) ?? selection[0]?.id ?? blocks[0]?.id ?? null)
-  const barsOf = (b: Block) => ({ from: Math.floor(b.start / bar) + 1, to: Math.max(Math.floor(b.start / bar) + 1, Math.ceil(b.end / bar)) })
+  const barsOf = (b: Block) => ({ from: barNumberOf(meter, b.start), to: Math.max(barNumberOf(meter, b.start), barsUntil(meter, b.end)) })
   /** What a message names of a clip in the way: its name and its bars (#805). */
   const blockerVars = (b: Block) => ({ name: b.name || t('arrangement.clipDefault'), from: barsOf(b).from, to: barsOf(b).to })
   /** Where a clip starts and ends, said in bars when both fall on a bar line, else with the beats (#805): two clips never read alike. */
   function whereText(b: Block): string {
-    if (b.start % bar === 0 && b.end % bar === 0) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
+    if (isBarStart(meter, b.start) && isBarStart(meter, b.end)) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
     const [from, to] = [barBeat(b.start), barBeat(b.end)]
     return t('arrangement.clipBeats', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
   }
@@ -1995,8 +2511,8 @@
     itemsEl?.querySelector<HTMLElement>(`[data-block="${id}"]`)?.focus()
   }
 
-  /** The step of a keyboard move: the snap step, else a bar (the snap off moves by a bar, as a nudge). */
-  const nudge = $derived(step ?? bar)
+  /** The step of a keyboard move from `tick` (#1000): the snap step, else a bar, of the signature in force where the move goes. */
+  const nudgeAt = (tick: number, direction: 1 | -1) => keyStepAt(meter, snap, shown.pxPerTick, tick, direction)
 
   function onItemKey(event: KeyboardEvent) {
     const id = (event.target as HTMLElement).dataset.block
@@ -2079,8 +2595,16 @@
       const sign = key.direction === 'left' ? -1 : 1
       // Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap off).
       if (event.shiftKey) {
+        // A placement never gets shorter than one step of the snap (#973): a group is all or nothing (#867), so the first
+        // placement that would go under is named and nothing changes.
+        if (sign < 0) {
+          const tooShort = chosen.find(
+            (b) => keyTargetAt(meter, snap, shown.pxPerTick, b.end, -1) < b.start + keyStepAt(meter, snap, shown.pxPerTick, b.start, 1),
+          )
+          if (tooShort) return announce(t('arrangement.saidResizeTooShort', blockerVars(tooShort)))
+        }
         const ends = chosen.flatMap((b) => {
-          const wanted = sign > 0 ? (Math.floor(b.end / nudge) + 1) * nudge : (Math.ceil(b.end / nudge) - 1) * nudge
+          const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
           const to = resizeTo(b, 'end', wanted, null)
           return to === null ? [] : [{ id: b.id, to }]
         })
@@ -2104,13 +2628,13 @@
         // The length of the focused clip when it moved, else of the first that did.
         const said = blocks.find((b) => b.id === (ends.some((e) => e.id === current.id) ? current.id : ends[0]!.id))
         if (said) {
-          const length = lengthText(t, signature, said.length)
+          const length = lengthText(t, signatureAt(meter, said.start), said.length)
           announce(wasEmpty ? t('arrangement.saidLengthWithClip', { length }) : length)
         }
         void focusItem(current.id)
         return
       }
-      const delta = moveDelta(chosen, current, current.start + sign * nudge, current.start, null)
+      const delta = moveDelta(chosen, current, current.start + sign * nudgeAt(current.start, sign), current.start, null)
       if (delta === 0) return announce(t('arrangement.saidCannotMove'))
       // A move from the keyboard never carves a clip (#805): it says which one is in the way and changes nothing.
       const ids = new Set(chosen.map((b) => b.id))
@@ -2167,14 +2691,14 @@
   const cursorTab = $derived(entries.length > 0 && (onCursor || blocks.length === 0))
   const cursorPos = $derived.by<Cursor | null>(() => {
     if (entries.length === 0) return null
-    const last = Math.max(0, totalBars * bar - 1)
+    const last = Math.max(0, totalTicks - 1)
     // Row -1 is the ruler (#554): where Enter puts the playhead.
     if (cursorAt) return { row: Math.max(-1, Math.min(cursorAt.row, entries.length - 1)), tick: Math.min(cursorAt.tick, last) }
     const row = Math.max(
       0,
       entries.findIndex((e) => e.id === project.selected?.id),
     )
-    return { row, tick: Math.min(Math.ceil(Math.max(0, shown.scrollTick) / bar) * bar, last) }
+    return { row, tick: Math.min(barCeilOf(meter, Math.max(0, shown.scrollTick)), last) }
   })
   /** The cursor's cell: one bar wide (the clip Enter would create), on its track's row. */
   const cursorCell = $derived.by(() => {
@@ -2182,24 +2706,25 @@
     const top = laneTop(layout, cursorPos.row, y0) + BLOCK_INSET
     const height = Math.max(4, laneHeight(layout, cursorPos.row) - 2 * BLOCK_INSET)
     const left = tickToX(cursorPos.tick, shown)
-    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left), height }
+    return { left, top, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left), height }
   })
   /** The ruler's cell (#554): the cursor's tick, over the ruler, one bar wide. */
   const rulerCell = $derived.by(() => {
     if (cursorPos?.row !== -1 || stageW === 0) return null
     const left = tickToX(cursorPos.tick, shown)
-    return { left, width: Math.max(4, tickToX(cursorPos.tick + bar, shown) - left) }
+    return { left, width: Math.max(4, tickToX(cursorPos.tick + barTicks(signatureAt(meter, cursorPos.tick)), shown) - left) }
   })
+  /** Whether a tick is the first of a bar of the signatures in force (#1003), not of the starting signature's. */
+  const atBarStart = (tick: number) => barFloorOf(meter, tick) === tick
   const cursorText = $derived.by(() => {
     if (cursorPos?.row === -1) {
       const { bar: at, beat } = barBeat(cursorPos.tick)
-      return cursorPos.tick % bar === 0 ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
+      return atBarStart(cursorPos.tick) ? t('arrangement.rulerBar', { bar: at }) : t('arrangement.rulerBeat', { bar: at, beat })
     }
     const entry = cursorPos ? entries[cursorPos.row] : undefined
     if (!cursorPos || !entry) return ''
-    const into = cursorPos.tick % bar
-    const vars = { track: trackLabel(entry, t), bar: Math.floor(cursorPos.tick / bar) + 1, beat: Number((into / PPQ + 1).toFixed(2)) }
-    return into === 0 ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
+    const vars = { track: trackLabel(entry, t), ...barBeat(cursorPos.tick) }
+    return atBarStart(cursorPos.tick) ? t('arrangement.cursorBar', vars) : t('arrangement.cursorBeat', vars)
   })
 
   /** Brings the cursor into the window (time and rows), then gives it the focus. */
@@ -2224,7 +2749,7 @@
     stage?.querySelector<HTMLElement>('[data-testid="arr-cursor"]')?.focus()
   }
 
-  // "Go to" (Ctrl+G) puts the free cursor on the playhead's new bar too, on the selected track (#852). The focus stays where it is.
+  // "Go to" (Ctrl+G) puts the free cursor on the playhead's new bar too, on the selected track, or on its own track when the keyboard stands on it (#852, #973). The focus stays where it is.
   let seenGoto = untrack(() => ui.gotoTarget?.n ?? 0)
   $effect(() => {
     const target = ui.gotoTarget
@@ -2232,11 +2757,15 @@
     seenGoto = target.n
     untrack(() => {
       if (entries.length === 0) return
-      const row = Math.max(
-        0,
-        entries.findIndex((e) => e.id === project.selected?.id),
-      )
-      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalBars * bar - 1)) }
+      // A cursor the keyboard stands on keeps its row, the ruler's included (#973): changing row would destroy its cell and the focus with it.
+      const row =
+        onCursor && cursorPos
+          ? cursorPos.row
+          : Math.max(
+              0,
+              entries.findIndex((e) => e.id === project.selected?.id),
+            )
+      cursorAt = { row, tick: Math.min(Math.max(0, target.tick), Math.max(0, totalTicks - 1)) }
     })
   })
 
@@ -2250,14 +2779,14 @@
     const entry = entries[row]
     const view = project.view
     if (!entry || !view) return
-    const start = barStart(headTick(), bar)
-    const made = newClipAt(view.project, entry.id, start, bar)
+    const start = barFloorOf(meter, headTick())
+    const made = newClipAt(view.project, entry.id, start, barCeilOf(meter, start + 1) - start)
     if ('refused' in made)
-      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: Math.floor(start / bar) + 1 }))
+      return announce(t(made.refused === 'notMidi' ? 'arrangement.saidNotMidi' : 'arrangement.saidNoRoomAt', { bar: barNumberOf(meter, start) }))
     if (!run(made.command)) return
     cursorAt = { row, tick: start }
     const block = blocks.find((b) => b.row === row && b.start === start)
-    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: Math.floor(start / bar) + 1 }))
+    announce(t('arrangement.saidClipAtHead', { track: trackLabel(entry, t), bar: barNumberOf(meter, start) }))
     if (!block) return
     picked = new Set([block.id])
     followClip(block)
@@ -2291,13 +2820,17 @@
         return
       }
       if (at.row === -1 && (key.direction === 'up' || key.direction === 'down')) return
-      cursorAt = moveCursor(
-        at,
-        key.direction,
-        { tick: key.kind === 'extend' ? bar : timelineCursorStep(step, beatTicks(signature), bar), row: 1 },
-        entries.length,
-        totalBars * bar,
-      )
+      if (key.direction === 'up' || key.direction === 'down') {
+        cursorAt = moveCursor(at, key.direction, { tick: 1, row: 1 }, entries.length, totalTicks)
+      } else {
+        // Along time, by the signature in force at the cursor (#1003): the snap step, never finer than a beat (a bar with
+        // Shift), counted from the section's change.
+        const sign = key.direction === 'left' ? -1 : 1
+        const to =
+          key.kind === 'extend' ? keyTargetAt(meter, 'off', shown.pxPerTick, at.tick, sign) : keyTargetAt(meter, snap, shown.pxPerTick, at.tick, sign, true)
+        // The cursor stays inside the song: a target past its last tick leaves it where it is.
+        cursorAt = to > Math.max(0, totalTicks - 1) ? at : { row: at.row, tick: to }
+      }
       void focusCursor()
       return
     }
@@ -2316,14 +2849,16 @@
     }
     if (!entry) return
     if (!isMidi(entry.track)) return announce(t('arrangement.saidNotMidi'))
-    if (!isFree(blocks, at.row, at.tick, at.tick + bar)) return announce(t('arrangement.saidNoRoom'))
+    // One bar of the signature in force there (#990), from the cursor (which may stand inside a bar).
+    const length = barTicks(signatureAt(meter, at.tick))
+    if (!isFree(blocks, at.row, at.tick, at.tick + length)) return announce(t('arrangement.saidNoRoom'))
     select(entry.id)
-    run(createClipAt(entry.id, at.tick, bar))
+    run(createClipAt(entry.id, at.tick, length))
     const made = blocks.find((b) => b.row === at.row && b.start === at.tick)
     if (!made) return
     picked = new Set([made.id])
     followClip(made)
-    announce(t('arrangement.saidCreated', { bar: Math.floor(at.tick / bar) + 1 }))
+    announce(t('arrangement.saidCreated', { bar: barNumberOf(meter, at.tick) }))
     void focusItem(made.id)
   }
 
@@ -2536,7 +3071,8 @@
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
-    const to = nudgedTick(at, action.direction, nudge)
+    const target = keyTargetAt(meter, snap, shown.pxPerTick, at, action.direction)
+    const to = target === at || target > MAX_TICK ? null : target
     if (to === null) return announce(t('automation.saidCannotMove'))
     // A key never removes a point it was not on: another point on the target tick stops the move (a pointer drag replaces it, as seen).
     if (hasPoint(lane, to)) return announce(t('automation.saidOccupied', { at: atText(to) }))
@@ -2685,6 +3221,41 @@
     })
   }
 
+  // A track folds while its lanes are in use (the chevron, the key, an agent's `view.fold_track`, #198): what was selected,
+  // typed or dragged there is let go, as out of reach; the keyboard goes to the track's name.
+  $effect.pre(() => {
+    if (folded.size === 0) return
+    untrack(() => {
+      const trackOf = (lane: string) => allEntries.find((e) => lane in e.track.automation)?.id ?? ''
+      const gone = (at: { lane: string } | null) => at !== null && folded.has(trackOf(at.lane))
+      if (gone(autoPick)) autoPick = null
+      if (gone(hover)) hover = null
+      // A field or a dialog that closes with the lane held the keyboard, outside of the rows: it goes to the same name.
+      const closed = [editing, ramping].find(gone)
+      const typed = closed ? trackOf(closed.lane) : undefined
+      if (gone(editing)) editing = null
+      if (gone(ramping)) ramping = null
+      if (gone(focusPoint)) focusPoint = null
+      if (gesture && 'lane' in gesture && gone(gesture)) cancel()
+      const active = document.activeElement
+      if (!(active instanceof HTMLElement) || !(typed || stage?.contains(active) || heads?.contains(active))) return
+      const lane = active.dataset.pointLane ?? active.closest<HTMLElement>('[data-lane]')?.dataset.lane
+      const owner = typed ?? (lane !== undefined ? trackOf(lane) : active.closest<HTMLElement>('[data-track]')?.dataset.track)
+      if (!owner || !folded.has(owner)) return
+      const back = () => {
+        // Only when the keyboard is nowhere: on the page, or in a dialog that closed.
+        const now = document.activeElement
+        if (now && now !== document.body && !now.closest('dialog:not([open])')) return
+        heads?.querySelector<HTMLElement>(`[data-testid="track-header"][data-track="${CSS.escape(owner)}"] [data-testid="arr-track"]`)?.focus()
+      }
+      void tick().then(() => {
+        back()
+        // A dialog is closed by its own effect: its focus is let go with the next frame.
+        requestAnimationFrame(back)
+      })
+    })
+  })
+
   // The vertical scrollbar is a native one beside the grid; its content is the rows, so its range is the view's.
   let vbar: HTMLDivElement | undefined = $state()
   const overflowing = $derived(layout.total > stageH - RULER_HEIGHT)
@@ -2756,7 +3327,16 @@
     </div>
     <label class="field">
       <span>{t('pianoRoll.snap')}</span>
-      <select aria-label={t('pianoRoll.snap')} data-testid="arr-snap" bind:value={snap}>
+      <select
+        aria-label={t('pianoRoll.snap')}
+        data-testid="arr-snap"
+        value={snap}
+        disabled={!project.view}
+        onchange={(e) => {
+          // Refused, the field shows the setting in force again.
+          if (!run(setSnap('arrangement', parseSnap('arrangement', e.currentTarget.value)))) e.currentTarget.value = snap
+        }}
+      >
         {#each SNAP_SETTINGS as setting (setting)}
           <option value={setting}>{t(`pianoRoll.snap.${setting}`)}</option>
         {/each}
@@ -2864,6 +3444,8 @@
               <LaneHeader
                 entry={trackEntry}
                 height={row.height}
+                base={laneBase}
+                folded={folded.has(trackEntry.id)}
                 selected={project.selected?.id === trackEntry.id}
                 soloed={project.soloed.includes(trackEntry.id)}
                 armed={project.armed.includes(trackEntry.id)}
@@ -2884,7 +3466,11 @@
                     <span aria-hidden="true">↩</span>
                   </button>
                 {/if}
-                {@render fold(trackEntry.id, lanes, t(open.has(trackEntry.id) ? 'automation.hide' : 'automation.show', { name: trackLabel(trackEntry, t) }))}
+                {#if !folded.has(trackEntry.id)}{@render fold(
+                    trackEntry.id,
+                    lanes,
+                    t(open.has(trackEntry.id) ? 'automation.hide' : 'automation.show', { name: trackLabel(trackEntry, t) }),
+                  )}{/if}
               </LaneHeader>
             {/if}
           {:else if row.kind === 'lane'}
@@ -2955,7 +3541,7 @@
             {@const entry = allEntries[row.track]!}
             {@const realEntry = entries[row.track]}
             {@const free = freeOptions(entry.id)}
-            <div class="add-head" style:height="{row.height}px">
+            <div class="add-head" style:height="{row.height}px" data-track={row.trackId}>
               <select
                 aria-label={entry.id === MASTER
                   ? t('automation.addLaneForMaster')
@@ -3010,15 +3596,19 @@
       onkeydowncapture={handScroll}
       onwheelcapture={handScroll}
     >
-      <TimeGrid bind:this={grid} {signature} {totalBars} bind:view {snap} playhead={position} drawBody={body} label={t('arrangement.grid')} />
+      <TimeGrid bind:this={grid} signature={meter} {totalBars} bind:view {snap} playhead={position} drawBody={body} label={t('arrangement.grid')} />
       {#if gestureLines && pointer}
         <GestureLabel x={pointer.x} y={pointer.y} width={stageW} height={stageH} lines={gestureLines} />
       {/if}
+      {#if markerLines && markerDrag}
+        <GestureLabel x={markerDrag.x} y={markerDrag.y} width={stageW} height={stageH} lines={markerLines} />
+      {/if}
       <!-- The section markers on the ruler (#473): named buttons; a click puts the playhead there. -->
       <div class="markers" role="group" aria-label={t('arrangement.markers')} data-testid="arr-markers">
-        {#each markers as marker (marker.id)}
+        {#each shownMarkers as marker (marker.id)}
           {@const x = tickToX(marker.tick, shown)}
-          {#if x >= -200 && x <= stageW}
+          {@const dragged = markerDrag?.id === marker.id}
+          {#if dragged || (x >= -200 && x <= stageW)}
             {#if renaming?.id === marker.id}
               <input
                 class="marker-field"
@@ -3037,14 +3627,24 @@
             {:else}
               <button
                 class="marker"
+                class:dragging={dragged && markerDrag?.moved}
+                class:colored={marker.color}
                 type="button"
                 style:left="{x}px"
+                style:--marker-color={marker.color}
                 title={t('arrangement.markerHint')}
-                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: Math.floor(marker.tick / bar) + 1 })}
+                aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
-                onpointerdown={(e) => e.stopPropagation()}
-                onclick={() => goToMarker(marker)}
+                onpointerdown={(e) => onMarkerDown(e, marker)}
+                onpointermove={onMarkerMove}
+                onpointerup={(e) => onMarkerUp(e, marker)}
+                onpointercancel={() => (markerDrag = null)}
+                onlostpointercapture={() => (markerDrag = null)}
+                onclick={(e) => {
+                  // A keyboard activation (no pointer): a pointer's click was handled on release.
+                  if (e.detail === 0) goToMarker(marker)
+                }}
                 oncontextmenu={(e) => onMarkerContext(e, marker)}
                 ondblclick={(e) => {
                   e.stopPropagation()
@@ -3053,6 +3653,65 @@
                 onkeydown={(e) => onMarkerKey(e, marker)}>{marker.name}</button
               >
             {/if}
+          {/if}
+        {/each}
+      </div>
+      <!-- The key changes on the ruler (#953): the key from that bar on; a click puts the playhead there, a drag moves it by bars. -->
+      <!-- The time-signature changes on the ruler (#990): the signature from that bar on; a click puts the playhead there, a drag moves it by bars. -->
+      <div class="sig-changes" role="group" aria-label={t('signature.group')} data-testid="arr-signature-changes">
+        {#each sigChanges as change (change.tick)}
+          {@const dragging = sigDrag?.tick === change.tick ? sigDrag.dx : 0}
+          {@const x = tickToX(change.tick, shown) + dragging}
+          {#if x >= -200 && x <= stageW}
+            <button
+              class="sig-change"
+              class:dragging={dragging !== 0}
+              type="button"
+              style:left="{x}px"
+              title={t('signature.hint')}
+              aria-label={t('signature.title', { sig: change.name, bar: change.bar })}
+              data-testid="arr-signature-change"
+              data-tick={change.tick}
+              onpointerdown={(e) => onSigDown(e, change)}
+              onpointermove={onSigMove}
+              onpointerup={(e) => onSigUp(e, change)}
+              onpointercancel={() => (sigDrag = null)}
+              onlostpointercapture={() => (sigDrag = null)}
+              oncontextmenu={(e) => onSigContext(e, change)}
+              onkeydown={(e) => onSigKey(e, change)}
+              onclick={(e) => {
+                if (e.detail === 0) goToTick(change.tick)
+              }}>{change.name}</button
+            >
+          {/if}
+        {/each}
+      </div>
+      <div class="key-changes" role="group" aria-label={t('scale.keyChange.group')} data-testid="arr-key-changes">
+        {#each keyChanges as change (change.tick)}
+          {@const dragging = keyDrag?.tick === change.tick ? keyDrag.dx : 0}
+          {@const x = tickToX(change.tick, shown) + dragging + (sigChanges.some((c) => c.tick === change.tick) ? 36 : 0)}
+          {#if x >= -200 && x <= stageW}
+            <button
+              class="key-change"
+              class:dragging={dragging !== 0}
+              type="button"
+              style:left="{x}px"
+              title={t('scale.keyChange.hint')}
+              aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
+              data-testid="arr-key-change"
+              data-tick={change.tick}
+              onpointerdown={(e) => onKeyChangeDown(e, change)}
+              onpointermove={onKeyChangeMove}
+              onpointerup={(e) => onKeyChangeUp(e, change)}
+              onpointercancel={() => (keyDrag = null)}
+              onlostpointercapture={() => (keyDrag = null)}
+              oncontextmenu={(e) => onKeyChangeContext(e, change)}
+              onkeydown={(e) => onKeyChangeKey(e, change)}
+              onclick={(e) => {
+                // A keyboard activation (no pointer): the playhead goes there; a pointer click was handled on release.
+                if (e.detail === 0) goToKeyChange(change)
+              }}>{change.name}</button
+            >
           {/if}
         {/each}
       </div>
@@ -3250,9 +3909,9 @@
   title={rampRef?.info.title ?? ''}
   from={ramping && rampRef ? t('automation.rampFrom', { value: rampRef.info.axis.format(ramping.from), at: atText(ramping.head) }) : ''}
   axis={rampRef?.info.axis ?? null}
-  {signature}
+  signature={meter}
   headTick={ramping?.head ?? 0}
-  initialPosition={ramping ? String(Math.floor(ramping.head / bar) + 2) : ''}
+  initialPosition={ramping ? String(barNumberOf(meter, ramping.head) + 1) : ''}
   initialShape={rampShape}
   onsubmit={submitRamp}
   onclose={closeRamp}
@@ -3278,7 +3937,9 @@
   open={lengthening !== null}
   name="lengthen"
   title={t('arrangement.lengthenTitle')}
-  label={t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
+  label={lengthening && lengthening.ids.length > 1
+    ? t('arrangement.lengthenLabelMany', { n: lengthening.ids.length, min: lengthening.min })
+    : t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
   invalid={t('arrangement.lengthenInvalid', { min: lengthening?.min ?? 1, max: MAX_GOTO_BAR })}
   go={t('arrangement.lengthenGo')}
   cancel={t('arrangement.repeatCancel')}
@@ -3449,6 +4110,9 @@
   .back {
     flex: none;
     align-self: center;
+    /* Inside the row at every height, the folded one included (#198). */
+    height: 18px;
+    line-height: 1;
     margin-right: var(--fk-space-1);
     padding: 0 var(--fk-space-1);
     border-color: var(--fk-text);
@@ -3567,6 +4231,80 @@
     height: 14px;
     pointer-events: none;
   }
+  .sig-changes {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 14px;
+    pointer-events: none;
+  }
+  .sig-change {
+    position: absolute;
+    top: 0;
+    max-width: 34px;
+    height: 14px;
+    padding: 0 3px 0 4px;
+    border: 0;
+    border-left: 2px solid var(--fk-text);
+    border-radius: 0;
+    background: var(--fk-surface-2, var(--fk-bg));
+    color: var(--fk-text);
+    font-size: 10px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    line-height: 14px;
+    overflow: hidden;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+  }
+  .sig-change.dragging {
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+  .sig-change:focus-visible {
+    outline: 2px solid var(--fk-accent);
+    outline-offset: 1px;
+  }
+  .key-changes {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: 14px;
+    pointer-events: none;
+  }
+  .key-change {
+    position: absolute;
+    top: 0;
+    max-width: 120px;
+    height: 14px;
+    padding: 0 4px 0 5px;
+    border: 0;
+    border-left: 2px solid var(--fk-accent);
+    border-radius: 0;
+    background: var(--fk-surface-2, var(--fk-bg));
+    color: var(--fk-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    pointer-events: auto;
+    cursor: grab;
+    touch-action: none;
+  }
+  .key-change.dragging {
+    cursor: grabbing;
+    opacity: 0.8;
+  }
+  .key-change:focus-visible {
+    outline: 2px solid var(--fk-accent);
+    outline-offset: 1px;
+  }
   .marker,
   .marker-field {
     position: absolute;
@@ -3586,6 +4324,18 @@
     white-space: nowrap;
     pointer-events: auto;
     cursor: pointer;
+    touch-action: none;
+  }
+  /* A coloured marker (#194): a 3 px edge in its colour and a light wash of it behind the name, which keeps the theme's ink (readable on both). */
+  .marker.colored {
+    border-left: 3px solid var(--marker-color);
+    padding-left: 3px;
+    background: color-mix(in srgb, var(--marker-color) 24%, var(--fk-surface-2, var(--fk-bg)));
+  }
+  .marker.dragging {
+    cursor: grabbing;
+    opacity: 0.8;
+    z-index: 1;
   }
   .marker-field {
     width: 140px;

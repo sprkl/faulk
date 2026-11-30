@@ -762,14 +762,21 @@ fn count(n: usize) -> u32 {
 
 /// The points `arrangement.restore_time` writes into a lane, checked like
 /// `automation.points.restore` checks them (a tick in range, a finite value within the
-/// parameter's range, one point per tick, the per-lane limit), by tick.
+/// parameter's range, one point per tick, the per-lane limit), by tick. `exact` (an inverse,
+/// #1032): a device parameter's value is only finite, whether or not the device has the
+/// parameter ([`exact_rule`]).
 pub(crate) fn verbatim_table(
     state: &State,
     lane: &LaneId,
     points: &[Point],
+    exact: bool,
 ) -> Result<BTreeMap<Tick, AutomationPoint>, CommandError> {
     let owner = owner_of_lane(state, lane)?;
-    let rule = rule_of_lane(state, &owner, lane)?;
+    let rule = if exact {
+        exact_rule(state, &owner, lane)?
+    } else {
+        rule_of_lane(state, &owner, lane)?
+    };
     if points.len() > MAX_POINTS_PER_LANE {
         return Err(limit("automation points", MAX_POINTS_PER_LANE));
     }
@@ -850,6 +857,19 @@ fn rule_of_lane(state: &State, owner: &Owner, lane: &LaneId) -> Result<Rule, Com
         .get(lane)
         .ok_or_else(|| not_found("lane", lane))?;
     rule_of(state, owner, &found.target)
+}
+
+/// The rule of a lane for an inverse that writes back what was there (#1032): the model's
+/// (`Project::validate`), which bounds a gain and a pan and asks a device parameter's value to be
+/// finite, whether or not the device still has the parameter.
+fn exact_rule(state: &State, owner: &Owner, lane: &LaneId) -> Result<Rule, CommandError> {
+    let found = lanes_of(state, owner)?
+        .get(lane)
+        .ok_or_else(|| not_found("lane", lane))?;
+    match found.target {
+        AutomationTarget::Device { .. } => Ok(Rule::Param(None)),
+        AutomationTarget::Mixer { .. } => rule_of(state, owner, &found.target),
+    }
 }
 
 fn points_add(

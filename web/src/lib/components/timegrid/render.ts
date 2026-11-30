@@ -1,6 +1,6 @@
 /** Canvas drawing of the time grid: the ruler band and the lines of the body, from `rulerMarks`. */
 
-import type { Signature } from '../../../views/transport/time'
+import type { Meterish } from '../../../views/transport/time'
 import { rulerMarks, tickToX, type View } from './grid'
 
 export const RULER_HEIGHT = 28
@@ -26,7 +26,7 @@ export interface Frame {
   width: number
   height: number
   view: View
-  signature: Signature
+  signature: Meterish
   totalTicks: number
   /** The snapped tick under the pointer, or `null`. */
   hover: number | null

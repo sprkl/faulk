@@ -174,8 +174,13 @@
     gap: var(--fk-space-4);
     width: 100%;
     border: 0;
+    background: transparent;
     border-radius: var(--fk-radius-panel);
     text-align: left;
+  }
+  /* Not the browser's own grey: in the dark theme it swallows the shortcut and the detail. */
+  button:hover:not(:disabled) {
+    background: var(--fk-surface-2);
   }
   button:disabled {
     opacity: 0.45;

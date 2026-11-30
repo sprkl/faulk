@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
+import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, ROLL_SNAP_SETTINGS, snapStep, snapTick } from '../../lib/components/timegrid/grid'
 import {
   acceptable,
   clampScrollY,
@@ -9,7 +10,6 @@ import {
   parseDrawLength,
   parseDrawVelocity,
   parseLastLength,
-  parseSnap,
   parseTool,
   clickGivesFocus,
   stepLengths,
@@ -75,8 +75,12 @@ describe('pitch axis', () => {
 
   it('names the keys with middle C as C4 and knows the black ones', () => {
     expect(pitchName(60)).toBe('C4')
-    expect(pitchName(61)).toBe('C#4')
+    expect(pitchName(61)).toBe('C♯4')
     expect(pitchName(0)).toBe('C-1')
+    expect(pitchName(61, true)).toBe('D♭4')
+    expect(pitchName(70, true)).toBe('B♭4')
+    expect(pitchName(60, true)).toBe('C4')
+    expect(Array.from({ length: 12 }, (_, i) => pitchName(60 + i, true))).toEqual(['C4', 'D♭4', 'D4', 'E♭4', 'E4', 'F4', 'G♭4', 'G4', 'A♭4', 'A4', 'B♭4', 'B4'])
     expect(pitchName(127)).toBe('G9')
     expect([1, 3, 6, 8, 10, 61, 70].every(isBlackKey)).toBe(true)
     expect([0, 2, 4, 5, 7, 9, 11, 60].some(isBlackKey)).toBe(false)
@@ -525,6 +529,28 @@ describe('the writing length (#623)', () => {
   })
 })
 
+describe('the clip end in every snapping mode (#194)', () => {
+  it('a note drawn, moved or resized never crosses an end that is off the grid', () => {
+    const sig = { numerator: 4, denominator: 4 }
+    const end = 3001
+    for (const setting of ROLL_SNAP_SETTINGS) {
+      for (const px of [MIN_PX_PER_TICK, 0.1, MAX_PX_PER_TICK]) {
+        const at = `${setting} ${px}`
+        const step = snapStep(setting, sig, px)
+        const drawn = drawnNote(end - 1, 100_000, 60, 100, step, 960, end)!
+        expect(drawn.start, at).toBeLessThan(end)
+        expect(drawn.start + drawn.length, at).toBe(end)
+        expect(drawnNote(end + 100_000, null, 60, 100, step, 960, end), at).toBeNull()
+        const n = { start: 960, pitch: 60, length: 480, velocity: 100 }
+        const moved = moveNotes([n], snapTick(100_000, step) - n.start, 0, end)[0]!.to
+        expect(moved.start + moved.length, at).toBe(end)
+        const longer = resizeNotes([n], snapTick(100_000, step) - n.start - n.length, end)[0]!.to
+        expect(longer.start + longer.length, at).toBe(end)
+      }
+    }
+  })
+})
+
 describe('the keyboard resize (#623)', () => {
   const note = (start: number, length: number, pitch = 60): Note => ({ start, pitch, length, velocity: 100 })
   const lengths = (r: { changes: { to: Note }[] }) => r.changes.map((c) => c.to.length)
@@ -555,19 +581,13 @@ describe('the keyboard resize (#623)', () => {
   })
 })
 
-describe('the tool and the snap kept across clips (#835)', () => {
+describe('the tool kept across clips (#835)', () => {
   it('reads the remembered tool, and falls back to draw on nothing or an unknown value', () => {
     expect(parseTool('select')).toBe('select')
     expect(parseTool('draw')).toBe('draw')
     expect(parseTool(undefined)).toBe('draw')
     expect(parseTool('erase')).toBe('draw')
     expect(parseTool(3)).toBe('draw')
-  })
-  it('reads the remembered snap, and falls back to auto on nothing or an unknown value', () => {
-    expect(parseSnap('beat')).toBe('beat')
-    expect(parseSnap('sixteenth-triplet')).toBe('sixteenth-triplet')
-    expect(parseSnap(undefined)).toBe('auto')
-    expect(parseSnap('bogus')).toBe('auto')
   })
   it('reads the remembered last drawn length, and follows the snap (null) on anything but a positive whole number', () => {
     expect(parseLastLength(960)).toBe(960)

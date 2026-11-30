@@ -17,10 +17,12 @@ use crate::automation_examples;
 use crate::clip_examples;
 use crate::device_examples;
 use crate::grid_examples;
+use crate::key_change_examples;
 use crate::marker_examples;
 use crate::preset_examples;
 use crate::query_examples;
 use crate::record_examples;
+use crate::signature_change_examples;
 use crate::track_examples;
 use crate::transport_examples;
 
@@ -44,7 +46,7 @@ fn undone(f: &Fixture) -> State {
 
 /// One example of every command (at least), with the state it runs from.
 /// `every_command_has_an_example` keeps it complete; the harness checks each.
-fn examples() -> Vec<(Command, State)> {
+pub(crate) fn examples() -> Vec<(Command, State)> {
     let f = fixture();
     let on = |c: Command| (c, f.state.clone());
     vec![
@@ -119,6 +121,10 @@ fn examples() -> Vec<(Command, State)> {
             param: "attack".into(),
             value: 0.25,
         })),
+        {
+            let s = crate::sidechain::fx();
+            (crate::sidechain::set(&s.comp, Some(&s.kick)), s.state)
+        },
         on(Command::Mixer(mixer::Command::Levels {})),
         (
             Command::Project(project::Command::AnalyzeRender {
@@ -134,6 +140,25 @@ fn examples() -> Vec<(Command, State)> {
             }),
             arrangement_examples::fx().state,
         ),
+        (
+            Command::Project(project::Command::MeasureAudio {
+                from_bar: 1,
+                to_bar: 2,
+                without: vec![],
+            }),
+            arrangement_examples::fx().state,
+        ),
+        {
+            let fx = arrangement_examples::fx();
+            (
+                Command::Project(project::Command::MeasureAudio {
+                    from_bar: 2,
+                    to_bar: 3,
+                    without: vec![fx.track.clone()],
+                }),
+                fx.state,
+            )
+        },
         on(Command::Midi(midi::Command::ListInputs {})),
         on(Command::Midi(midi::Command::SelectInput {
             id: Some("in-1".into()),
@@ -214,6 +239,18 @@ fn examples() -> Vec<(Command, State)> {
         on(Command::View(view::Command::SetTheme {
             theme: view::Theme::Light,
         })),
+        on(Command::View(view::Command::FoldTrack {
+            track: Some(f.track.clone()),
+            folded: true,
+        })),
+        on(Command::View(view::Command::FoldTrack {
+            track: None,
+            folded: false,
+        })),
+        on(Command::View(view::Command::SetSnap {
+            view: view::SnapView::PianoRoll,
+            snap: ::project::SnapSetting::EighthTriplet,
+        })),
     ]
     .into_iter()
     .chain(clip_examples::examples())
@@ -227,13 +264,15 @@ fn examples() -> Vec<(Command, State)> {
     .chain(query_examples::examples())
     .chain(record_examples::examples())
     .chain(marker_examples::examples())
+    .chain(key_change_examples::examples())
+    .chain(signature_change_examples::examples())
     .chain(preset_examples::examples())
     .collect()
 }
 
 /// The context an example runs in: the default one, and for `project.analyze_render` the
 /// measures a host would have staged for the range the command asks for.
-fn context_for(command: &Command, state: &State) -> commands::Context {
+pub(crate) fn context_for(command: &Command, state: &State) -> commands::Context {
     let mut ctx = context();
     if let Command::Project(project::Command::AnalyzeRender { from_bar, to_bar }) = command {
         let plan = commands::export::analysis_plan(&state.project, *from_bar, *to_bar).unwrap();
@@ -246,6 +285,14 @@ fn context_for(command: &Command, state: &State) -> commands::Context {
             silenced_frames: 0,
             reduction: 0.0,
         });
+    }
+    if let Command::Project(project::Command::MeasureAudio {
+        from_bar,
+        to_bar,
+        without,
+    }) = command
+    {
+        ctx.measure = Some(crate::measure::stage(state, *from_bar, *to_bar, without));
     }
     ctx
 }
@@ -724,6 +771,256 @@ fn select_track_is_session_only_and_reports_the_previous_selection() {
     );
     assert_eq!(s.session.selected_track, None);
     assert_eq!(second.events, [ProjectEvent::TrackSelected { track: None }]);
+}
+
+/// `view.fold_track` (#198): session only, live, one event per track that changes, every
+/// track with `null`, and a stale id can be unfolded but not folded.
+#[test]
+fn fold_track_is_session_only_and_reports_what_changed() {
+    use serde_json::json;
+    let fold = |track: Option<&::project::TrackId>, folded: bool| {
+        Command::View(view::Command::FoldTrack {
+            track: track.cloned(),
+            folded,
+        })
+    };
+    let changed = |output: &Output| match output {
+        Output::View(view::Output::FoldTrack { changed }) => changed.clone(),
+        other => panic!("{other:?}"),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let a = fixture().track;
+    serde_json::from_value::<Command>(json!({"type": "track.create", "kind": "audio"}))
+        .unwrap()
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let order: Vec<_> = s
+        .project
+        .tracks_in_order()
+        .into_iter()
+        .map(|(id, _)| id.clone())
+        .collect();
+    let (project, history) = (s.project.clone(), s.history.clone());
+
+    let out = fold(Some(&a), true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&out.output), std::slice::from_ref(&a));
+    assert_eq!(
+        out.events,
+        [ProjectEvent::TrackFolded {
+            track: a.clone(),
+            folded: true
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    assert_eq!(s.session.folded, [a.clone()].into());
+    // Again: nothing changes, nothing is said.
+    let again = fold(Some(&a), true).apply(&mut s, &mut c).unwrap();
+    assert!(changed(&again.output).is_empty() && again.events.is_empty());
+    // Every track, in track order: those not folded yet.
+    let all = fold(None, true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&all.output).len(), order.len() - 1);
+    assert_eq!(all.events.len(), order.len() - 1);
+    assert_eq!(s.session.folded, order.iter().cloned().collect());
+    let none = fold(None, false).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&none.output), order);
+    assert!(s.session.folded.is_empty());
+
+    // An unknown track is refused, and nothing changes; a stale id can be cleared.
+    let mut ids = ::project::IdGenerator::new(1_730_000_000_000, 77);
+    let ghost = ::project::TrackId::generate(&mut ids);
+    let mut code = |track: &::project::TrackId, folded: bool, s: &mut commands::State| {
+        fold(Some(track), folded)
+            .apply(s, &mut c)
+            .unwrap_err()
+            .code()
+            .to_owned()
+    };
+    assert_eq!(code(&ghost, true, &mut s), "not_found");
+    assert_eq!(code(&ghost, false, &mut s), "not_found");
+    s.session.folded.insert(ghost.clone());
+    assert_eq!(code(&ghost, true, &mut s), "not_found");
+    let cleared = fold(Some(&ghost), false).apply(&mut s, &mut c).unwrap();
+    assert_eq!(changed(&cleared.output), std::slice::from_ref(&ghost));
+    s.session.folded.insert(ghost.clone());
+    fold(None, false).apply(&mut s, &mut c).unwrap();
+    assert!(s.session.folded.is_empty(), "every stale id goes too");
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    // No track at all: accepted, nothing to do.
+    let mut empty = commands::testing::state();
+    empty.project.tracks.clear();
+    let out = fold(None, true).apply(&mut empty, &mut c).unwrap();
+    assert!(changed(&out.output).is_empty() && out.events.is_empty());
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.fold_track")
+        .expect("a tool for view.fold_track");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["every track", "not undoable", "automation", "not_found"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "track": a, "folded": true })));
+    assert!(valid.is_valid(&json!({ "track": null, "folded": false })));
+    for bad in [
+        json!({ "folded": true }),
+        json!({ "track": null }),
+        json!({ "track": null, "folded": 1 }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+    }
+    let missing = json!({"type": "view.fold_track", "folded": true});
+    assert!(serde_json::from_value::<Command>(missing).is_err());
+}
+
+/// `view.set_snap` (#194): session only, live, each view its own, the triplets refused in the
+/// arrangement, one event per change, and `project.get` reads it back.
+#[test]
+fn set_snap_is_session_only_and_each_view_has_its_own() {
+    use ::project::{SnapSetting, SnapSettings};
+    use serde_json::json;
+    use view::SnapView;
+    let set =
+        |view: SnapView, snap: SnapSetting| Command::View(view::Command::SetSnap { view, snap });
+    let previous = |output: &Output| match output {
+        Output::View(view::Output::SetSnap { previous }) => *previous,
+        other => panic!("{other:?}"),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let (project, history) = (s.project.clone(), s.history.clone());
+    assert_eq!(s.session.snap, SnapSettings::default());
+
+    let out = set(SnapView::Arrangement, SnapSetting::HalfBar)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    assert_eq!(previous(&out.output), SnapSetting::Auto);
+    assert_eq!(
+        out.events,
+        [ProjectEvent::SnapChanged {
+            view: SnapView::Arrangement,
+            snap: SnapSetting::HalfBar
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    // Again: nothing changes, nothing is said. The other view keeps its own.
+    let again = set(SnapView::Arrangement, SnapSetting::HalfBar)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    assert_eq!(previous(&again.output), SnapSetting::HalfBar);
+    assert!(again.events.is_empty());
+    set(SnapView::PianoRoll, SnapSetting::SixteenthTriplet)
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let held = SnapSettings {
+        arrangement: SnapSetting::HalfBar,
+        piano_roll: SnapSetting::SixteenthTriplet,
+    };
+    assert_eq!(s.session.snap, held);
+
+    // A triplet in the arrangement is refused and changes nothing.
+    for triplet in [SnapSetting::EighthTriplet, SnapSetting::SixteenthTriplet] {
+        let error = set(SnapView::Arrangement, triplet)
+            .apply(&mut s, &mut c)
+            .unwrap_err();
+        assert!(
+            matches!(&error, commands::CommandError::Invalid { field, .. } if field == "snap"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(s.session.snap, held);
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    let got = serde_json::from_value::<Command>(json!({"type": "project.get"}))
+        .unwrap()
+        .apply(&mut s, &mut c)
+        .unwrap();
+    let got = serde_json::to_value(&got.output).unwrap();
+    assert_eq!(
+        got["snap"],
+        json!({"arrangement": "half-bar", "piano_roll": "sixteenth-triplet"})
+    );
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.set_snap")
+        .expect("a tool for view.set_snap");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["auto", "half-bar", "eighth-triplet", "not undoable"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "view": "arrangement", "snap": "half-bar" })));
+    assert!(valid.is_valid(&json!({ "view": "piano_roll", "snap": "off" })));
+    for bad in [
+        json!({ "snap": "bar" }),
+        json!({ "view": "arrangement" }),
+        json!({ "view": "grid", "snap": "bar" }),
+        json!({ "view": "arrangement", "snap": "third" }),
+        json!({ "view": "arrangement", "snap": null }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+        let mut command = bad.clone();
+        command["type"] = json!("view.set_snap");
+        assert!(serde_json::from_value::<Command>(command).is_err(), "{bad}");
+    }
+}
+
+/// A deleted track leaves nothing in the session, and its undo brings it back unfolded.
+#[test]
+fn deleting_a_folded_track_clears_the_fold_and_undo_does_not_bring_it_back() {
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    s.session.folded.insert(f.track.clone());
+    let delete = Command::Track(commands::track::Command::Delete {
+        track: f.track.clone(),
+    });
+    let out = delete.apply(&mut s, &mut c).unwrap();
+    assert!(s.session.folded.is_empty());
+    assert!(out.events.contains(&ProjectEvent::TrackFolded {
+        track: f.track.clone(),
+        folded: false
+    }));
+    let commands::Undo::Inverse(inverse) = out.undo else {
+        panic!("an inverse")
+    };
+    inverse.apply(&mut s, &mut c).unwrap();
+    assert!(s.project.tracks.contains_key(&f.track));
+    assert!(s.session.folded.is_empty());
+}
+
+/// The fold is readable by an agent: the track list says it.
+#[test]
+fn the_track_list_says_which_tracks_are_folded() {
+    use serde_json::json;
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    let list = |s: &mut commands::State, c: &mut commands::Context| {
+        let query: Command = serde_json::from_value(json!({"type": "track.list"})).unwrap();
+        let output = serde_json::to_value(query.apply(s, c).unwrap().output).unwrap();
+        output["tracks"][0]["folded"].clone()
+    };
+    assert_eq!(list(&mut s, &mut c), json!(false));
+    s.session.folded.insert(f.track.clone());
+    assert_eq!(list(&mut s, &mut c), json!(true));
 }
 
 /// `view.set_theme` (#687): the page keeps the theme, so the command changes nothing here;
@@ -1369,6 +1666,7 @@ fn every_field_a_command_takes_as_null_is_nullable_in_its_schema() {
     for expected in [
         ("view.select_track", "track"),
         ("track.set_color", "color"),
+        ("arrangement.marker.set_color", "color"),
         ("mixer.set_volume", "gain_db"),
         ("mixer.set_master_volume", "gain_db"),
     ] {

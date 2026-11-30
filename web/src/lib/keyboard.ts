@@ -334,6 +334,15 @@ export function generateShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' |
   return event.code === GENERATE_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 }
 
+/**
+ * "Go to the placement" from the piano roll (#944): Alt+P, by position. Alt alone (never a bare letter: P plays a note), no
+ * repeat, nothing from a text field. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
+ */
+const PLACEMENT_CODE = 'KeyP'
+export function placementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
+  return event.code === PLACEMENT_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+}
+
 /** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || isTextTarget(event.target)) return null
@@ -352,23 +361,29 @@ export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
 const PANEL_CODE = 'KeyM'
 /**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
- * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Never bare
+ * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
+ * unfolds the selected track, Alt+Shift+L every track, Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198). Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
-export function arrangementShortcut(
-  event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>,
-): 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | null {
-  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTextTarget(event.target)) return null
+export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
+  if (event.shiftKey) return event.code === FOLD_CODE ? 'foldAll' : null
   return ARRANGEMENT_CODES[event.code] ?? null
 }
 
+type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'taller' | 'shorter'
+const FOLD_CODE = 'KeyL'
+
 /** The codes of `arrangementShortcut`, always with Alt (so not bare shortcuts). */
-const ARRANGEMENT_CODES: Readonly<Record<string, 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip'>> = {
+const ARRANGEMENT_CODES: Readonly<Record<string, ArrangementAction>> = {
   KeyK: 'addMarker',
   KeyN: 'newClip',
   PageUp: 'prevMarker',
   PageDown: 'nextMarker',
   KeyZ: 'fitSong',
+  [FOLD_CODE]: 'fold',
+  Period: 'taller',
+  Comma: 'shorter',
 }
 
 export function layoutShortcut(

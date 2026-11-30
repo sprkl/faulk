@@ -20,7 +20,7 @@ Dark, warm, nocturnal instrumental electronic music, made on hardware (FM synth,
 - **Form**: two shapes.
   - Density plateau, in the older work: everything present within the first 10 seconds, then 4 to 7 minutes of micro-variation. It is hypnotic.
   - Arc, in the recent work: a rising intro, a break around the middle, the densest moment late (70–95 %), then a very short ending.
-  - Tracks run 3½ to 7 minutes. Favourite forms in [forms.md](../forms.md): F3 single long crescendo (closest to the arc, its peak late) and F6 loop with one interruption (closest to the plateau), and the two-peak shape under Where the style is going; the rotation rule there applies, so take one only when the two previous runs did not use it.
+  - Tracks run 3½ to 7 minutes. Favourite forms in [forms.md](../forms.md): F3 single long crescendo (closest to the arc, its peak late) and F6 loop with one interruption (closest to the plateau), and F12 two peaks and a long valley (the shape under Where the style is going); the rotation rule there applies, so take one only when the two previous runs did not use it.
 - **Mix**:
   - bass and sub dominate: 58–89 % of the energy below 250 Hz (median about 73 %);
   - presence (2–6 kHz) and air together stay under 5 %;

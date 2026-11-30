@@ -10,14 +10,13 @@
    * scrolls; a plain vertical wheel is left to the host (tracks scroll vertically). With the grid
    * focused: arrows scroll (Shift for a page), Ctrl or Cmd + plus and minus zoom (the bare keys too), Home goes to the start.
    */
-  import type { Signature } from '../../../views/transport/time'
+  import type { Meterish } from '../../../views/transport/time'
   import {
     DEFAULT_PX_PER_TICK,
     DEFAULT_TOTAL_BARS,
     clampView,
     scrollBy,
-    snapStep,
-    snapTick,
+    snapIn,
     totalTicksOf,
     tripletUnit,
     xToTick,
@@ -39,7 +38,8 @@
     onhover,
     drawBody,
   }: {
-    signature: Signature
+    /** One signature, or the meter with its changes (#990): the ruler and the snap follow it. */
+    signature: Meterish
     totalBars?: number
     view?: View
     snap?: SnapSetting
@@ -85,7 +85,7 @@
   const clamped = $derived(clampView(view, width, totalTicks))
 
   /** The pointer's tick, snapped to the setting at the current zoom. */
-  const snapped = (x: number): number => snapTick(xToTick(x, clamped), snapStep(snap, signature, clamped.pxPerTick))
+  const snapped = (x: number): number => snapIn(xToTick(x, clamped), snap, signature, clamped.pxPerTick)
   // The tick under a still pointer changes when the grid scrolls or zooms beneath it, or the snap changes.
   const hover = $derived(pointerX === null ? null : snapped(pointerX))
   $effect(() => onhover?.(hover))

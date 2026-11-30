@@ -3,13 +3,14 @@
    * The top bar: home link, view switcher (the registry's `main` views), transport
    * (`src/views/transport/`), engine state (mode, latency, load; or the start button).
    */
+  import { editSignatureAt, signatureOwner } from '../../lib/signature-changes'
   import { resolve } from '$app/paths'
   import { flushSync, onMount } from 'svelte'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
   import Monogram from '../../lib/components/Monogram.svelte'
   import { MASTER_METER, useStores } from '../../lib/stores'
   import { viewsIn } from '../registry'
-  import { setLaunchQuantize, setMetronome, setTimeSignature } from '../../lib/transport-commands'
+  import { setLaunchQuantize, setMetronome } from '../../lib/transport-commands'
   import Transport from '../transport/Transport.svelte'
   import { QUANTIZE_ORDER } from '../transport/time'
   import { scaleName } from '../../lib/scale'
@@ -97,7 +98,9 @@
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
     const settings = project.view?.project.transport
     const current = settings?.launch_quantize ?? 'bar'
-    const meter = project.view?.project.meter[0]?.signature
+    const meterList = project.view?.project.meter ?? []
+    const head = engine.feedback?.playheadTick ?? 0
+    const meter = project.view ? signatureOwner(meterList, head).signature : undefined
     const ready = engine.started && project.view !== null
     /** The usual signatures, and the project's own when it is another one (so the menu always shows what is set). */
     const signatures = (): [number, number][] => {
@@ -168,7 +171,9 @@
                 detail: n === meter?.numerator && d === meter?.denominator ? '✓' : undefined,
                 disabled: !ready,
                 run: () => {
-                  if (n !== meter?.numerator || d !== meter?.denominator) void dispatcher.run(setTimeSignature(n, d))
+                  const edit = editSignatureAt(meterList, head, { numerator: n, denominator: d })
+                  // A change it would leave inside a bar: the core refuses, and the refusal names its bar.
+                  if (edit) void dispatcher.run(edit.command)
                 },
               })),
             ]

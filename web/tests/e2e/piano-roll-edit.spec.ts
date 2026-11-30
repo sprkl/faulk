@@ -36,7 +36,7 @@ async function openRoll(page: Page, lang?: 'fr') {
     if (message.type() === 'warning') warnings.push(message.text())
   })
   if (lang) await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
-  await page.setViewportSize({ width: 1400, height: 900 })
+  await page.setViewportSize({ width: 1400, height: 960 })
   await page.goto('/app')
   await page.getByTestId('engine-state').getByRole('button').click()
   await engineUp(page)
@@ -609,7 +609,7 @@ test('piano roll: the Length field sets the written length whatever the snap, an
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await shape()).find((n) => n[1] === 58)).toEqual([0, 58, 3840])
-  await expect(said).toContainText('Note added, A#3, Length 1 bar, cut at the end of the clip')
+  await expect(said).toContainText('Note added, A♯3, Length 1 bar, cut at the end of the clip')
   // From the free cursor, Alt+Shift+Left shortens the selection (the note just written) by one step.
   await page.keyboard.press('Escape')
   await expect(page.getByTestId('roll-cursor')).toBeFocused()
@@ -866,7 +866,7 @@ for (const lang of ['en', 'fr'] as const) {
       selected: 'Note sélectionnée',
       pasted: 'Collé : 3 notes à la mesure 2 temps 1',
       none: 'Rien n’a été collé : ces notes sont déjà là',
-      empty: 'Rien à coller : copiez d’abord des notes',
+      empty: 'Rien à coller : copie d’abord des notes',
       bar: 'mesure',
       beat: 'temps',
       ends: 'Amener le curseur libre au début ou à la fin du clip',

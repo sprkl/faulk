@@ -26,6 +26,7 @@ pub mod preset;
 pub mod scale;
 pub mod serde_util;
 pub mod session;
+pub mod sidechain;
 pub mod slots;
 pub mod validate;
 
@@ -41,6 +42,6 @@ pub use model::*;
 pub use order::OrderKey;
 pub use scale::{Scale, ScaleKind, ScaleMode};
 pub use serde_util::Rgb;
-pub use session::{InputGrid, RecordSettings, SessionState};
+pub use session::{InputGrid, RecordSettings, SessionState, SnapSetting, SnapSettings};
 pub use slots::{EngineSlots, SlotTable, Take, TrackSlots};
 pub use validate::{Violation, ViolationKind};

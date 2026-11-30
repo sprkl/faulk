@@ -13,7 +13,7 @@
  * - `input[type=range][data-fk-seek]` with `data-valuetext` (`{elapsed}`, `{total}`);
  * - `[data-fk-elapsed]`, `[data-fk-total]`, `[data-fk-error]` (hidden until the audio fails);
  * - the cover, `[data-fk-stage][data-foci]`, found by the root's `data-fk-stage-id`;
- * - the form, `ol[data-fk-form=<stage id>][data-bpm]` whose `li[data-bars]` are the sections: the one
+ * - the form, `ol[data-fk-form=<stage id>][data-bpm]` whose `li[data-beats]` are the sections (their length in beats): the one
  *   playing gets `aria-current` and `--p` (its progress, 0 to 1); none while the track is idle.
  */
 
@@ -42,7 +42,7 @@ class Player {
   private viz: Viz | undefined
   private vizFailed = false
   private readonly sections: HTMLElement[]
-  private readonly bars: number[]
+  private readonly beats: number[]
   private readonly bpm: number
   private active = -1
   private frame = 0
@@ -59,8 +59,8 @@ class Player {
     this.error = root.querySelector('[data-fk-error]')
     this.stage = root.dataset.fkStageId ? document.getElementById(root.dataset.fkStageId) : null
     const form = root.dataset.fkStageId ? document.querySelector<HTMLElement>(`[data-fk-form="${CSS.escape(root.dataset.fkStageId)}"]`) : null
-    this.sections = form ? [...form.querySelectorAll<HTMLElement>('li[data-bars]')] : []
-    this.bars = this.sections.map((li) => Number(li.dataset.bars))
+    this.sections = form ? [...form.querySelectorAll<HTMLElement>('li[data-beats]')] : []
+    this.beats = this.sections.map((li) => Number(li.dataset.beats))
     this.bpm = Number(form?.dataset.bpm)
     this.stated = Number(this.seek.max) || 0
     if (!this.audio || !this.button || !this.seek || !this.elapsed || !this.total) throw new Error('incomplete player')
@@ -117,7 +117,7 @@ class Player {
   /** Marks the section under the playhead (nothing before the first play or after the end). */
   private follow(): void {
     if (this.sections.length === 0) return
-    const hit = ['idle', 'error'].includes(this.root.dataset.state ?? '') ? undefined : sectionAt(this.audio.currentTime, this.bpm, this.bars)
+    const hit = ['idle', 'error'].includes(this.root.dataset.state ?? '') ? undefined : sectionAt(this.audio.currentTime, this.bpm, this.beats)
     const index = hit?.index ?? -1
     if (index !== this.active) {
       this.sections[this.active]?.removeAttribute('aria-current')

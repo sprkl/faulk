@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Clip, Track } from '../../lib/generated/protocol'
 import type { TrackEntry } from '../../lib/project/tracks'
+import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, SNAP_SETTINGS, snapIn } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
 import {
   LANE_HEIGHT,
@@ -136,6 +137,51 @@ describe('audio blocks (AU-6)', () => {
     expect(resizeTo(b!, 'start', 0, null)).toBe(3840 - 480)
     expect(resized(b!, 'end', 4320).audio).toMatchObject({ offset: 11025, frames: 11025 })
     expect(resized(b!, 'start', 4320).audio).toMatchObject({ offset: 22050, frames: 11025 })
+  })
+
+  it('stops an edge at the clip end in every snapping mode, though the end is off the grid (#194)', () => {
+    const [b] = blocksOf([audioEntry()], 120)
+    const meter = [{ tick: 0, signature: { numerator: 4, denominator: 4 } }]
+    // The clip's last frame is a tick no bar or half bar is on.
+    const last = 3840 + (1920 - 480)
+    for (const setting of SNAP_SETTINGS) {
+      for (const px of [MIN_PX_PER_TICK, 0.1, MAX_PX_PER_TICK]) {
+        const by = (tick: number) => snapIn(tick, setting, meter, px)
+        expect(resizeTo(b!, 'end', 100_000, by), `${setting} ${px}`).toBe(last)
+        const back = resizeTo(b!, 'start', 0, by)
+        expect(back, `${setting} ${px}`).toBe(3840 - 480)
+      }
+    }
+  })
+
+  it('lets the end of a looped audio placement go past the clip, round its loop (#996)', () => {
+    const [b] = blocksOf([audioEntry({ start: 4410, end: 22050 })], 120)
+    // The clip ends 1440 ticks after the placement's start without a loop; with one, nothing stops the end.
+    expect(resizeTo(b!, 'end', 3840 + 10_000, null)).toBe(3840 + 10_000)
+    // The preview plays that many frames: 10 000 ticks of 22.97 frames, more than the clip holds.
+    const frames = resized(b!, 'end', 3840 + 10_000).audio!.frames
+    expect(frames).toBeGreaterThan(44100)
+    // The passes show where the loop starts again: the intro once, then each return to the loop.
+    const passes = audioPasses(resized(b!, 'end', 3840 + 10_000).audio!)
+    expect(passes[0]).toEqual({ at: 0, from: 11025, frames: 11025 })
+    expect(passes[1]).toEqual({ at: 11025, from: 4410, frames: 17640 })
+    expect(passes[2]!.from).toBe(4410)
+  })
+
+  it('counts the passes of a long looped placement from the first one in sight (#996)', () => {
+    // A 0.1 s loop played for 10 minutes: far more than 256 passes, of which the view sees the one at 8 minutes.
+    const [b] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    const long = { ...b!.audio!, offset: 0, frames: 44100 * 600 }
+    const seen = 44100 * 480
+    const passes = audioPasses(long, 256, seen)
+    expect(passes.length).toBeLessThanOrEqual(256)
+    // The first pass listed is the one that holds the frame, whole loops from there on.
+    expect(passes[0]!.at).toBeLessThanOrEqual(seen)
+    expect(passes[0]!.at + passes[0]!.frames).toBeGreaterThan(seen)
+    expect(passes[0]!.from).toBe(0)
+    expect(passes[1]!.at).toBe(passes[0]!.at + 4410)
+    // Without `seen`, the first 256 passes only.
+    expect(audioPasses(long).at(-1)!.at).toBeLessThan(256 * 4410)
   })
 
   it('moves an audio clip to an audio track only, a MIDI clip to a MIDI track only', () => {

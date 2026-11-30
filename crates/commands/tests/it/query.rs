@@ -80,11 +80,12 @@ fn a_query_changes_nothing_not_even_the_context_the_history_or_the_engine() {
 /// The queries the host answers (their numbers come from the page): `midi.list_inputs`,
 /// `project.list_stored`, and the two that measure levels (`mixer.levels`,
 /// `project.analyze_render`, #665). Their contract is checked in `contract.rs` and `levels.rs`.
-const HOST_QUERIES: [&str; 4] = [
+const HOST_QUERIES: [&str; 5] = [
     "midi.list_inputs",
     "project.list_stored",
     "mixer.levels",
     "project.analyze_render",
+    "project.measure_audio",
 ];
 
 #[test]
@@ -111,7 +112,9 @@ fn every_query_command_is_covered_by_an_example() {
     assert_eq!(
         new,
         [
+            "arrangement.key_change.list",
             "arrangement.marker.list",
+            "arrangement.time_signature_change.list",
             "automation.lane.list",
             "automation.lane.points",
             "clip.get",
@@ -530,7 +533,7 @@ fn every_field_of_every_query_answer_is_documented() {
         .into_iter()
         .filter(|t| t.kind == Kind::Query && !HOST_QUERIES.contains(&t.name.as_str()))
         .collect();
-    assert_eq!(tools.len(), 12);
+    assert_eq!(tools.len(), 14);
     for tool in tools {
         assert!(!tool.description.is_empty(), "{}", tool.name);
         assert!(

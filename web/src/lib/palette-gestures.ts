@@ -20,7 +20,12 @@ export const GESTURE_IDS = [
   'clipLengthen',
   'markerAdd',
   'laneRamp',
+  'trackFold',
+  'trackFoldAll',
+  'trackTaller',
+  'trackShorter',
   'stepEntry',
+  'clipPlacement',
 ] as const
 export type GestureId = (typeof GESTURE_IDS)[number]
 
@@ -43,7 +48,12 @@ export const GESTURES: readonly GestureDef[] = [
   { id: 'clipLengthen', shortcut: 'shortcut.clipLengthen', owner: 'arrangement' },
   { id: 'markerAdd', shortcut: 'shortcut.markerAdd', owner: 'arrangement' },
   { id: 'laneRamp', shortcut: 'shortcut.laneRamp', owner: 'arrangement' },
+  { id: 'trackFold', shortcut: 'shortcut.trackFold', owner: 'arrangement' },
+  { id: 'trackFoldAll', shortcut: 'shortcut.trackFoldAll', owner: 'arrangement' },
+  { id: 'trackTaller', shortcut: 'shortcut.trackTaller', owner: 'arrangement' },
+  { id: 'trackShorter', shortcut: 'shortcut.trackShorter', owner: 'arrangement' },
   { id: 'stepEntry', shortcut: 'shortcut.stepEntry', owner: 'piano-roll' },
+  { id: 'clipPlacement', shortcut: 'shortcut.clipPlacement', owner: 'piano-roll' },
 ]
 
 /** The gestures each view takes from `UiStore.gesture`. */

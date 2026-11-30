@@ -348,6 +348,22 @@ test('an agent builds a song over MCP: tracks, scenes, clips, a filter lane, a l
     expect(analysis.silenced_frames).toBe(0)
     expect(db(analysis.master.peak_db)).toBeGreaterThan(-40)
 
+    // The lead check (#1005): the first bar rendered as it plays, then without the first track; the gap is that track's
+    // weight, and its mute button is as it was.
+    type Mix = { peak_db: number | null; rms_db: number | null; limiter_reduction_db: number; silenced_frames: number }
+    const measured = await mcp.call<{ mix: Mix; without: string[]; without_mix: Mix | null; rms_gap_db: number | null; duration_secs: number }>(
+      'project_measure_audio',
+      { from_bar: 1, to_bar: 1, without: [tracks[0]] },
+    )
+    console.log(
+      `project.measure_audio: ${measured.duration_secs.toFixed(2)} s, mix ${db(measured.mix.rms_db).toFixed(2)} dB RMS, without the first track ${db(measured.without_mix?.rms_db ?? null).toFixed(2)} dB RMS, gap ${measured.rms_gap_db?.toFixed(2)} dB`,
+    )
+    expect(measured.without).toEqual([tracks[0]])
+    expect(measured.mix.silenced_frames).toBe(0)
+    expect(db(measured.mix.rms_db)).toBeGreaterThan(-60)
+    expect(measured.rms_gap_db).toBeGreaterThan(0)
+    expect((await mcp.call<{ track: { mixer: { mute: boolean } } }>('track_get', { track: tracks[0] })).track.mixer.mute).toBe(false)
+
     // What the agent made, read back through its own tools.
     const listing = (await mcp.call<{ tracks: { id: string; kind: string; clip_count: number }[] }>('track_list')).tracks
     expect(listing.map((t) => t.id)).toEqual(tracks)

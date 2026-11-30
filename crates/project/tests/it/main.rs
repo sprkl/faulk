@@ -7,6 +7,7 @@ mod folder_docs;
 mod folder_errors;
 mod folder_load;
 mod folder_reference;
+mod key_changes;
 mod load_bench;
 mod markers;
 mod master_automation;
@@ -18,6 +19,7 @@ mod model;
 mod presets;
 mod properties;
 mod scale;
+mod signature_changes;
 
 // The load bench's modules (compiled by `load_bench`) name `crate::synth`, as in the bench.
 use load_bench::synth;
