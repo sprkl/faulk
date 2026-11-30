@@ -4,7 +4,7 @@
   import { openLinkHref } from '../open-link'
   import type { JourneyKey } from '../i18n/journey'
   import Cover from './Cover.svelte'
-  import { folderOf, midiUrl, packUrl, sheetUrl } from './entries'
+  import { folderOf, midiUrl, packUrl, sectionBeats, sheetUrl } from './entries'
   import { clock, dayName, dayParts, keyName } from './format'
   import Player from './Player.svelte'
   import type { JourneyEntry } from './types'
@@ -70,7 +70,7 @@
         <svelte:element this={sub} class="label" id="{id}-form">{j('entry.form')}</svelte:element>
         <ol class="form" aria-labelledby="{id}-form" data-fk-form={stage} data-bpm={entry.bpm}>
           {#each entry.sections as s, i (i)}
-            <li style="flex-grow: {s.bars}; --h: {(s.parts / maxParts).toFixed(3)}" data-bars={s.bars}>
+            <li style="flex-grow: {s.bars}; --h: {(s.parts / maxParts).toFixed(3)}" data-bars={s.bars} data-beats={sectionBeats(s)}>
               <span class="bar" aria-hidden="true"></span>
               <span class="name">{s.name[lang]}</span>
               <span class="count">{fill(j('entry.bars'), { bars: s.bars })}</span>

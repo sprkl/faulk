@@ -510,6 +510,9 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
             lanes: l,
             transport: None,
             markers: vec![],
+            keys: None,
+            meter: vec![],
+            exact: false,
         })
     };
     let named = |points: Vec<commands::automation::Point>| LanePoints {
@@ -536,6 +539,9 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
                 loop_enabled: true,
             }),
             markers: vec![],
+            keys: None,
+            meter: vec![],
+            exact: false,
         }),
         a(arrangement::Command::RestoreTime {
             edits: vec![],
@@ -548,6 +554,9 @@ fn restore_time_refuses_what_is_not_a_valid_restoration() {
                 loop_enabled: false,
             }),
             markers: vec![],
+            keys: None,
+            meter: vec![],
+            exact: false,
         }),
     ] {
         let error = check_refusal(&command, &s, &context()).unwrap();
@@ -711,4 +720,162 @@ fn the_placement_limit_refuses_with_a_limit_error_and_changes_nothing() {
     s.project.validate().unwrap();
     let error = check_refusal(&insert(2, 960), &s, &context()).unwrap();
     assert!(matches!(error, CommandError::Limit { .. }), "{error:?}");
+}
+
+// #1041: the loop switch is a setting outside the history; an undo or a redo of a time
+// edit puts the region back and leaves the switch as the user left it, except when the edit
+// itself turned it off (a loop emptied by `delete_time`).
+
+fn toggle(state: &mut State) {
+    let toggle = Command::Transport(commands::transport::Command::ToggleLoop {});
+    run(&toggle, state, &mut context()).unwrap();
+}
+
+fn undo(state: &mut State) {
+    run(
+        &Command::History(history::Command::Undo {}),
+        state,
+        &mut context(),
+    )
+    .unwrap();
+}
+
+fn redo(state: &mut State) {
+    run(
+        &Command::History(history::Command::Redo {}),
+        state,
+        &mut context(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn an_undo_and_a_redo_of_a_time_edit_leave_the_loop_switch_as_the_user_set_it() {
+    let f = base();
+    for (command, moved) in [
+        (insert(5000, 1000), (2000, 9000)),
+        (delete(3000, 2000), (2000, 6000)),
+    ] {
+        let mut state = f.state.clone();
+        set_loop(&mut state, 2000, 8000, true);
+        ok(&mut state, &command);
+        assert_eq!(loop_of(&state), Some((moved.0, moved.1, true)));
+        toggle(&mut state);
+        undo(&mut state);
+        assert_eq!(
+            loop_of(&state),
+            Some((2000, 8000, false)),
+            "undo {command:?}"
+        );
+        redo(&mut state);
+        assert_eq!(
+            loop_of(&state),
+            Some((moved.0, moved.1, false)),
+            "redo {command:?}"
+        );
+        // The other way round: switched on again before the undo.
+        toggle(&mut state);
+        undo(&mut state);
+        assert_eq!(
+            loop_of(&state),
+            Some((2000, 8000, true)),
+            "undo {command:?}"
+        );
+        toggle(&mut state);
+        redo(&mut state);
+        assert_eq!(
+            loop_of(&state),
+            Some((moved.0, moved.1, false)),
+            "redo {command:?}"
+        );
+    }
+}
+
+#[test]
+fn a_loop_emptied_by_a_deletion_comes_back_on_with_the_undo_and_off_with_the_redo() {
+    let f = base();
+    let mut state = f.state.clone();
+    set_loop(&mut state, 2000, 8000, true);
+    ok(&mut state, &delete(1000, 8000));
+    assert_eq!(loop_of(&state), None);
+    assert!(!state.project.transport.loop_enabled);
+    // With no region the switch cannot be touched: nothing can come between the edit and
+    // its undo without an entry of its own.
+    let toggle = Command::Transport(commands::transport::Command::ToggleLoop {});
+    assert!(run(&toggle, &mut state.clone(), &mut context()).is_err());
+    undo(&mut state);
+    assert_eq!(loop_of(&state), Some((2000, 8000, true)));
+    redo(&mut state);
+    assert_eq!(loop_of(&state), None);
+    assert!(!state.project.transport.loop_enabled);
+    undo(&mut state);
+    assert_eq!(loop_of(&state), Some((2000, 8000, true)));
+    // A loop that was off stays off through the swallowing and its undo.
+    let mut state = f.state.clone();
+    set_loop(&mut state, 2000, 8000, false);
+    ok(&mut state, &delete(1000, 8000));
+    undo(&mut state);
+    assert_eq!(loop_of(&state), Some((2000, 8000, false)));
+}
+
+#[test]
+fn a_group_of_time_edits_puts_the_loop_back_with_the_switch_the_user_left() {
+    let f = base();
+    let mut state = f.state.clone();
+    set_loop(&mut state, 2000, 8000, true);
+    let begin = Command::History(history::Command::BeginGroup {});
+    run(&begin, &mut state, &mut context()).unwrap();
+    ok(&mut state, &insert(0, 1000));
+    ok(&mut state, &delete(0, 20_000));
+    let end = Command::History(history::Command::EndGroup {});
+    run(&end, &mut state, &mut context()).unwrap();
+    assert_eq!(loop_of(&state), None);
+    undo(&mut state);
+    // Emptied by the group: the switch comes back on.
+    assert_eq!(loop_of(&state), Some((2000, 8000, true)));
+    toggle(&mut state);
+    redo(&mut state);
+    assert_eq!(loop_of(&state), None);
+    undo(&mut state);
+    // Switched off by the user before the redo: the redo did not turn it off.
+    assert_eq!(loop_of(&state), Some((2000, 8000, false)));
+    // A group that moves the loop without emptying it keeps the user's switch.
+    let mut state = f.state.clone();
+    set_loop(&mut state, 2000, 8000, true);
+    run(&begin, &mut state, &mut context()).unwrap();
+    ok(&mut state, &insert(0, 1000));
+    ok(&mut state, &insert(5000, 500));
+    run(&end, &mut state, &mut context()).unwrap();
+    toggle(&mut state);
+    undo(&mut state);
+    assert_eq!(loop_of(&state), Some((2000, 8000, false)));
+    redo(&mut state);
+    assert_eq!(loop_of(&state), Some((3000, 9500, false)));
+}
+
+#[test]
+fn a_restore_over_a_live_region_keeps_the_switch_the_user_left() {
+    let f = base();
+    let mut state = f.state.clone();
+    set_loop(&mut state, 2000, 8000, false);
+    let restore = |enabled| {
+        a(arrangement::Command::RestoreTime {
+            edits: vec![],
+            lanes: vec![],
+            transport: Some(LoopState {
+                loop_region: Some(TickLoop {
+                    start: Tick(1000),
+                    end: Tick(9000),
+                }),
+                loop_enabled: enabled,
+            }),
+            markers: vec![],
+            keys: None,
+            meter: vec![],
+            exact: false,
+        })
+    };
+    run(&restore(true), &mut state, &mut context()).unwrap();
+    assert_eq!(loop_of(&state), Some((1000, 9000, false)));
+    state.project.validate().unwrap();
 }

@@ -18,6 +18,7 @@ const tOf = (lang: (typeof LANGS)[number]) => (key: MessageKey, vars?: Record<st
 const empty: PaletteContext = {
   selectedTrack: null,
   clip: null,
+  audioClip: null,
   scenes: [],
   markers: [],
   lanes: [],
@@ -132,7 +133,7 @@ describe('the closed choices of the palette come from the interface, in its lang
   it('shows "Other" only for the colours', () => {
     const t = tOf('en')
     const others = visible.flatMap((c) => c.fields.filter((f) => closedChoices(c, f, t)?.other).map((f) => `${c.name}.${f.name}`))
-    expect(others.sort()).toEqual(['track.create.color', 'track.set_color.color'])
+    expect(others.sort()).toEqual(['arrangement.marker.add.color', 'arrangement.marker.set_color.color', 'track.create.color', 'track.set_color.color'])
     expect(OTHER).not.toBe(NONE)
   })
 })
@@ -189,6 +190,8 @@ const FREE_TEXT: Readonly<Record<string, string>> = {
   category: 'a name of a folder of presets',
   url: 'a web address',
   bpm: 'a number',
+  loop_start: 'a position in the clip',
+  loop_end: 'a position in the clip',
 }
 
 const QUANTITIES: string[] = [
@@ -262,6 +265,8 @@ describe('no closed choice is left as free text (#935)', () => {
       'project.set_scale.root',
       'track.create.color',
       'track.set_color.color',
+      'arrangement.marker.add.color',
+      'arrangement.marker.set_color.color',
       'track.create.instrument',
       'track.set_instrument.instrument',
       'device.insert.kind',

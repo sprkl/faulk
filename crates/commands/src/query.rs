@@ -119,6 +119,8 @@ pub struct TrackSummary {
     pub solo: bool,
     /// Whether the track is armed for recording (session state).
     pub armed: bool,
+    /// Whether the track is folded to one line in the arrangement (session state).
+    pub folded: bool,
     /// How many devices its chain holds.
     pub device_count: u32,
     /// How many clips it holds.
@@ -357,6 +359,7 @@ pub(crate) struct ProjectData {
     pub lane_count: u32,
     pub master_devices: Vec<DeviceSummary>,
     pub selected_track: Option<TrackId>,
+    pub snap: project::SnapSettings,
     pub can_undo: bool,
     pub can_redo: bool,
 }
@@ -392,6 +395,7 @@ pub(crate) fn project_data(state: &State) -> ProjectData {
             .map(|(id, d)| device_summary(id, d))
             .collect(),
         selected_track: state.session.selected_track.clone(),
+        snap: state.session.snap,
         can_undo: state.history.can_undo(),
         can_redo: state.history.can_redo(),
     }
@@ -407,6 +411,7 @@ fn track_summary(state: &State, id: &TrackId, track: &Track) -> TrackSummary {
         mixer: track.mixer,
         solo: state.session.solo.contains(id),
         armed: state.session.armed.contains(id),
+        folded: state.session.folded.contains(id),
         device_count: count(track.devices.len()),
         clip_count: count(track.clips.len()),
     }

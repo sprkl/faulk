@@ -56,7 +56,7 @@ fn text(fs: &MemFs) -> String {
 fn a_project_without_changes_writes_one_meter_point_and_the_same_format() {
     let fs = save_all(&song(vec![]), &SaveOptions::default());
     let json: serde_json::Value = serde_json::from_str(&text(&fs)).unwrap();
-    assert_eq!(json["format"], 9, "no format bump");
+    assert_eq!(json["format"], 10, "the format of this build");
     assert_eq!(
         json["meter"],
         serde_json::json!([{ "tick": 0, "signature": { "numerator": 4, "denominator": 4 } }])

@@ -12,6 +12,8 @@ export type GestureT = (key: MessageKey, vars?: Record<string, string | number>)
 /** The labels of the snap settings a step is named by. */
 export interface SnapNames {
   bar: string
+  /** Half a bar, where it is longer than a beat (#194). */
+  halfBar?: string
   beat: string
   /** The piano roll's triplet steps (#711), named as its snap field names them: a quarter note in three, and in six. */
   eighthTriplet?: string
@@ -68,6 +70,7 @@ export function snapText(t: GestureT, sig: Signature, step: number | null, names
     const bar = barTicks(sig)
     if (step === bar) name = names.bar
     else if (step === beat) name = names.beat
+    else if (step === bar / 2 && step > beat && names.halfBar) name = names.halfBar
     else if (step === PPQ / 3 && names.eighthTriplet) name = names.eighthTriplet
     else if (step === PPQ / 6 && names.sixteenthTriplet) name = names.sixteenthTriplet
     // Finer than a beat: as a fraction of a whole note (1/16 for a quarter of a quarter-note beat).

@@ -576,6 +576,7 @@ fn repeat_runs_every_case_of_the_table_shared_with_the_piano_roll() {
                 &Command::Transport(commands::transport::Command::SetTimeSignature {
                     numerator: part(0),
                     denominator: part(1),
+                    restore: false,
                 }),
                 &mut state,
                 &mut context(),

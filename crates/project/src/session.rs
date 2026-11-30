@@ -28,10 +28,97 @@ pub struct SessionState {
     /// audio input; a MIDI track's instrument always sounds what is played.
     #[serde(default)]
     pub monitor: BTreeSet<TrackId>,
+    /// The tracks folded to one line in the arrangement (#198): what a producer is not
+    /// working on. The screen's, so never in the project nor the history. Not written when
+    /// no track is folded, so that a build from before it reads the file; with one, that build
+    /// takes the file for unreadable and uses the default session, as for every field added.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub folded: BTreeSet<TrackId>,
+    /// The snapping of each view that draws in time (#194): the screen's, so never in the
+    /// project nor the history. Not written at its default, so that a build from before it
+    /// reads the file; with another value that build uses the default session, as for every
+    /// field added. Read leniently: an unknown value (a later build's, a hand edit) is the
+    /// default of its view, and the rest of the session stays.
+    #[serde(
+        default,
+        skip_serializing_if = "SnapSettings::is_default",
+        deserialize_with = "lenient_snap"
+    )]
+    pub snap: SnapSettings,
     /// The settings of MIDI recording (RE-2): they belong to the machine (its latency), not
     /// to the music. A session saved before recording existed has the defaults.
     #[serde(default)]
     pub record: RecordSettings,
+}
+
+/// How a gesture on a timeline snaps, in the arrangement or the piano roll.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "kebab-case")]
+pub enum SnapSetting {
+    /// No snapping.
+    Off,
+    /// The finest line the ruler shows at this zoom: finer as the view zooms in.
+    #[default]
+    Auto,
+    /// A bar of the time signature in force, like the settings below.
+    Bar,
+    HalfBar,
+    Beat,
+    HalfBeat,
+    QuarterBeat,
+    /// A quarter note in three (the piano roll only).
+    EighthTriplet,
+    /// A quarter note in six (the piano roll only).
+    SixteenthTriplet,
+}
+
+impl SnapSetting {
+    /// Whether the setting is one of the piano roll's triplets, which the arrangement has not.
+    pub fn is_triplet(self) -> bool {
+        matches!(
+            self,
+            SnapSetting::EighthTriplet | SnapSetting::SixteenthTriplet
+        )
+    }
+}
+
+/// The snapping of the two views that draw in time, each its own.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SnapSettings {
+    /// The arrangement's: clips, automation points, markers, the loop. Never a triplet.
+    #[serde(default)]
+    pub arrangement: SnapSetting,
+    /// The piano roll's: notes and the clip's loop.
+    #[serde(default)]
+    pub piano_roll: SnapSetting,
+}
+
+impl SnapSettings {
+    /// Nothing to write: both views are at their default.
+    pub fn is_default(&self) -> bool {
+        *self == SnapSettings::default()
+    }
+}
+
+/// The snapping read from a session file: each value that does not read is its default.
+fn lenient_snap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SnapSettings, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let one = |key: &str| {
+        value
+            .get(key)
+            .and_then(|v| SnapSetting::deserialize(v).ok())
+            .unwrap_or_default()
+    };
+    let arrangement = one("arrangement");
+    Ok(SnapSettings {
+        arrangement: if arrangement.is_triplet() {
+            SnapSetting::default()
+        } else {
+            arrangement
+        },
+        piano_roll: one("piano_roll"),
+    })
 }
 
 /// The settings of MIDI recording, in the session.
@@ -109,11 +196,13 @@ impl SessionState {
     /// against a project edited elsewhere, or a track deleted). Returns whether anything
     /// was dropped.
     pub fn forget_missing_tracks(&mut self, project: &Project) -> bool {
-        let before = self.solo.len() + self.armed.len() + self.monitor.len();
+        let held = |s: &Self| s.solo.len() + s.armed.len() + s.monitor.len() + s.folded.len();
+        let before = held(self);
         self.solo.retain(|t| project.tracks.contains_key(t));
         self.armed.retain(|t| project.tracks.contains_key(t));
         self.monitor.retain(|t| project.tracks.contains_key(t));
-        let mut changed = self.solo.len() + self.armed.len() + self.monitor.len() != before;
+        self.folded.retain(|t| project.tracks.contains_key(t));
+        let mut changed = held(self) != before;
         if self
             .selected_track
             .as_ref()

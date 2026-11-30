@@ -14,6 +14,7 @@ fn project_with(markers: &[(i64, &str)]) -> Project {
             Marker {
                 tick: Tick(*tick),
                 name: (*name).to_owned(),
+                color: None,
             },
         );
     }
@@ -64,4 +65,64 @@ fn validate_refuses_a_bad_marker() {
     }
     let long = "x".repeat(201);
     assert!(project_with(&[(0, &long)]).validate().is_err());
+}
+
+#[test]
+fn a_marker_colour_round_trips_and_no_colour_writes_no_field() {
+    let mut song = project_with(&[(0, "Intro"), (3840 * 8, "Verse")]);
+    let plain = saved(&song);
+    let plain_text = String::from_utf8(plain.read("project.json").unwrap()).unwrap();
+    assert!(!plain_text.contains("color"), "{plain_text}");
+
+    let id = song.markers_in_order()[1].0.clone();
+    song.markers.get_mut(&id).unwrap().color = Some(Rgb::new(0x4a, 0xc4, 0x95));
+    song.validate().unwrap();
+    let fs = saved(&song);
+    let text = String::from_utf8(fs.read("project.json").unwrap()).unwrap();
+    assert!(text.contains("\"color\": \"#4ac495\""), "{text}");
+    assert_eq!(text.matches("\"color\"").count(), 1, "{text}");
+    let opened = open(&fs, &OpenOptions::default()).unwrap();
+    assert_eq!(opened.project.markers, song.markers);
+    assert_eq!(
+        opened.project.markers[&id].color,
+        Some(Rgb::new(0x4a, 0xc4, 0x95))
+    );
+}
+
+#[test]
+fn a_format_nine_folder_opens_with_uncoloured_markers_and_is_saved_in_the_current_format() {
+    let song = project_with(&[(0, "Intro"), (3840 * 8, "Verse")]);
+    let mut fs = saved(&song);
+    let current = format!("\"format\": {FORMAT_VERSION}");
+    let text = String::from_utf8(fs.read("project.json").unwrap()).unwrap();
+    assert!(text.contains(&current));
+    fs.insert("project.json", text.replacen(&current, "\"format\": 9", 1));
+    let opened = open(&fs, &OpenOptions::default()).unwrap();
+    assert_eq!(opened.report.migrated_from, Some(9));
+    assert_eq!(opened.project.markers, song.markers);
+    assert!(opened.project.markers.values().all(|m| m.color.is_none()));
+    // Saving writes the same file as a project made by this build: only the number moved.
+    let again = saved(&opened.project);
+    assert_eq!(
+        again.read("project.json"),
+        saved(&song).read("project.json")
+    );
+}
+
+#[test]
+fn a_bad_marker_colour_in_the_file_is_refused_not_ignored() {
+    let song = project_with(&[(0, "Intro")]);
+    let mut fs = saved(&song);
+    let text = String::from_utf8(fs.read("project.json").unwrap()).unwrap();
+    for bad in ["red", "#12345", "#gggggg", ""] {
+        fs.insert(
+            "project.json",
+            text.replacen(
+                "\"name\": \"Intro\"",
+                &format!("\"name\": \"Intro\", \"color\": \"{bad}\""),
+                1,
+            ),
+        );
+        assert!(open(&fs, &OpenOptions::default()).is_err(), "{bad:?}");
+    }
 }

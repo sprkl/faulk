@@ -2429,6 +2429,23 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark')
   })
 
+  it('sets the snapping before audio starts once there is a project, and nothing else (#194)', async () => {
+    const session = newSession()
+    const beat = { type: 'view.set_snap', view: 'arrangement', snap: 'beat' } as Command
+    expect(session.dispatcher.run(beat)).toBe(false)
+    expect(await session.dispatcher.runForAgent(beat, 'agent:a')).toMatchObject({ status: 'unavailable' })
+    await session.dispatcher.newProject('Song')
+    expect(session.dispatcher.run(beat)).toBe(true)
+    expect(session.project.snap).toEqual({ arrangement: 'beat', piano_roll: 'auto' })
+    expect(await session.dispatcher.runForAgent({ type: 'view.set_snap', view: 'piano_roll', snap: 'off' }, 'agent:a')).toEqual({
+      status: 'applied',
+      output: expect.objectContaining({ previous: 'auto' }),
+    })
+    expect(session.project.snap.piano_roll).toBe('off')
+    expect(session.dispatcher.history().undo).toEqual([])
+    expect(session.dispatcher.run({ type: 'arrangement.marker.add', tick: 0 })).toBe(false)
+  })
+
   it('sets the theme before audio starts, for the menu and for an agent (#687)', async () => {
     const session = newSession()
     expect(session.dispatcher.run({ type: 'view.set_theme', theme: 'light' })).toBe(true)
@@ -3023,6 +3040,101 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
       analyzer.busy = true
       expect(await session.dispatcher.runForAgent({ type: 'project.analyze_render' }, 'agent:a')).toMatchObject({ status: 'unavailable' })
       expect(analyzer.run).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('project.measure_audio (#1005)', () => {
+    const level = (peak: number, rms: number) => ({
+      frames: 96_000,
+      tracks: [],
+      master: { peak_l: peak, peak_r: peak, rms_l: rms, rms_r: rms },
+      silenced: 0,
+      reduction: 0,
+    })
+    type Job = { setup: Uint8Array; tracks: string[] }
+    async function withSong(outcome: (jobs: Job[]) => Promise<unknown>) {
+      const session = await started()
+      const run = (command: Command) => session.dispatcher.run(command, { quiet: true })
+      run({ type: 'clip.create', track: SINGLE_SYNTH.track, at: { at: 'arrangement', start: 0 }, length: 7680 } as Command)
+      const analyzer = { busy: false, run: vi.fn(), runAll: vi.fn(outcome) }
+      session.dispatcher.analyzer = analyzer as never
+      return { session, analyzer }
+    }
+    const measure = (fields: object) => ({ type: 'project.measure_audio', from_bar: 1, to_bar: 2, ...fields }) as Command
+    /** The dispatcher's core, read directly: the project as it is, and a command run with nothing staged. */
+    const coreOf = (session: { dispatcher: unknown }) =>
+      (session.dispatcher as { core: { project(): unknown; run(command: Command): { report: { status: string } } } | null }).core
+
+    it('renders the range, then again with the tracks muted, and answers the gap, changing nothing', async () => {
+      const { session, analyzer } = await withSong(async (jobs) => ({
+        status: 'done',
+        levels: jobs.map((_, i) => (i === 0 ? level(0.5, 0.2) : level(0.25, 0.1))),
+      }))
+      const before = JSON.stringify(coreOf(session)?.project())
+      const history = session.dispatcher.history().undo.length
+      const result = await session.dispatcher.runForAgent(measure({ without: [SINGLE_SYNTH.track, SINGLE_SYNTH.track] }), 'agent:a')
+      if (result.status !== 'applied') throw new Error(JSON.stringify(result))
+      expect(analyzer.runAll).toHaveBeenCalledTimes(1)
+      const jobs = analyzer.runAll.mock.calls[0][0] as Job[]
+      expect(jobs).toHaveLength(2)
+      // The same tracks, the second snapshot holding the mute.
+      expect(jobs[1].tracks).toEqual(jobs[0].tracks)
+      expect(jobs[1].setup).not.toEqual(jobs[0].setup)
+      const out = result.output as { mix: { rms_db: number }; without: string[]; without_mix: { rms_db: number }; rms_gap_db: number }
+      expect(out.without).toEqual([SINGLE_SYNTH.track])
+      expect(out.mix.rms_db).toBeCloseTo(20 * Math.log10(0.2), 6)
+      expect(out.rms_gap_db).toBeCloseTo(20 * Math.log10(2), 6)
+      expect(JSON.stringify(coreOf(session)?.project())).toBe(before)
+      expect(session.dispatcher.history().undo).toHaveLength(history)
+    })
+
+    it('renders once without tracks to mute', async () => {
+      const { session, analyzer } = await withSong(async (jobs) => ({ status: 'done', levels: jobs.map(() => level(0.5, 0.2)) }))
+      const result = await session.dispatcher.runForAgent(measure({}), 'agent:a')
+      expect(result).toMatchObject({ status: 'applied', output: { without: [], without_mix: null, rms_gap_db: null } })
+      expect((analyzer.runAll.mock.calls[0][0] as Job[]).length).toBe(1)
+    })
+
+    it('refuses a bad range, an unknown track, a missing bar or an unknown field before any render', async () => {
+      const { session, analyzer } = await withSong(async () => ({ status: 'done', levels: [] }))
+      for (const fields of [
+        { from_bar: 3, to_bar: 2 },
+        { from_bar: 90, to_bar: 91 },
+        { without: ['t-0000000000000000000000000000'] },
+        { to_bar: undefined },
+        { colour: 1 },
+        { muted: true, without: [SINGLE_SYNTH.track] },
+        { muted: false },
+        { measure: false },
+        { analysis: false },
+        { region: null },
+        { bit_depth: null },
+        { sample_rate: null },
+      ]) {
+        const result = await session.dispatcher.runForAgent(measure(fields), 'agent:a')
+        expect(['refused', 'invalid'], JSON.stringify(fields)).toContain(result.status)
+      }
+      expect(analyzer.runAll).not.toHaveBeenCalled()
+    })
+
+    it('answers unavailable, with nothing staged, when busy, cancelled, failed, or while a render runs', async () => {
+      for (const outcome of [{ status: 'busy' }, { status: 'aborted' }, { status: 'failed', reason: 'boom' }]) {
+        const { session } = await withSong(async () => outcome)
+        expect(await session.dispatcher.runForAgent(measure({}), 'agent:a'), outcome.status).toMatchObject({ status: 'unavailable' })
+        // Nothing was staged: the command alone does not answer.
+        expect(coreOf(session)?.run(measure({})).report.status).toBe('refused')
+      }
+      const { session, analyzer } = await withSong(async () => ({ status: 'done', levels: [] }))
+      analyzer.busy = true
+      expect(await session.dispatcher.runForAgent(measure({}), 'agent:a')).toMatchObject({ status: 'unavailable' })
+      // The user's export is running: no second render beside it.
+      analyzer.busy = false
+      session.dispatcher.audioExport = { busy: true } as never
+      expect(await session.dispatcher.runForAgent(measure({}), 'agent:a')).toMatchObject({
+        status: 'unavailable',
+        reason: expect.stringContaining('exporting'),
+      })
+      expect(analyzer.runAll).not.toHaveBeenCalled()
     })
   })
 

@@ -227,6 +227,7 @@ fn time_signature_refuses_invalid_values() {
             &tr(T::SetTimeSignature {
                 numerator: n,
                 denominator: d,
+                restore: false,
             }),
             &f.state,
         );
@@ -237,6 +238,7 @@ fn time_signature_refuses_invalid_values() {
         &tr(T::SetTimeSignature {
             numerator: 3,
             denominator: 8,
+            restore: false,
         }),
         &mut s,
         &mut context(),
@@ -448,6 +450,7 @@ fn a_time_signature_or_loop_already_in_place_records_nothing() {
         tr(T::SetTimeSignature {
             numerator: sig.numerator(),
             denominator: sig.denominator(),
+            restore: false,
         }),
         tr(T::SetLoop {
             loop_region: Some(region(0, 3840)),
@@ -481,6 +484,7 @@ fn edits_are_recorded_and_one_undo_restores_each() {
         tr(T::SetTimeSignature {
             numerator: 5,
             denominator: 4,
+            restore: false,
         }),
         tr(T::SetLoop {
             loop_region: Some(region(960, 4800)),

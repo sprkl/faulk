@@ -795,12 +795,17 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
         solo: [t.clone(), gone.clone()].into(),
         midi_input: Some("Keys".into()),
         armed: [t.clone()].into(),
-        monitor: [gone].into(),
+        monitor: [gone.clone()].into(),
+        folded: [t.clone(), gone].into(),
         record: project::RecordSettings {
             offset_ms: -12,
             replace: true,
             quantize_on_input: project::InputGrid::EighthTriplet,
             quantize_strength: 60,
+        },
+        snap: project::SnapSettings {
+            arrangement: project::SnapSetting::HalfBar,
+            piano_roll: project::SnapSetting::EighthTriplet,
         },
     };
     assert!(save_session(&mut fs, &session).unwrap());
@@ -813,8 +818,47 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.solo, [t.clone()].into());
     assert_eq!(loaded.selected_track, None);
     assert!(loaded.monitor.is_empty());
-    assert_eq!(loaded.armed, [t].into());
+    assert_eq!(loaded.armed, [t.clone()].into());
+    assert_eq!(loaded.folded, [t.clone()].into());
     assert_eq!(loaded.midi_input.as_deref(), Some("Keys"));
+    assert_eq!(loaded.snap, session.snap);
+
+    // A snap this build does not know, or that is not one (#194): its view is at the default,
+    // and the rest of the session is kept.
+    for (snap, roll) in [
+        (
+            r#"{"arrangement": "beat", "piano_roll": "a-later-one"}"#,
+            "auto",
+        ),
+        (
+            r#"{"arrangement": 3, "piano_roll": "beat", "other": []}"#,
+            "beat",
+        ),
+        (
+            r#"{"arrangement": "eighth-triplet", "piano_roll": null}"#,
+            "auto",
+        ),
+        (r#""beat""#, "auto"),
+        ("null", "auto"),
+        ("[1]", "auto"),
+        ("{}", "auto"),
+    ] {
+        let text = format!(
+            r#"{{"selected_track": null, "solo": ["{t}"], "midi_input": "Keys", "snap": {snap}}}"#
+        );
+        fs.insert(".faulk/session.json", text.as_bytes());
+        let (s, how) = load_session(&fs, &project);
+        assert_eq!(how, SessionLoad::Loaded, "{snap}");
+        assert_eq!(s.solo, [t.clone()].into(), "{snap}");
+        let read = serde_json::to_value(s.snap).unwrap();
+        assert_eq!(read["piano_roll"], roll, "{snap}");
+        let arrangement = if snap.contains(r#""arrangement": "beat""#) {
+            "beat"
+        } else {
+            "auto"
+        };
+        assert_eq!(read["arrangement"], arrangement, "{snap}");
+    }
 
     for garbage in [&b"{"[..], b"[]", b"\xff\xfe", b"{\"solo\": 3}"] {
         fs.insert(".faulk/session.json", garbage);

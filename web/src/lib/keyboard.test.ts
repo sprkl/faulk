@@ -465,10 +465,12 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'Enter',
         'Escape',
         'Escape',
+        'Escape',
         'F2',
-      ], // a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990)
+      ], // a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473), Escape cancels its drag (#194); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990)
       'views/browser/BrowserPanel.svelte': ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'], // the search field: the arrows move the highlighted row, Enter inserts it, Escape clears then closes; a text field keeps every other key
       'views/arrangement/LaneHeader.svelte': ['Enter', 'Enter', 'Escape', 'F2'], // the rename field and F2 on the row (#625); the row's other keys are in lane-keys.ts (digits, signs, Enter, the height handle's arrows): no letter
+      'views/clips/AudioLoop.svelte': ['Enter', 'Escape'], // the loop's bounds (#1008): Enter sends them, Escape drops what is typed; only with the focus in a bound's field
       'views/clips/ClipsView.svelte': ['Backspace', 'Delete', 'Enter'], // the pool row's handle: places (Enter) or deletes the clip; no letter
       'views/devices/ContourCurve.svelte': ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'Enter'], // a focused handle of the curve (#156): the arrows move its band, Shift with up and down sets the Q, Enter switches it; no letter
       'views/devices/PresetBar.svelte': ['Escape'], // the preset name field: Escape closes it; a text field keeps every other key
@@ -515,6 +517,7 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'PageUp',
         'Space',
       ], // Page Up and Down: the selection's velocity (#494); Space on a note selects it (#771); Backspace ahead of the stage in step entry (#882), no letter
+      'views/piano-roll/NoteInspector.svelte': ['Enter', 'Escape'], // the fields of the selected notes (#192): Enter applies and goes back to the notes, Escape drops the text; every other key stays in the field
       'views/piano-roll/EuclideanPanel.svelte': ['Enter', 'Escape'], // the euclidean generator's fields (#694): Enter places, Escape closes; every other key stays in the field
       'views/shell/BottomPanel.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Enter', 'Home'],
       'views/shell/CommandPalette.svelte': ['ArrowDown', 'ArrowUp', 'Enter'], // the search field drives the result list (#108)
@@ -690,6 +693,17 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyZ', { ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('KeyZ', { shiftKey: true }))).toBeNull()
     expect(arrangementShortcut(key('KeyK', { target: { closest: () => ({}) } }))).toBeNull()
+  })
+  it('reads Alt+L, Alt+Shift+L, Alt+Period and Alt+Comma (#198), and no other Alt+Shift key', () => {
+    expect(arrangementShortcut(key('KeyL'))).toBe('fold')
+    expect(arrangementShortcut(key('KeyL', { shiftKey: true }))).toBe('foldAll')
+    expect(arrangementShortcut(key('Period'))).toBe('taller')
+    expect(arrangementShortcut(key('Comma'))).toBe('shorter')
+    expect(arrangementShortcut(key('Period', { shiftKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyK', { shiftKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { altKey: false }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { ctrlKey: true }))).toBeNull()
+    expect(arrangementShortcut(key('KeyL', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
   })
 })
 

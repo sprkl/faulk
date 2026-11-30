@@ -34,8 +34,9 @@ use std::collections::{BTreeMap, BTreeSet};
 /// corrupt.
 /// Format 9 (#953): the project may hold key changes (`key_changes`); a build of format 8 would
 /// refuse the field as corrupt. Format 8 (#952): a device may name the track its detection
-/// listens to (`sidechain`).
-pub const FORMAT_VERSION: u32 = 9;
+/// listens to (`sidechain`). Format 10 (#194): a section marker may have a colour (`color`); a
+/// build of format 9 would refuse the field as corrupt.
+pub const FORMAT_VERSION: u32 = 10;
 
 /// The built-in instrument of audio tracks: the clip player.
 pub const CLIP_PLAYER: &str = "faulk.clip_player";
@@ -127,6 +128,11 @@ pub struct Marker {
     pub tick: Tick,
     /// Its name: trimmed, not empty, at most 200 characters.
     pub name: String,
+    /// Its colour on the ruler (#194): one of the palette's hues like a track's, or any `#rrggbb`
+    /// a file holds. `None` is the ruler's own ink; not written then, so that a project without
+    /// coloured markers writes the same markers as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Rgb>,
 }
 
 /// A key change (#953): from `tick` on (a bar start), the project is in `scale`, `None` being

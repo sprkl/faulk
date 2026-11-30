@@ -1,6 +1,7 @@
 import { SINGLE_SYNTH, type ProjectEvent, type ProjectView, type SynthParam } from '../generated/protocol'
 import { DEFAULT_PARAMS } from '../params'
 import { sortedTracks } from '../project/tracks'
+import { parseSnap } from '../snap'
 
 /**
  * The project as the page sees it: a reactive mirror of the page's project core (§ 2.6 of the
@@ -49,6 +50,13 @@ export class ProjectStore {
   }
   /** The armed tracks (session state): live input reaches them besides the selected track. */
   armed = $derived(this.view?.session.armed ?? [])
+  /** The tracks folded to one line in the arrangement (session state, #198). */
+  folded = $derived(this.view?.session.folded ?? [])
+  /** How the gestures of each view snap (session state, #194). */
+  snap = $derived({
+    arrangement: parseSnap('arrangement', this.view?.session.snap?.arrangement),
+    piano_roll: parseSnap('piano_roll', this.view?.session.snap?.piano_roll),
+  })
   /** The tracks that monitor their live input (session state). */
   monitored = $derived(this.view?.session.monitor ?? [])
 

@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 64;
+pub const PROTOCOL_VERSION: u32 = 69;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,28 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 69 (#194, provisional: the lead reassigns in merge order): a section marker may have a colour
+// (folder format 10): the commands gain `arrangement.marker.set_color`, `arrangement.marker.add` and
+// `arrangement.marker.restore` take an optional `color`, `arrangement.marker.delete` and `.list` answer it,
+// and the project's markers carry it. A helper of version 68 would not offer the command nor describe the
+// markers' colour. No message changes.
+// Version 68 (#194, provisional: the lead reassigns in merge order): the live command `view.set_snap`
+// (how the gestures snap in the arrangement and the piano roll), the event `snap_changed`, the session's
+// optional `snap` (not written at its default) and `project.get`'s `snap`. A helper of version 67 would not
+// offer the command and would describe `project.get` otherwise. No message changes.
+// Version 67 (#198, provisional: the lead reassigns in merge order): the live command
+// `view.fold_track` (a track folded to one line in the arrangement, `null` for every track), the event
+// `track_folded`, the session's optional `folded` (not written when empty) and the track summary's
+// `folded`. A helper of version 66 would not offer the command and would describe the tracks otherwise.
+// No message changes.
+// Version 66 (#962, provisional: the lead reassigns in merge order): `arrangement.insert_time` and
+// `arrangement.delete_time` move the key changes and the time-signature changes, and
+// `arrangement.restore_time` takes them (`keys`, `meter`). The helper generates its MCP tools from the
+// commands, so a helper of version 65 would describe them otherwise. No message changes.
+// Version 65 (#1005, provisional: the lead reassigns in merge order): the commands gain the query
+// `project.measure_audio` (the level of a bar range rendered offline, and with `without` a second render
+// with those tracks muted and the RMS gap). No message changes. A helper of an earlier version does not
+// know the command, so an agent cannot call it there.
 // Version 64 (#990, provisional: the lead reassigns in merge order): the time-signature changes. The
 // engine takes `ControlMsg::SetSignatureChanges` (tag 6, the whole list of (tick, signature) after the
 // starting one) and its metronome, launch grid and count-in follow the signature in force; the commands

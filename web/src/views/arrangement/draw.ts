@@ -208,8 +208,10 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
       ctx.rect(x0 + 1, y + 1, w - 2, 14)
       ctx.clip()
       const label = block.name || scene.fallbackName
-      ctx.fillText(label, x0 + 5, y + 3)
-      if (linked) drawLink(ctx, x0 + 5 + ctx.measureText(label).width + 4, y + 4)
+      // A folded row's clip (14 px, #198) has no room above its name.
+      const top = h < 16 ? y + 1 : y + 3
+      ctx.fillText(label, x0 + 5, top)
+      if (linked) drawLink(ctx, x0 + 5 + ctx.measureText(label).width + 4, top + 1)
       ctx.restore()
     }
     ctx.globalAlpha = 1

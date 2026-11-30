@@ -7,9 +7,21 @@
    * focus goes back to what opened it.
    */
   import type { CatalogEntry, CommandField } from '../../lib/generated/protocol'
-  import { buildCommand, fieldLabel, listFor, MAX_RESULTS, paletteEntries, parseQuery, type FieldProblem, type PaletteEntry } from '../../lib/command-palette'
+  import { audioClipOf, loopRefusal } from '../../lib/audio/clip-loop'
+  import { poolNames, poolOf } from '../../lib/clip-pool'
+  import {
+    buildCommand,
+    fieldHint,
+    fieldLabel,
+    listFor,
+    MAX_RESULTS,
+    paletteEntries,
+    parseQuery,
+    type FieldProblem,
+    type PaletteEntry,
+  } from '../../lib/command-palette'
   import { runGesture } from '../../lib/palette-gestures'
-  import { resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
+  import { LOOP_BOUND_REF, playheadFields, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
   import { closedChoices, isListIndex, OTHER } from '../../lib/palette-choices'
   import { DEVICES } from '../../lib/generated/protocol'
   import { commandShortcutText, labelShortcutText } from '../../lib/shortcuts'
@@ -29,9 +41,13 @@
   let chosen = $state<PaletteEntry | null>(null)
   let texts = $state<Record<string, string>>({})
   let problems = $state<Record<string, FieldProblem>>({})
+  /** The text fields the musician typed in, even to write what they showed. */
+  let typed = $state<Record<string, boolean>>({})
   /** The fields of a list the musician answered with "Other": the value is then typed in the field next to it. */
   let others = $state<Record<string, boolean>>({})
   let refused = $state(false)
+  /** Why the project refused, when the page has better words than the general ones (#1008). */
+  let refusedWhy = $state<string | null>(null)
 
   /** The keys that run a command, as the platform and the keyboard layout write them (empty when none does). */
   const keysOf = (item: PaletteEntry) =>
@@ -44,6 +60,12 @@
   const shown = $derived(found.slice(0, MAX_RESULTS))
   const signature = $derived(project.view?.project.meter[0]?.signature ?? { numerator: 4, denominator: 4 })
   const selectedTrack = $derived(project.selected?.id ?? null)
+  /** The audio clip last picked, named as its row of the Clips panel names it: a number tells two clips of one name apart. */
+  const pickedAudio = $derived.by(() => {
+    const clip = audioClipOf(project.view?.project, ui.pickedAudioClip)
+    if (!clip || !project.view) return null
+    return { ...clip, name: poolNames(poolOf(project.view.project, clip.track), t('clips.audio'))[clip.id] ?? clip.name }
+  })
   /** What fills the forms in: the selected track, the open clip, the selected clips and notes, the track's devices, current values. */
   const context = $derived.by<PaletteContext>(() => {
     const view = project.view
@@ -87,6 +109,7 @@
     return {
       selectedTrack,
       clip,
+      audioClip: pickedAudio,
       scenes,
       markers,
       lanes,
@@ -101,7 +124,7 @@
   let resolved = $state<ResolvedField[]>([])
   let missing = $state<string | null>(null)
   /** What to say when a command did not run: the audio is not started (the project loads with it), or the project refused. */
-  const refusedText = $derived(engine.started && project.view !== null ? t('palette.refused') : t('palette.notReady'))
+  const refusedText = $derived(engine.started && project.view !== null ? (refusedWhy ?? t('palette.refused')) : t('palette.notReady'))
 
   // The store says whether it is open; the element follows (and tells the store when the browser closed it: Escape).
   $effect(() => {
@@ -142,11 +165,15 @@
       run(item.entry, {})
       return
     }
-    const form = resolveFields(item.entry, context)
+    // The playhead is read here, once, when the form opens: not in `context`, which would be rebuilt at each report of the engine.
+    const view = project.view
+    const playhead = view ? playheadFields(view.project.meter, engine.started ? (engine.feedback?.playheadTick ?? 0) : 0) : {}
+    const form = resolveFields(item.entry, { ...context, current: { ...context.current, ...playhead } })
     resolved = form.fields
     missing = form.missing
     texts = Object.fromEntries(form.fields.map((f) => [f.field.name, f.text]))
     problems = {}
+    typed = {}
     others = {}
     refused = false
     chosen = item
@@ -155,14 +182,20 @@
   }
 
   function run(entry: CatalogEntry, given: Record<string, string>): boolean {
-    const built = buildCommand(entry, given, project.view?.project.meter ?? signature)
+    const built = buildCommand(entry, given, project.view?.project.meter ?? signature, {
+      clip: audioClipOf(project.view?.project, given['clip'] ?? null),
+      typed: { start: typed['loop_start'] ?? false, end: typed['loop_end'] ?? false },
+    })
     if (!built.ok) {
       problems = built.problems
       return false
     }
     // The one path of every action: the dispatcher. A refusal of the project is told by its own toast, as for any caller;
     // a command that cannot run yet (no audio, so no project) gives no toast, so the palette says it.
-    if (dispatcher.run(built.command)) {
+    // A loop the clip cannot lose says which placement needs it, in the form, so no toast says less (#1008).
+    const why = loopRefusal(project.view?.project, built.command)
+    refusedWhy = why ? t(why.key, why.vars) : null
+    if (dispatcher.run(built.command, { quiet: why !== null })) {
       ui.paletteOpen = false
       return true
     }
@@ -218,6 +251,11 @@
   /** A click on the backdrop (the dialog element itself, outside its box) closes it. */
   function onBackdrop(event: MouseEvent) {
     if (event.target === dialog) ui.paletteOpen = false
+  }
+
+  function problemText(problem: FieldProblem, field: CommandField): string {
+    if (problem === 'required') return t('palette.required')
+    return problem === 'invalid' ? t('palette.invalid', { kind: kindWords(field) }) : t(problem.key, problem.vars)
   }
 
   function kindWords(field: CommandField): string {
@@ -303,7 +341,7 @@
                 deviceKind: deviceKindOf(texts['device']),
                 trackKind: project.selected?.track.kind ?? null,
               })}
-          {#if item.shown}
+          {#if item.shown && !(field.ref === LOOP_BOUND_REF && texts['looped'] === 'false')}
             <div class="field">
               <label for={id}>
                 {fieldLabel(t, chosen.entry.name, field)}
@@ -345,6 +383,7 @@
                   aria-describedby={problems[field.name] ? `${id}-error` : undefined}
                   bind:value={texts[field.name]}
                   oninput={() => {
+                    typed[field.name] = true
                     delete problems[field.name]
                     refused = false
                   }}
@@ -363,16 +402,20 @@
                   )}
                 </p>
               {/if}
+              {#if fieldHint(t, chosen.entry.name, field)}<p class="note">{fieldHint(t, chosen.entry.name, field)}</p>{/if}
+              {#if field.ref === LOOP_BOUND_REF}<p class="note">{t(field.name === 'loop_start' ? 'palette.hintLoopStart' : 'palette.hintLoopEnd')}</p>{/if}
               {#if isListIndex(field)}<p class="note">{t('palette.hintIndex')}</p>{/if}
               {#if field.nullable && field.required && !list}<p class="note">{t('palette.nullable')}</p>{/if}
               {#if problems[field.name]}
                 <p id={`${id}-error`} class="error" role="alert">
-                  {problems[field.name] === 'required' ? t('palette.required') : t('palette.invalid', { kind: kindWords(field) })}
+                  {problemText(problems[field.name]!, field)}
                 </p>
               {/if}
             </div>
-          {:else if item.source !== 'none'}
-            <p class="note" data-testid="palette-uses">{t(usesKey(item.source, item.count ?? 0), { count: item.count ?? 0 })}</p>
+          {:else if item.source !== 'none' && item.source !== 'ask'}
+            <p class="note" data-testid="palette-uses">
+              {t(usesKey(item.source, item.count ?? 0), { count: item.count ?? 0, name: item.name ?? '' })}
+            </p>
           {/if}
         {/each}
       {/if}

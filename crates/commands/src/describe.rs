@@ -8,7 +8,7 @@
 //! and the page shows its generic label.
 
 use crate::Command;
-use project::{ClipId, DeviceId, LaneId, PlacementId, Project, SceneId, TrackId};
+use project::{ClipId, DeviceId, LaneId, PlacementId, Project, SceneId, Tick, TrackId};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -44,8 +44,13 @@ pub struct Subject {
     /// The parameter a command set or an automation lane drives, kept only when every
     /// command of an entry agrees.
     pub param: Option<ParamRef>,
-    /// The value a parameter was set to, in the unit the device declares.
+    /// The value a parameter was set to, in the unit the device declares; for inserted
+    /// time, its length in bars of the signature in force before its position.
     pub value: Option<f64>,
+    /// Where a time edit happened (#978), as a position in bars and beats the way the page
+    /// types it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the
+    /// command: the start of the inserted time or of the deleted range (whose end is `to`).
+    pub at: Option<String>,
 }
 
 /// A parameter, by what the page needs to name it in its language.
@@ -114,6 +119,11 @@ impl Subject {
         self
     }
 
+    fn at(mut self, at: impl Into<String>) -> Self {
+        self.at = Some(at.into());
+        self
+    }
+
     /// Joins a later command of the same name into this subject (an entry of a history
     /// group): counts add up, names gather, a switch or a value is kept only when both agree.
     pub fn merge(&mut self, other: &Subject) {
@@ -135,6 +145,10 @@ impl Subject {
         }
         if self.to != other.to {
             self.to = None;
+        }
+        // Two time edits in one entry (the same amount twice is still two): no place is said.
+        if self.at.is_some() || other.at.is_some() {
+            self.at = None;
         }
         if self.param != other.param {
             self.param = None;
@@ -485,8 +499,30 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
                 marker(p, id).map(|n| Subject::one(Some(n), None).to(trimmed(name)))
             }
             ar::Command::MoveMarker { marker: id, .. }
+            | ar::Command::SetMarkerColor { marker: id, .. }
             | ar::Command::DeleteMarker { marker: id } => {
                 marker(p, id).map(|n| Subject::one(Some(n), None))
+            }
+            // Time edits name no object: where, and how much (#978).
+            ar::Command::InsertTime { at, length } => {
+                let meter = p.meter_map();
+                let bar = meter
+                    .signature_at(Tick(at.get().saturating_sub(1)))
+                    .ticks_per_bar();
+                let bars = length.get() as f64 / bar.0.max(1) as f64;
+                Some(
+                    Subject::default()
+                        .at(position_text(meter, at.get())?)
+                        .value((bars * 1000.0).round() / 1000.0),
+                )
+            }
+            ar::Command::DeleteTime { from, to } => {
+                let meter = p.meter_map();
+                Some(
+                    Subject::default()
+                        .at(position_text(meter, from.get())?)
+                        .to(position_text(meter, to.get())?),
+                )
             }
             _ => None,
         },
@@ -515,6 +551,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             tp::Command::SetTimeSignature {
                 numerator,
                 denominator,
+                ..
             } => Some(Subject::default().to(format!("{numerator}/{denominator}"))),
             _ => None,
         },
@@ -540,6 +577,25 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
         },
         _ => None,
     }
+}
+
+/// A position as the page types it: the bar, then the beat and the sixteenth when the
+/// position is not on the bar line (`41`, `41.3`, `41.3.2`). `None` for a position off
+/// the sixteenth grid, which this text cannot say without passing for a coarser one: the
+/// entry then keeps its generic words.
+fn position_text(meter: engine::time::Meter<'_>, tick: i64) -> Option<String> {
+    let pos = meter.bar_position(Tick(tick.max(0)));
+    let step = engine::time::PPQ / 4;
+    if i64::from(pos.tick) % step != 0 {
+        return None;
+    }
+    let sixteenth = i64::from(pos.tick) / step;
+    let bar = pos.bar.saturating_add(1);
+    Some(match (pos.beat, sixteenth) {
+        (0, 0) => bar.to_string(),
+        (beat, 0) => format!("{bar}.{}", beat + 1),
+        (beat, sixteenth) => format!("{bar}.{}.{}", beat + 1, sixteenth + 1),
+    })
 }
 
 /// A tempo as the transport shows it: at most two decimals, none when whole.

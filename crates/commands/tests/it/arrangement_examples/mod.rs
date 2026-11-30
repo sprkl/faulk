@@ -415,6 +415,38 @@ pub fn examples() -> Vec<(Command, State)> {
         );
         all.push((restore, state));
     }
+    // A song with key and time-signature changes (#962): they move, one goes with its range,
+    // and the restore of an edit that moved both.
+    {
+        let mut state = f.state.clone();
+        state.project.key_changes = [(3840, 2), (3840 * 3, 7)]
+            .map(|(tick, root)| ::project::KeyChange {
+                tick: Tick(tick),
+                scale: Some(::project::Scale {
+                    root,
+                    mode: ::project::ScaleMode::Dorian,
+                }),
+            })
+            .to_vec();
+        state.project.meter.push(::project::MeterPoint {
+            tick: Tick(3840 * 2),
+            signature: ::project::TimeSignature::new(6, 8).unwrap(),
+        });
+        let insert = a(arrangement::Command::InsertTime {
+            at: Tick(3840),
+            length: Tick(3840),
+        });
+        all.push((insert.clone(), state.clone()));
+        all.push((
+            a(arrangement::Command::DeleteTime {
+                from: Tick(0),
+                to: Tick(3840 * 2),
+            }),
+            state.clone(),
+        ));
+        let (state, restore) = after(state, &insert);
+        all.push((restore, state));
+    }
     // The inverse of an edit that creates a clip, and of one that carves: the restores.
     for command in [
         arrangement::Command::Duplicate {

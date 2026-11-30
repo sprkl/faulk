@@ -7,13 +7,16 @@
  */
 import type { MessageKey } from './i18n'
 import type { CatalogEntry, CommandField, Note } from './generated/protocol'
-import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, PPQ, type Meterish } from '../views/transport/time'
+import { loopTexts, type AudioLoopClip } from './audio/clip-loop'
+import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
 
 /** What the page knows that can fill the fields in. */
 export interface PaletteContext {
   selectedTrack: string | null
   /** The clip open in the piano roll. */
   clip: string | null
+  /** The audio clip last picked in the grid, the timeline or the Clips panel (#1008). */
+  audioClip: AudioLoopClip | null
   /** The scenes, the markers and the automation lanes of the selected track the user can choose from. */
   scenes: readonly { id: string; name: string }[]
   markers: readonly { id: string; name: string }[]
@@ -24,14 +27,23 @@ export interface PaletteContext {
   notes: readonly Note[]
   /** The devices of the selected track, in chain order, with the name to show. */
   devices: readonly { id: string; name: string; kind?: string }[]
-  /** The meter (#990) or one signature: positions count in its bars, lengths in the starting signature's. */
+  /** The meter (#990) or one signature: positions count in its bars, lengths in the starting signature's ("Insert time" apart: `buildCommand`). */
   signature: Meterish
   /** Current values: `<command>.<field>` to the text the field starts on. */
   current: Readonly<Record<string, string>>
 }
 
+/**
+ * The fields that start on the bar that holds the playhead (#978): where "Insert time" opens its gap and where "Delete time" starts,
+ * as the text the form shows (the bar, counted with the signature in force there; the first bar before the start).
+ */
+export function playheadFields(m: Meterish, tick: number): Record<string, string> {
+  const bar = String(Math.max(0, barPositionOf(m, Math.round(tick)).bar) + 1)
+  return { 'arrangement.insert_time.at': bar, 'arrangement.delete_time.from': bar }
+}
+
 /** What a field stands for: what the page fills in, or what the user is asked. */
-export type FieldSource = 'ask' | 'track' | 'clip' | 'placement' | 'placements' | 'notes' | 'device' | 'none'
+export type FieldSource = 'ask' | 'track' | 'clip' | 'audioClip' | 'placement' | 'placements' | 'notes' | 'device' | 'none'
 
 /** The unit of a tick field: a position is typed as "Go to" (`33`, `33.2`, `33.2.3`), a length in bars, a step in beats. */
 export type TickUnit = 'position' | 'bars' | 'beats'
@@ -49,7 +61,7 @@ export function tickUnit(field: CommandField): TickUnit | null {
 }
 
 /** The ref kinds of identifiers the page cannot fill: the command says what to select instead. */
-export type Need = 'track' | 'clip' | 'placement' | 'placements' | 'notes' | 'device' | 'scene' | 'lane' | 'marker' | 'preset'
+export type Need = 'track' | 'clip' | 'audioClip' | 'placement' | 'placements' | 'notes' | 'device' | 'scene' | 'lane' | 'marker' | 'preset'
 
 const NEEDS: Readonly<Record<string, Need>> = {
   TrackId: 'track',
@@ -81,6 +93,8 @@ export interface ResolvedField {
   choices?: readonly { value: string; label: string }[]
   /** How many things the filled field stands for (notes, placements), for the sentence that says it. */
   count?: number
+  /** The name of what the filled field stands for, when the sentence says it. */
+  name?: string
 }
 
 /** One field resolved against what the page knows. */
@@ -92,6 +106,10 @@ export function resolveField(entry: CatalogEntry, field: CommandField, ctx: Pale
     // An optional track (the clip's destination) is never guessed from the selection; a device's is.
     if (!field.required && !entry.name.startsWith('device.')) return { ...base, source: 'none', text: '' }
     return ctx.selectedTrack ? { ...base, source: 'track', text: ctx.selectedTrack } : need('track')
+  }
+  // An audio clip has no editor below: the clip is the one last picked, never the MIDI clip open in the roll.
+  if (ref === 'ClipId' && entry.name.startsWith('clip.audio.')) {
+    return ctx.audioClip ? { ...base, source: 'audioClip', text: ctx.audioClip.id, name: ctx.audioClip.name } : need('audioClip')
   }
   if (ref === 'ClipId') {
     // Notes edit the clip open in the roll; the other commands the clip of the one placement selected in the timeline, else the open one.
@@ -134,9 +152,25 @@ export function resolveField(entry: CatalogEntry, field: CommandField, ctx: Pale
   return { field, source: 'ask', text: initial, shown: true }
 }
 
+/** The definition of an audio clip's loop: its frames are never typed, the form asks for what they stand for (#1008). */
+export const LOOP_REF = 'FrameLoop'
+/** The definition a bound of that loop has in the form: a position in the clip. */
+export const LOOP_BOUND_REF = 'LoopBound'
+
+/** The three questions a loop is: whether the clip loops, and from where to where in the clip, filled from the clip. */
+function loopFields(clip: AudioLoopClip | null): ResolvedField[] {
+  const texts = clip ? loopTexts(clip) : { start: '', end: '' }
+  const ask = (field: CommandField, text: string): ResolvedField => ({ field, source: 'ask', text, shown: true })
+  return [
+    ask({ name: 'looped', required: true, kind: 'boolean' }, 'true'),
+    ask({ name: 'loop_start', required: false, kind: 'string', ref: LOOP_BOUND_REF }, texts.start),
+    ask({ name: 'loop_end', required: false, kind: 'string', ref: LOOP_BOUND_REF }, texts.end),
+  ]
+}
+
 /** Every field of a command resolved, and the first thing a missing selection asks for (null: the command can run). */
 export function resolveFields(entry: CatalogEntry, ctx: PaletteContext): { fields: ResolvedField[]; missing: Need | null } {
-  const fields = entry.fields.map((f) => resolveField(entry, f, ctx))
+  const fields = entry.fields.flatMap((f) => (f.ref === LOOP_REF ? loopFields(ctx.audioClip) : [resolveField(entry, f, ctx)]))
   return { fields, missing: fields.find((f) => f.missing)?.missing ?? null }
 }
 
@@ -156,10 +190,4 @@ export function parseTickText(unit: TickUnit, text: string, m: Meterish, signed:
   return found[1] === '-' ? -ticks : ticks
 }
 
-/** A tick position as "Go to" would take it back: bar.beat (the sixteenth only when it is not on the beat). */
-export function positionText(tick: number, m: Meterish): string {
-  const whole = Math.max(0, Math.round(tick))
-  const { bar, beat, ticks } = barPositionOf(m, whole)
-  const sixteenth = Math.floor(ticks / (PPQ / 4))
-  return sixteenth === 0 ? `${bar + 1}.${beat + 1}` : `${bar + 1}.${beat + 1}.${sixteenth + 1}`
-}
+export { positionText }

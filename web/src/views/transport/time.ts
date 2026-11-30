@@ -90,6 +90,9 @@ export function sectionAt(m: Meterish, tick: number): Section {
 /** The signature in force at `tick`. */
 export const signatureAt = (m: Meterish, tick: number): Signature => sectionAt(m, tick).signature
 
+/** The signature in force just before `tick` (#962): the one of time inserted there, a change exactly at `tick` moving after it. */
+export const signatureBefore = (m: Meterish, tick: number): Signature => signatureAt(m, tick - 1)
+
 /** Whether the meter holds a change after its starting signature. */
 export const hasChanges = (m: Meterish): boolean => sectionsOf(m).length > 1
 
@@ -146,6 +149,14 @@ export const barNumberOf = (m: Meterish, tick: number): number => barPositionOf(
 export function formatPosition(tick: number, m: Meterish): string {
   const p = barPositionOf(m, Math.round(tick))
   return `${p.bar + 1}.${p.beat + 1}.${pad(p.ticks, 3)}`
+}
+
+/** A tick position as "Go to" would take it back: bar.beat (the sixteenth only when it is not on the beat). */
+export function positionText(tick: number, m: Meterish): string {
+  const whole = Math.max(0, Math.round(tick))
+  const { bar, beat, ticks } = barPositionOf(m, whole)
+  const sixteenth = Math.floor(ticks / (PPQ / 4))
+  return sixteenth === 0 ? `${bar + 1}.${beat + 1}` : `${bar + 1}.${beat + 1}.${sixteenth + 1}`
 }
 
 /** The time of a position in seconds at a constant tempo. */

@@ -100,36 +100,45 @@ describe('visualiser bands', () => {
 })
 
 describe('section under the playhead', () => {
-  // 120 bpm: a bar is 2 s, so 4, 8 and 4 bars last 8 s, 16 s and 8 s (32 s in all).
-  const bars = [4, 8, 4]
-  it('cumulates bars × 4 × 60 / bpm', () => {
-    expect(sectionSeconds(4, 120)).toBe(8)
-    expect(sectionSeconds(8, 90)).toBeCloseTo(21.333, 3)
+  // 120 bpm: a beat is 0.5 s, so 16, 32 and 16 beats last 8 s, 16 s and 8 s (32 s in all).
+  const beats = [16, 32, 16]
+  it('cumulates beats × 60 / bpm', () => {
+    expect(sectionSeconds(16, 120)).toBe(8)
+    expect(sectionSeconds(32, 90)).toBeCloseTo(21.333, 3)
   })
   it('finds the section and the progress inside it', () => {
-    expect(sectionAt(0, 120, bars)).toEqual({ index: 0, progress: 0 })
-    expect(sectionAt(4, 120, bars)).toEqual({ index: 0, progress: 0.5 })
-    expect(sectionAt(7.999, 120, bars)?.index).toBe(0)
-    expect(sectionAt(8, 120, bars)).toEqual({ index: 1, progress: 0 })
-    expect(sectionAt(16, 120, bars)).toEqual({ index: 1, progress: 0.5 })
-    expect(sectionAt(24, 120, bars)).toEqual({ index: 2, progress: 0 })
+    expect(sectionAt(0, 120, beats)).toEqual({ index: 0, progress: 0 })
+    expect(sectionAt(4, 120, beats)).toEqual({ index: 0, progress: 0.5 })
+    expect(sectionAt(7.999, 120, beats)?.index).toBe(0)
+    expect(sectionAt(8, 120, beats)).toEqual({ index: 1, progress: 0 })
+    expect(sectionAt(16, 120, beats)).toEqual({ index: 1, progress: 0.5 })
+    expect(sectionAt(24, 120, beats)).toEqual({ index: 2, progress: 0 })
+  })
+  it('counts a section that is not a whole number of 4/4 bars by its own beats (#1012)', () => {
+    // 112 bpm: 15 bars of 4/4 and one of 2/4 last 62 beats (33.214... s), not 64 (34.285... s).
+    const crue = [62, 16]
+    const second = (62 * 60) / 112
+    expect(sectionAt(second - 0.001, 112, crue)?.index).toBe(0)
+    expect(sectionAt(second, 112, crue)).toEqual({ index: 1, progress: 0 })
+    // With the old count, 64 beats, the mark would still be on the first section 1.07 s later.
+    expect(sectionAt(second + 1.0, 112, crue)?.index).toBe(1)
   })
   it('clamps before the start and keeps the last section, full, through the audio tail', () => {
-    expect(sectionAt(-1, 120, bars)).toEqual({ index: 0, progress: 0 })
-    expect(sectionAt(32, 120, bars)).toEqual({ index: 2, progress: 1 })
-    expect(sectionAt(35.5, 120, bars)).toEqual({ index: 2, progress: 1 })
+    expect(sectionAt(-1, 120, beats)).toEqual({ index: 0, progress: 0 })
+    expect(sectionAt(32, 120, beats)).toEqual({ index: 2, progress: 1 })
+    expect(sectionAt(35.5, 120, beats)).toEqual({ index: 2, progress: 1 })
   })
   it('works at a tempo that is not a whole number', () => {
-    // 93.5 bpm: 2 bars last 5.1337... s.
-    const length = (2 * 4 * 60) / 93.5
-    expect(sectionAt(length - 0.001, 93.5, [2, 2])?.index).toBe(0)
-    expect(sectionAt(length + 0.001, 93.5, [2, 2])?.index).toBe(1)
-    expect(sectionAt(length * 1.5, 93.5, [2, 2])?.progress).toBeCloseTo(0.5, 6)
+    // 93.5 bpm: 8 beats last 5.1337... s.
+    const length = (8 * 60) / 93.5
+    expect(sectionAt(length - 0.001, 93.5, [8, 8])?.index).toBe(0)
+    expect(sectionAt(length + 0.001, 93.5, [8, 8])?.index).toBe(1)
+    expect(sectionAt(length * 1.5, 93.5, [8, 8])?.progress).toBeCloseTo(0.5, 6)
   })
   it('answers nothing for what it cannot place', () => {
-    expect(sectionAt(NaN, 120, bars)).toBeUndefined()
-    expect(sectionAt(3, 0, bars)).toBeUndefined()
-    expect(sectionAt(3, NaN, bars)).toBeUndefined()
+    expect(sectionAt(NaN, 120, beats)).toBeUndefined()
+    expect(sectionAt(3, 0, beats)).toBeUndefined()
+    expect(sectionAt(3, NaN, beats)).toBeUndefined()
     expect(sectionAt(3, 120, [])).toBeUndefined()
   })
 })

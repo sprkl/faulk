@@ -49,7 +49,7 @@ export interface EffectPorts {
   allowAccess(): void
   /** `project.choose_helper_folder`: in Boost, the helper shows its folder dialog for the project's folder (AU-7). */
   chooseHelperFolder(): void
-  /** `project.export_audio`: the page renders the song to a WAV file (the dialog opens with these settings). */
+  /** `project.export_audio`: the export dialog opens with these settings, and the click on Export renders the song to a WAV file (in the page, or in the helper in Boost, #319). */
   exportAudio(request: ExportRequest): void
   /** `clip.choose_audio`: the user picks audio files, and each is imported into the track (AU-1). */
   chooseAudio(track: string): void

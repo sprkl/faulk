@@ -96,6 +96,11 @@ domain! {
         numerator: u8,
         #[schemars(range(min = 1, max = 32))]
         denominator: u8,
+        // Internal (#999): the inverse of an edit of a meter that held a change off a bar line
+        // puts the signature back without the check of the bar lines. Not in the schema, and
+        // no call can send it (an unknown field): only the history holds it.
+        #[serde(skip)]
+        restore: bool,
     } => {
         /// The numerator before the command.
         previous_numerator: u8,
@@ -285,7 +290,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
         Command::SetTimeSignature {
             numerator,
             denominator,
-        } => set_time_signature(state, *numerator, *denominator),
+            restore,
+        } => set_time_signature(state, *numerator, *denominator, *restore),
         Command::SetLaunchQuantize { quantize } => set_launch_quantize(state, *quantize),
         Command::SetLoop {
             loop_region,
@@ -489,6 +495,7 @@ fn set_time_signature(
     state: &mut State,
     numerator: u8,
     denominator: u8,
+    restore: bool,
 ) -> Result<Out, CommandError> {
     let new = TimeSignature::new(numerator, denominator).ok_or_else(|| {
         invalid(
@@ -512,8 +519,11 @@ fn set_time_signature(
         return Ok(unchanged(output));
     }
     // The changes stay at their ticks (#990): each must still start a bar.
-    let changes = state.project.signature_changes().to_vec();
-    crate::signature_change::check_meter(&state.project, "numerator", new, &changes)?;
+    if !restore {
+        let changes = state.project.signature_changes().to_vec();
+        crate::signature_change::check_meter(&state.project, "numerator", new, &changes)?;
+    }
+    let off_bar = crate::signature_change::holds_off_bar(&state.project);
     if let Some(point) = state.project.meter.first_mut() {
         point.signature = new;
     }
@@ -522,6 +532,7 @@ fn set_time_signature(
         Command::SetTimeSignature {
             numerator: previous.numerator(),
             denominator: previous.denominator(),
+            restore: off_bar,
         },
         ProjectEvent::TimeSignatureChanged {
             numerator,

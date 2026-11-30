@@ -154,11 +154,15 @@ for (const [locale, repeat] of [
     await expect(more).toBeFocused()
     await expect.poll(async () => Number(await arr(page).getAttribute('data-block-count'))).toBeGreaterThan(1)
 
-    // End reaches the last enabled entry (the time-signature change, #990: the curves and the bar deletion are off), Up the key
-    // change (#953) and the marker before them; Enter adds a marker at the playhead.
+    // End reaches the last enabled entry (the heights, #198: the curves and the bar deletion are off), Up the fold (nothing is
+    // folded: unfolding is off), the time-signature change (#990), the key change (#953) and the marker; Enter adds a marker at the playhead.
     await more.focus()
     await page.keyboard.press('Enter')
     await page.keyboard.press('End')
+    await expect(page.getByTestId('ctx-more-heights')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(page.getByTestId('ctx-more-fold-all')).toBeFocused()
+    await page.keyboard.press('ArrowUp')
     await expect(page.getByTestId('ctx-more-signature-change')).toBeFocused()
     await page.keyboard.press('ArrowUp')
     await expect(page.getByTestId('ctx-more-key-change')).toBeFocused()
