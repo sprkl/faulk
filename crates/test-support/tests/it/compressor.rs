@@ -420,6 +420,7 @@ fn an_mvp_compressor_restored_renders_the_same_samples_and_takes_the_new_paramet
         device: fx.clone(),
         snapshot: mvp_device.clone(),
         lanes: Default::default(),
+        exact: false,
     }));
     // track.restore
     let mut by_track = Session::from_state(before.clone(), context());
@@ -432,6 +433,7 @@ fn an_mvp_compressor_restored_renders_the_same_samples_and_takes_the_new_paramet
         track: track.clone(),
         snapshot,
         listeners: Vec::new(),
+        exact: false,
     }));
     for (how, mut s) in [("device.restore", by_device), ("track.restore", by_track)] {
         assert_eq!(s.state().project, before.project, "{how}");

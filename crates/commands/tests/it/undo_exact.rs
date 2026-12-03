@@ -372,6 +372,7 @@ fn a_cut_after_the_end_of_the_clip_leaves_no_placement_out_of_it() {
             to: Tick(to),
             if_occupied: IfOccupied::Replace,
             clip_length: None,
+            exact: false,
         })
     };
     let err = check_refusal(&start(5 * BAR + 1500), &f.state, &fresh()).unwrap();
@@ -500,6 +501,7 @@ fn random(rng: &mut Rng, f: &Fx, s: &State, name: &str) -> Option<Command> {
                 to: Tick((start + rng.tick(4000) - 1000).max(0)),
                 if_occupied,
                 clip_length: None,
+                exact: false,
             })
         }
         "resize" => return None,

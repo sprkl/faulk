@@ -32,11 +32,15 @@ import {
   markerJump,
   openingView,
   wholeSongView,
+  viewBars,
+  SPARE_BARS,
   clipPosition,
   splittable,
   audioPasses,
+  songEndOf,
   type Block,
 } from './arrangement'
+import { barsUntil } from '../transport/time'
 import { layoutOf } from './automation/layout'
 
 /** The layout of `n` tracks with no automation shown: one row of clips each. */
@@ -638,5 +642,67 @@ describe('moves and copies that never replace a clip (#805)', () => {
     expect(repeatCovers(a, 900, [a, b, c])?.id).toBe('b')
     expect(repeatCovers(b, 900, [a, b, c])?.id).toBe('c')
     expect(repeatCovers(a, 300, [a, box('o', 1, 100, 200)])).toBeNull()
+  })
+})
+
+describe('the length of the view (#1067)', () => {
+  const COMMON = { numerator: 4, denominator: 4 }
+  const BAR = 3840
+  it('keeps the default length for a short song', () => {
+    expect(viewBars(COMMON, 0)).toBe(200)
+    expect(viewBars(COMMON, 10 * BAR)).toBe(200)
+  })
+  it('covers a marker, a key change or a signature change at bar 300 (tick 299 bars)', () => {
+    expect(viewBars(COMMON, 299 * BAR)).toBe(299 + SPARE_BARS)
+    expect(viewBars(COMMON, 299 * BAR)).toBeGreaterThan(300)
+  })
+  it('follows a meter with changes', () => {
+    const meter = [
+      { tick: 0, signature: { numerator: 4, denominator: 4 } },
+      { tick: 4 * BAR, signature: { numerator: 3, denominator: 4 } },
+    ]
+    expect(viewBars(meter, 4 * BAR + 300 * 2880)).toBe(304 + SPARE_BARS)
+  })
+})
+
+describe('songEndOf (#1065)', () => {
+  const sound: Clip = {
+    name: 'Take',
+    content: {
+      audio: {
+        media: { hash: 'f'.repeat(64), sample_rate: 44100, channels: 2, frames: 441000, name: 'take.wav' },
+        start: 0,
+        frames: 441000,
+        gain_db: 0,
+        looping: null,
+      },
+    },
+  } as unknown as Clip
+  const track = (order: string, clips: Record<string, Clip>, placements: Record<string, unknown>) =>
+    ({ order, clips, placements, color: '#ff0000' }) as unknown as Track
+  const project = (tempo: number, ...tracks: Track[]) => ({
+    tempo: [{ bpm: tempo }],
+    tracks: Object.fromEntries(tracks.map((t, i) => [`t${i}`, t])),
+  })
+
+  it('is 0 for an empty song', () => {
+    expect(songEndOf(project(120) as never)).toBe(0)
+  })
+
+  it('ends on a trailing audio placement, which the default export end must cover', () => {
+    // A MIDI part of 2 bars, then one second of 44.1 kHz audio (44 100 frames at 120 bpm = 1920 ticks) from tick 26 880: the song ends with the audio.
+    const midiTrack = track('a', { a: midi() }, { m: place('a', 0, 7680) })
+    const audioTrack = track('b', { s: sound }, { w: { clip: 's', start: 26880, span: { frames: { length: 44100, offset: 0 } } } })
+    const p = project(120, midiTrack, audioTrack)
+    expect(songEndOf(p as never)).toBe(26880 + 1920)
+    // The end, 28 800 ticks, closes bar 8 in 4/4 (3840 ticks per bar); the MIDI-only end was bar 2.
+    expect(barsUntil([], songEndOf(p as never))).toBe(8)
+  })
+
+  it('follows the first tempo for audio and ignores a placement of a missing clip', () => {
+    const t = track('a', { s: sound }, { w: { clip: 's', start: 0, span: { frames: { length: 44100, offset: 0 } } }, gone: place('zz', 0, 99999) })
+    expect(songEndOf(project(240, t) as never)).toBe(3840)
+    // Only the first tempo point counts, as the command's `arrangement_end` does.
+    expect(songEndOf({ ...project(120, t), tempo: [{ bpm: 240 }, { bpm: 60 }] } as never)).toBe(3840)
   })
 })

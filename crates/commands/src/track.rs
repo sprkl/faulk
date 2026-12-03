@@ -104,6 +104,12 @@ domain! {
         /// The devices that listen to the track again.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         listeners: Vec<DeviceId>,
+        // Internal (#1038): the inverse of a delete of a track whose device lacks parameters its
+        // type declares (a lane may still target one) is written back as it was, not completed
+        // with them. Not in the schema, and no call can send it (an unknown field): only the
+        // history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Rename a track. The name is trimmed, at most 200 characters; an empty name clears
@@ -202,6 +208,14 @@ domain! {
         /// The automation lanes of the instrument put back, by identifier.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         lanes: BTreeMap<LaneId, AutomationLane>,
+        // Internal (#1058): the inverse of a swap whose instrument lacks parameters its type
+        // declares, or whose lanes break, since the project opened, a rule the commands keep
+        // (a value out of range, a parameter the instrument lacks), writes back what was there:
+        // the instrument is not completed and its lanes keep their checks down to the target's
+        // device and a finite value. Not in the schema, and no call can send it (an unknown
+        // field): only the history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Arm or disarm a track: live input (`live.input_note_on`, the keyboard and MIDI
@@ -341,7 +355,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             track,
             snapshot,
             listeners,
-        } => restore(state, track, snapshot, listeners),
+            exact,
+        } => restore(state, track, snapshot, listeners, *exact),
         Command::Rename { track, name } => rename(state, track, name),
         Command::SetColor { track, color } => set_color(state, track, *color),
         Command::SetHeight { track, height } => set_height(state, track, *height),
@@ -356,7 +371,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             device,
             snapshot,
             lanes,
-        } => restore_instrument(state, track, current, device, snapshot, lanes),
+            exact,
+        } => restore_instrument(state, track, current, device, snapshot, lanes, *exact),
         Command::Duplicate { track, name } => duplicate(state, ctx, track, name.as_deref()),
         Command::Arm { track, armed } => {
             let previous = set_flag(state, track, *armed, |s| &mut s.armed)?;
@@ -601,6 +617,16 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
         });
     }
     let listeners: Vec<DeviceId> = listeners.into_iter().map(|(_, d)| d).collect();
+    // The plain restore completes a device with the parameters it lacks and refuses one that
+    // holds a parameter its type no longer declares: when either would happen (or `check_device`
+    // refuses for another cause, which the exact restore refuses too), the restore writes back
+    // what was there (#1038, #1063).
+    let exact = track.devices.iter().any(|(id, device)| {
+        let mut completed = device.clone();
+        crate::device::fill_missing_params(crate::device::registry(), &mut completed);
+        completed != *device
+            || crate::device::check_device(crate::device::registry(), id, device).is_err()
+    });
     Ok(Outcome {
         output: Output::Delete {
             devices: u32::try_from(track.devices.len()).unwrap_or(u32::MAX),
@@ -611,6 +637,7 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
             track: track_id.clone(),
             snapshot: track,
             listeners,
+            exact,
         })),
         events,
         control: vec![],
@@ -622,6 +649,7 @@ fn restore(
     track_id: &TrackId,
     snap: &Track,
     listeners: &[DeviceId],
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if state.project.contains_id(&track_id.0) {
         return Err(invalid(
@@ -630,11 +658,13 @@ fn restore(
         ));
     }
     check_room(state)?;
-    check_devices(snap)?;
+    check_devices(snap, exact)?;
     // A snapshot from before a kind gained parameters comes in complete (#754).
     let mut track = snap.clone();
-    for device in track.devices.values_mut() {
-        crate::device::fill_missing_params(crate::device::registry(), device);
+    if !exact {
+        for device in track.devices.values_mut() {
+            crate::device::fill_missing_params(crate::device::registry(), device);
+        }
     }
     // The listeners are devices of other tracks that listen to their own (#952).
     for device in listeners {
@@ -703,10 +733,11 @@ fn restore(
 
 /// The devices of a snapshot are devices Faulk has: a built-in id of the registry (or the
 /// clip player), with only parameters its descriptor declares. `track.create` builds its
-/// devices from the registry; a restore from outside must not bring in what it cannot.
-fn check_devices(snap: &Track) -> Result<(), CommandError> {
+/// devices from the registry; a restore from outside must not bring in what it cannot. `exact`
+/// (an inverse, #1063) keeps a parameter key the kind no longer declares, as `project.open` does.
+fn check_devices(snap: &Track, exact: bool) -> Result<(), CommandError> {
     for (id, device) in &snap.devices {
-        crate::device::check_device(crate::device::registry(), id, device)?;
+        crate::device::check_device_with(crate::device::registry(), id, device, exact)?;
     }
     Ok(())
 }
@@ -759,6 +790,9 @@ fn set_instrument(
     let lanes = take_lanes(track, &old_id);
     let mut events = lane_deletions(track_id, &lanes);
     events.extend(chain_changed(track_id));
+    // The plain restore completes the instrument and checks the lanes: when that would change
+    // the instrument or refuse a lane, the restore writes back what was there (#1058).
+    let exact = needs_exact(state, track_id, &old_id, &old, &lanes);
     Ok(Outcome {
         output: Output::SetInstrument {
             device: new_id.clone(),
@@ -771,10 +805,29 @@ fn set_instrument(
             device: old_id,
             snapshot: old,
             lanes,
+            exact,
         })),
         events,
         control: vec![],
     })
+}
+
+/// Whether `track.restore_instrument` of this instrument and its lanes, from the state they
+/// were taken out of, would change the instrument (complete it) or refuse a lane (#1058).
+fn needs_exact(
+    state: &State,
+    track_id: &TrackId,
+    device_id: &DeviceId,
+    snapshot: &Device,
+    lanes: &BTreeMap<LaneId, AutomationLane>,
+) -> bool {
+    crate::device::needs_exact(
+        state,
+        &crate::device::Place::Track(track_id.clone()),
+        device_id,
+        snapshot,
+        lanes,
+    )
 }
 
 /// Takes the automation lanes that target `device` out of the track.
@@ -809,6 +862,7 @@ fn restore_instrument(
     device_id: &DeviceId,
     snapshot: &Device,
     lanes: &BTreeMap<LaneId, AutomationLane>,
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if snapshot.role != DeviceRole::Instrument {
         return Err(invalid("snapshot", "only an instrument is swapped in"));
@@ -819,7 +873,7 @@ fn restore_instrument(
             format!("the identifier {device_id} is already in use"),
         ));
     }
-    crate::device::check_device(crate::device::registry(), device_id, snapshot)?;
+    crate::device::check_device_with(crate::device::registry(), device_id, snapshot, exact)?;
     let track = track_mut(state, track_id)?;
     let out = track
         .devices
@@ -834,7 +888,9 @@ fn restore_instrument(
     track.devices.remove(current);
     // A snapshot from before the kind gained parameters comes in complete (#754).
     let mut incoming = snapshot.clone();
-    crate::device::fill_missing_params(crate::device::registry(), &mut incoming);
+    if !exact {
+        crate::device::fill_missing_params(crate::device::registry(), &mut incoming);
+    }
     let incoming_for_lanes = incoming.clone();
     track.devices.insert(device_id.clone(), incoming);
     let put_back = |state: &mut State| {
@@ -846,12 +902,13 @@ fn restore_instrument(
     };
     // The lanes are checked after the instrument left, so that their identifiers can be
     // the ones just taken (a swap and its undo).
-    if let Err(error) = crate::device::check_lanes(
+    if let Err(error) = crate::device::check_lanes_with(
         state,
         &crate::device::Place::Track(track_id.clone()),
         device_id,
         &incoming_for_lanes,
         lanes,
+        exact,
     ) {
         put_back(state);
         return Err(error);
@@ -881,6 +938,8 @@ fn restore_instrument(
             }),
     );
     events.extend(chain_changed(track_id));
+    // The inverse of this swap is checked as this one was (#1058).
+    let exact_back = needs_exact(state, track_id, current, &out, &taken);
     Ok(Outcome {
         output: Output::RestoreInstrument {},
         undo: Undo::Inverse(Box::new(Command::RestoreInstrument {
@@ -889,6 +948,7 @@ fn restore_instrument(
             device: current.clone(),
             snapshot: out,
             lanes: taken,
+            exact: exact_back,
         })),
         events,
         control: vec![],

@@ -1,0 +1,234 @@
+<script lang="ts">
+  /**
+   * The level panel (#201): the peak and RMS of ranges of bars measured offline by "Measure level" (the arrangement's
+   * "…" menu, Alt+Shift+M, the command palette), newest first. Not modal: the arrangement stays usable, so the user can
+   * mute a track and measure again, then compare the two readings (each says how far its RMS is from the previous
+   * reading of the same bars). Escape inside it closes it; the readings stay until cleared or another project opens.
+   */
+  import { untrack } from 'svelte'
+  import { useStores } from '../../lib/stores'
+  import { formatDb, formatDelta, type LevelReading } from '../../lib/measure/level-readings.svelte'
+
+  const { ui, project, levelReadings: readings } = useStores()
+  const t = ui.t
+
+  // A project opened or started: the readings were of another song.
+  $effect(() => {
+    void project.openedRev
+    untrack(() => readings.clear())
+  })
+
+  const bars = (from: number, to: number) => (from === to ? t('measure.bar', { from }) : t('measure.bars', { from, to }))
+  const context = (r: LevelReading) =>
+    [
+      ...(r.soloed.length > 0 ? [t('measure.soloed', { names: r.soloed.join(', ') })] : []),
+      ...(r.muted.length > 0 ? [t('measure.muted', { names: r.muted.join(', ') })] : []),
+    ].join(' · ') || t('measure.all')
+
+  /** What the live region says: the measure that runs, its failure, or the newest reading. */
+  const said = $derived.by(() => {
+    if (readings.running) return t('measure.running', { from: readings.running.fromBar, to: readings.running.toBar })
+    if (readings.failure) return t(readings.failure)
+    const last = readings.readings[0]
+    return last ? t('measure.said', { from: last.fromBar, to: last.toBar, peak: formatDb(last.peakDb), rms: formatDb(last.rmsDb) }) : ''
+  })
+
+  /** The bars "Measure again" measures: the newest reading's. */
+  const again = $derived(readings.readings[0] ?? null)
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    readings.close()
+    document.getElementById('fk-main')?.focus()
+  }
+</script>
+
+{#if readings.open}
+  <!-- Escape closes the panel from any of its controls. -->
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+  <section class="panel" aria-labelledby="fk-level-title" data-testid="level-panel" onkeydown={onKeyDown}>
+    <header>
+      <h2 id="fk-level-title">{t('measure.title')}</h2>
+      <button class="icon" aria-label={t('measure.close')} title={t('measure.close')} onclick={() => readings.close()} data-testid="level-close">✕</button>
+    </header>
+    <p class="hint">{t('measure.hint')}</p>
+    <p class="status" class:warn={readings.failure && !readings.running} role="status" data-testid="level-status">{said}</p>
+    {#if readings.readings.length > 0}
+      <table data-testid="level-readings">
+        <thead>
+          <tr>
+            <th scope="col"><span class="sr">{t('measure.title')}</span></th>
+            <th scope="col" class="num">{t('measure.peak')}</th>
+            <th scope="col" class="num">{t('measure.rms')}</th>
+            <th scope="col" class="num" title={t('measure.deltaHint')}>{t('measure.delta')}</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#each readings.readings as r (r.id)}
+            <tr data-testid="level-reading" data-peak={r.peakDb ?? ''} data-rms={r.rmsDb ?? ''}>
+              <th scope="row">
+                <span class="range">{bars(r.fromBar, r.toBar)}</span>
+                <span class="context">{context(r)}</span>
+                {#if r.limiterDb > 0.05}<span class="context warn">{t('measure.limiter', { db: formatDb(r.limiterDb) })}</span>{/if}
+              </th>
+              <td class="num">{formatDb(r.peakDb)}</td>
+              <td class="num">{formatDb(r.rmsDb)}</td>
+              <td class="num" data-testid="level-delta">{r.rmsDelta === null ? '' : formatDelta(r.rmsDelta)}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+      <p class="unit">{t('measure.unit')}</p>
+    {:else if !readings.running}
+      <p class="hint">{t('measure.empty')}</p>
+    {/if}
+    <div class="actions">
+      {#if readings.running}
+        <button onclick={() => readings.cancel()} data-testid="level-cancel">{t('measure.cancel')}</button>
+      {:else}
+        <button disabled={readings.readings.length === 0} onclick={() => readings.clear()} data-testid="level-clear">{t('measure.clear')}</button>
+        {#if again}
+          <button
+            class="primary"
+            title={t('measure.againHint', { from: again.fromBar, to: again.toBar })}
+            onclick={() => void readings.measure(again.fromBar, again.toBar)}
+            data-testid="level-again">{t('measure.again')}</button
+          >
+        {/if}
+      {/if}
+    </div>
+  </section>
+{/if}
+
+<style>
+  .panel {
+    position: fixed;
+    right: var(--fk-space-4);
+    bottom: var(--fk-space-4);
+    z-index: 40;
+    width: min(360px, calc(100vw - 2 * var(--fk-space-4)));
+    max-height: min(480px, calc(100dvh - 2 * var(--fk-space-4)));
+    overflow: auto;
+    padding: var(--fk-space-3) var(--fk-space-4);
+    border: 1px solid var(--fk-line);
+    border-radius: var(--fk-radius-panel);
+    background: var(--fk-surface);
+    box-shadow: var(--fk-shadow-float);
+    font-size: 13px;
+  }
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--fk-space-2);
+  }
+  h2 {
+    margin: 0;
+    font-size: 14px;
+  }
+  p {
+    margin: var(--fk-space-1) 0;
+  }
+  .hint,
+  .unit {
+    font-size: 12px;
+    color: var(--fk-text-muted);
+  }
+  .unit {
+    text-align: right;
+  }
+  .status:empty {
+    display: none;
+  }
+  .warn {
+    color: var(--fk-accent);
+  }
+  table {
+    width: 100%;
+    margin-top: var(--fk-space-2);
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: var(--fk-space-1) var(--fk-space-1);
+    border-bottom: 1px solid var(--fk-line);
+    text-align: left;
+    vertical-align: top;
+  }
+  thead th {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--fk-text-muted);
+  }
+  tbody th {
+    font-weight: normal;
+  }
+  .num {
+    text-align: right;
+    font-family: var(--fk-font-mono);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  thead .num {
+    font-family: inherit;
+  }
+  .range {
+    display: block;
+    font-weight: 600;
+  }
+  .context {
+    display: block;
+    font-size: 12px;
+    color: var(--fk-text-muted);
+  }
+  .context.warn {
+    color: var(--fk-accent);
+  }
+  .sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--fk-space-2);
+    margin-top: var(--fk-space-2);
+  }
+  button {
+    height: 28px;
+    padding: 0 var(--fk-space-3);
+    border: 1px solid var(--fk-line);
+    border-radius: var(--fk-radius-pill);
+    background: transparent;
+    color: var(--fk-text);
+    font-size: 12px;
+    cursor: pointer;
+  }
+  button:hover:not(:disabled) {
+    background: var(--fk-surface-2);
+  }
+  button:disabled {
+    color: var(--fk-text-muted);
+    cursor: default;
+  }
+  button.icon {
+    width: 28px;
+    padding: 0;
+    border-color: transparent;
+  }
+  button.primary {
+    border-color: var(--fk-accent);
+    background: var(--fk-accent);
+    color: var(--fk-on-accent);
+    font-weight: 600;
+  }
+  button.primary:hover:not(:disabled) {
+    background: var(--fk-accent-strong);
+  }
+</style>

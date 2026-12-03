@@ -29,7 +29,7 @@ export const areas = (...names) => {
 // e2e-table:begin
 /** Named areas: the specs that exercise one part of the page. Rules below are unions of them. */
 export const AREA = {
-  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'tracks', 'track-order', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement'],
+  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'tracks', 'track-order', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'marker-focus', 'ruler-delete', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement', 'measure-level'],
   clips: ['clip-pool'],
   grid: ['audio-clip-loop', 'clip-names', 'clip-pool', 'grid', 'grid-clips', 'grid-to-arrangement', 'recording', 'devices-follow-selection'],
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
@@ -41,6 +41,8 @@ export const AREA = {
   deviceBrowser: ['device-browser', 'devices', 'tracks', 'lane-rows', 'discoverability', 'keyboard-all-views'],
   keyboard: ['keyboard', 'keyboard-all-views', 'layout-4', 'live-input', 'typing-mode', 'track-state'],
   export: ['export-audio'],
+  // "Measure level" (#201): the level panel and the offline render of a range it runs.
+  measure: ['measure-level'],
   storage: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'storage-commands', 'local-access', 'discoverability', 'open-url', 'audio-import', 'pack-stream', 'pack-longtasks', 'pack-import', 'pack-import-no-opfs'],
   // Importing audio files (AU-1): the pipeline in the store's Worker, the Clips panel that starts it, the storage it writes; their waveforms (AU-2); audio clips in the grid and the timeline (AU-6).
   audio: ['audio-clip-loop', 'audio-clips', 'audio-import', 'audio-play', 'clip-pool', 'browser-storage', 'project-store', 'waveform'],
@@ -125,6 +127,7 @@ export const RULES = [
   [/^web\/src\/views\/tracks\//, AREA.tracks],
   [/^web\/src\/views\/keyboard\//, AREA.keyboard],
   [/^web\/src\/views\/shell\/ExportDialog\./, AREA.export],
+  [/^web\/src\/views\/shell\/LevelPanel\./, AREA.measure],
   [/^web\/src\/views\/shell\/(ProjectMenu|StorageBanners)\./, AREA.storage],
   [/^web\/src\/views\/shell\/ShortcutsDialog\./, AREA.shortcutsDialog],
   [/^web\/src\/views\/shell\/CommandPalette\./, AREA.palette],
@@ -181,6 +184,7 @@ export const RULES = [
   [/^web\/src\/lib\/i18n\/history\.ts$/, areas('history', 'palette')],
   [/^web\/src\/lib\/i18n\/keys\.ts$/, areas('keyboard', 'keyboardPlayer', 'topBar', 'tracks')],
   [/^web\/src\/lib\/i18n\/layout\.ts$/, areas('bottomPanel', 'topBar')],
+  [/^web\/src\/lib\/i18n\/measure\.ts$/, areas('arrangement', 'measure')], // the arrangement's menu entry and the level panel (#201)
   [/^web\/src\/lib\/i18n\/midi\.ts$/, areas('midi', 'topBar')],
   [/^web\/src\/lib\/i18n\/mixer\.ts$/, areas('arrangement', 'devices', 'mixer', 'topBar')],
   [/^web\/src\/lib\/i18n\/piano-roll\.ts$/, areas('arrangement', 'grid', 'pianoRoll')],
@@ -196,6 +200,7 @@ export const RULES = [
   // Libraries with one clear audience.
   [/^web\/src\/lib\/shortcuts\.ts$/, areas('shortcuts', 'keyboard', 'pianoRoll', 'palette')],
   [/^web\/src\/lib\/export\//, AREA.export],
+  [/^web\/src\/lib\/measure\//, AREA.measure],
   [/^web\/src\/lib\/browser\//, AREA.deviceBrowser],
   [/^web\/src\/lib\/storage\//, AREA.storage],
   [/^web\/src\/lib\/audio\//, AREA.audio],

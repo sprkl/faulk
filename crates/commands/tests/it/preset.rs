@@ -412,6 +412,8 @@ fn every_refusal_leaves_the_state_as_it_was() {
             device: synth.clone(),
             params,
             preset,
+            exact: false,
+            absent: Default::default(),
         })
     };
     not_found(&restore_device(
@@ -443,6 +445,8 @@ fn every_refusal_leaves_the_state_as_it_was() {
         device: ghost,
         params: BTreeMap::new(),
         preset: None,
+        exact: false,
+        absent: Default::default(),
     }));
 }
 
@@ -495,6 +499,8 @@ fn a_save_keeps_every_parameter_and_the_device_then_shows_the_preset_unmodified(
                 id: f.warm.to_string(),
                 name: "Warm".into(),
             })),
+            exact: false,
+            absent: Default::default(),
         }),
     );
     let out = ran(&mut state, &save(&f.synth, "Slow", PresetLocation::Library));
@@ -735,12 +741,13 @@ fn a_load_into_a_device_that_lacks_parameters_tells_the_engine_and_undoes_to_wha
         panic!()
     };
     assert_eq!(modified, Some(false));
-    // The undo gives back what the engine played: the cutoff, and the defaults of the others.
+    // The undo gives back the device as it was (#1069): the cutoff, and no key for the others,
+    // which the engine plays at their defaults (it is told those).
     let undone = ran(&mut state, &undo());
     let params = &state.project.device(&filter).unwrap().params;
     assert_eq!(params["cutoff"], 800.0);
-    assert_eq!(params["mode"], 0.0);
-    assert_eq!(params["resonance"], 0.2);
+    assert_eq!(params.get("mode"), None);
+    assert_eq!(params.get("resonance"), None);
     assert_eq!(
         undone
             .events
@@ -827,6 +834,8 @@ fn the_other_refusals_of_rename_restore_and_restore_device() {
                 device: player,
                 params: BTreeMap::new(),
                 preset: None,
+                exact: false,
+                absent: Default::default(),
             }),
             &audio
         ),

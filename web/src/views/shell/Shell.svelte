@@ -25,6 +25,7 @@
   import EngineDialog from './EngineDialog.svelte'
   import ExportDialog from './ExportDialog.svelte'
   import GoToDialog from './GoToDialog.svelte'
+  import LevelPanel from './LevelPanel.svelte'
   import SaveAsDialog from './SaveAsDialog.svelte'
   import ShortcutsDialog from './ShortcutsDialog.svelte'
   import StorageBanners from './StorageBanners.svelte'
@@ -320,6 +321,7 @@
   <GoToDialog />
   <CommandPalette />
   <SaveAsDialog />
+  <LevelPanel />
   {#if engine.notice}
     <p class="notice" role="status">{ui.t(engine.notice)}</p>
   {/if}

@@ -30,7 +30,6 @@
   import { deviceText, labelKey } from '../../lib/devices'
   import {
     DEFAULT_PX_PER_TICK,
-    DEFAULT_TOTAL_BARS,
     SNAP_SETTINGS,
     clampView,
     snapBy,
@@ -62,6 +61,7 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
+  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -104,6 +104,7 @@
     hitBlock,
     isFree,
     lastEnd,
+    viewBars,
     moveDelta,
     moved,
     clampRows,
@@ -155,6 +156,7 @@
   import { SHAPE_NAMES } from './automation/shapes'
   import {
     lanesOf,
+    laneName,
     lowerBound,
     optionsOf,
     pointAtTick,
@@ -173,9 +175,6 @@
   const t = ui.t
   const run = (command: Command) => dispatcher.run(command)
   const group = <T,>(body: () => T) => inHistoryGroup((command, options) => dispatcher.run(command, options), body)
-
-  /** Bars the grid keeps free after the last clip, so that there is always room to place one. */
-  const SPARE_BARS = 16
 
   type Gesture =
     | {
@@ -282,7 +281,6 @@
     }
     return last
   })
-  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, Math.max(lastEnd(blocks), lastPoint)) + SPARE_BARS))
   const transport = $derived(project.view?.project.transport ?? null)
   /** The section markers (#473), in timeline order. */
   const markers = $derived<MarkerView[]>(
@@ -298,6 +296,8 @@
   const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
   /** Where the song ends: its last clip, automation point, marker, key or time-signature change. */
   const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0, sigChanges.at(-1)?.tick ?? 0))
+  /** The view's length covers the whole song, markers and changes included (#1067), so that each stays in reach. */
+  const totalBars = $derived(viewBars(meter, songEnd))
 
   // View state.
   // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
@@ -426,13 +426,15 @@
   const laneRefs = $derived.by(() => {
     // A new map each time the lanes change: the derived value is what is reactive.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const refs = new Map<string, { trackId: string; info: LaneInfo; color: string }>()
+    const refs = new Map<string, { trackId: string; info: LaneInfo; color: string; name: ReturnType<typeof laneName> }>()
     for (const e of allEntries) {
       const color =
         e.id === MASTER
           ? MASTER_COLOR
           : trackColor('color' in e.track ? (e.track.color as string | null | undefined) : null, 'index' in e ? (e.index as number) : 0)
-      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color })
+      const real = entries.find((x) => x.id === e.id)
+      const owner = e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner, info) })
     }
     return refs
   })
@@ -606,6 +608,11 @@
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
+  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  function measureLevel() {
+    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
+    void stores.levelReadings.measure(fromBar, toBar)
+  }
   function deleteSelectedTime() {
     const sel = timeSel
     if (!sel) return
@@ -743,15 +750,23 @@
     if (stageW > 0) view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to.tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
     announce(t('arrangement.markerSaid', { name: to.name, bar: barNumberOf(meter, to.tick) }))
   }
+  /**
+   * A Delete or Backspace was just taken by a ruler item (a marker, a key or a time-signature change): the repeats of the held key
+   * that reach the grid, where the focus goes after the removal, must not remove the selection (#1055). A new press clears it.
+   */
+  let rulerDelete = false
   /** The marker being renamed, and the text typed. */
   let renaming = $state<{ id: string; text: string } | null>(null)
-  function commitRename() {
+  /** Ends the rename: the name is kept (Enter, a click elsewhere) or dropped; with `refocus` (Enter, Escape) the keyboard goes back to the marker (#1051). */
+  function finishRename(keep: boolean, refocus: boolean) {
     const r = renaming
     renaming = null
     if (!r) return
     const marker = markers.find((m) => m.id === r.id)
-    if (marker && r.text.trim() && r.text.trim() !== marker.name) run(renameMarker(r.id, r.text))
+    if (keep && marker && r.text.trim() && r.text.trim() !== marker.name) run(renameMarker(r.id, r.text))
+    if (refocus) void focusMarker(r.id)
   }
+  const commitRename = () => finishRename(true, false)
   /** Moves a marker by the snap step, earlier or later (Alt+Left and Alt+Right, #554, and the marker's menu), so a section can be placed without the mouse. */
   function nudgeMarker(marker: MarkerView, direction: 1 | -1) {
     const to = Math.max(0, marker.tick + direction * nudgeAt(marker.tick, direction))
@@ -764,12 +779,41 @@
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: to - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
     }
     announce(t('arrangement.saidMarkerMoved', { name: marker.name, ...barBeat(to) }))
+    void focusMarker(marker.id)
+  }
+  /**
+   * The keyboard goes to the marker `id` once it is drawn (the view scrolls to it first), else to the time grid, the ruler's own
+   * stop (#1051). A menu gives the focus back to the element that opened it, and a rename or a removal rebuilds the button: without
+   * this the focus fell to the page and no key acted until the next click (the same family as #964).
+   */
+  async function focusMarker(id: string | null) {
+    const target = id === null ? undefined : markers.find((m) => m.id === id)
+    if (target) revealTick(target.tick)
+    await tick()
+    const button = id === null ? null : stage?.querySelector<HTMLElement>(`[data-testid="arr-marker"][data-marker="${id}"]`)
+    if (button) button.focus()
+    else stage?.querySelector<HTMLElement>('[data-testid="timegrid"]')?.focus()
+  }
+  /** The id of the marker nearest to `marker` among the others (the next one first), or `null` when it is alone. */
+  function neighbourMarker(marker: MarkerView): string | null {
+    const others = markers.filter((m) => m.id !== marker.id)
+    return (others.find((m) => m.tick > marker.tick || (m.tick === marker.tick && m.id > marker.id)) ?? others[others.length - 1])?.id ?? null
+  }
+  /** Removes a marker from its key or its menu: the keyboard goes to the neighbouring marker, else to the time grid. */
+  function removeMarkerFocused(marker: MarkerView) {
+    const next = neighbourMarker(marker)
+    if (run(deleteMarker(marker.id))) void focusMarker(next)
   }
   /** Puts the playhead on a marker, as a click on it does. */
   function goToMarker(marker: MarkerView) {
     lastMarker = marker.id
     jumpedTo = null
     run(seek(marker.tick))
+  }
+  /** The same, from a menu entry: the keyboard follows the playhead onto the marker. */
+  function goToMarkerFocused(marker: MarkerView) {
+    goToMarker(marker)
+    void focusMarker(marker.id)
   }
   /** The right click on a marker (#530): the same actions as its keys, each one a command. */
   function onMarkerContext(event: MouseEvent, marker: MarkerView) {
@@ -781,7 +825,10 @@
         id: 'marker-color-none',
         label: t('palette.noColor'),
         detail: marker.color === null ? '✓' : undefined,
-        run: () => run(setMarkerColor(marker.id, null)),
+        run: () => {
+          run(setMarkerColor(marker.id, null))
+          void focusMarker(marker.id)
+        },
       },
       ...TRACK_COLORS.map((color) => {
         const key = hueKey(color)
@@ -790,14 +837,17 @@
           label: key ? t(key) : color,
           swatch: color,
           detail: color === marker.color?.toLowerCase() ? '✓' : undefined,
-          run: () => run(setMarkerColor(marker.id, color)),
+          run: () => {
+            run(setMarkerColor(marker.id, color))
+            void focusMarker(marker.id)
+          },
         }
       }),
     ]
     ui.openMenu(
       event,
       [
-        { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarker(marker) },
+        { id: 'marker-jump', label: t('arrangement.markerJump'), run: () => goToMarkerFocused(marker) },
         { id: 'marker-rename', label: t('arrangement.markerEdit'), shortcut: chordText(['F2']), run: () => (renaming = { id: marker.id, text: marker.name }) },
         {
           id: 'marker-color',
@@ -812,7 +862,7 @@
           label: t('arrangement.markerRemove'),
           shortcut: chordText(['Delete']),
           separator: true,
-          run: () => run(deleteMarker(marker.id)),
+          run: () => removeMarkerFocused(marker),
         },
       ],
       t('arrangement.markerMenu', { name: marker.name }),
@@ -839,6 +889,68 @@
     const d = markerDrag
     return d?.moved ? markers.map((m) => (m.id === d.id ? { ...m, tick: d.to } : m)) : markers
   })
+  // --- the ruler is one Tab stop (#1060): the roving tabindex over its markers, time-signature changes and key changes ---
+  type RulerItem = { id: string; kind: 'marker' | 'sig' | 'key'; tick: number }
+  const RULER_RANK = { marker: 0, sig: 1, key: 2 }
+  /** Every item of the ruler in timeline order (at one tick: a marker, a signature change, a key change), drawn or not. */
+  const rulerItems = $derived<RulerItem[]>(
+    [
+      ...markers.map((m) => ({ id: `marker:${m.id}`, kind: 'marker' as const, tick: m.tick })),
+      ...sigChanges.map((c) => ({ id: `sig:${c.tick}`, kind: 'sig' as const, tick: c.tick })),
+      ...keyChanges.map((c) => ({ id: `key:${c.tick}`, kind: 'key' as const, tick: c.tick })),
+    ].sort((a, b) => a.tick - b.tick || RULER_RANK[a.kind] - RULER_RANK[b.kind] || (a.id < b.id ? -1 : 1)),
+  )
+  /** The item the keyboard was last on: the ruler's one Tab stop while it is drawn. */
+  let rulerStop = $state<string | null>(null)
+  /** Whether the item is drawn: inside the window (a little beyond it), or being dragged. The same test as the template's. */
+  function rulerDrawn(item: RulerItem): boolean {
+    const inWindow = (x: number) => x >= -200 && x <= stageW
+    const x = tickToX(item.tick, shown)
+    if (item.kind === 'marker') return markerDrag?.id === item.id.slice('marker:'.length) || inWindow(x)
+    if (item.kind === 'sig') return inWindow(x + (sigDrag?.tick === item.tick ? sigDrag.dx : 0))
+    return inWindow(x + (keyDrag?.tick === item.tick ? keyDrag.dx : 0) + (sigChanges.some((c) => c.tick === item.tick) ? 36 : 0))
+  }
+  /**
+   * The ruler's Tab stop: the item last focused if it is still drawn, else the one nearest the playhead (the earlier on a tie),
+   * among the items in sight when there are some (the drawn band reaches 200 px beyond the window: Tab must not land out of sight).
+   */
+  const rulerTab = $derived.by(() => {
+    const drawn = rulerItems.filter(rulerDrawn)
+    const last = drawn.find((i) => i.id === rulerStop)
+    if (last) return last.id
+    const inSight = drawn.filter((i) => tickToX(i.tick, shown) >= 0)
+    const head = headTick()
+    return (inSight.length ? inSight : drawn).reduce<RulerItem | undefined>(
+      (best, i) => (!best || Math.abs(i.tick - head) < Math.abs(best.tick - head) ? i : best),
+      undefined,
+    )?.id
+  })
+  /** The keyboard goes to a ruler item, the view scrolling to it first when it is out of the window. */
+  async function focusRuler(item: RulerItem) {
+    // A key change on the tick of a signature change is drawn 36 px further right: the reveal covers it too.
+    revealTick(item.tick + (item.kind === 'key' && sigChanges.some((c) => c.tick === item.tick) ? 36 / shown.pxPerTick : 0))
+    await tick()
+    const button = [...(stage?.querySelectorAll<HTMLElement>('[data-ruler]') ?? [])].find((el) => el.dataset.ruler === item.id)
+    button?.focus()
+  }
+  /**
+   * Left and Right (no modifier) give the focus to the neighbouring item of the ruler, Home and End to its first and last one
+   * (the ends stay put), whichever group it is in. Returns whether the key was taken. Alt+arrows are the item's own (they move it).
+   */
+  function rulerArrow(event: KeyboardEvent, id: string): boolean {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+    // No key walks the ruler while one of its items is held by the pointer.
+    if (markerDrag || sigDrag || keyDrag) return false
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return false
+    const at = rulerItems.findIndex((i) => i.id === id)
+    if (at < 0) return false
+    event.preventDefault()
+    event.stopPropagation()
+    const last = rulerItems.length - 1
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? last : Math.min(last, Math.max(0, at + (event.key === 'ArrowLeft' ? -1 : 1)))
+    void focusRuler(rulerItems[to])
+    return true
+  }
   /** The label near the pointer while a marker is dragged: its place, the snap, the key that frees it. */
   const markerLines = $derived.by(() => {
     const d = markerDrag
@@ -891,8 +1003,7 @@
       swatch: m.color ?? undefined,
       detail: positionText(t, meter, m.tick),
       run: () => {
-        goToMarker(m)
-        revealTick(m.tick)
+        goToMarkerFocused(m)
         announce(t('arrangement.markerSaid', { name: m.name, bar: barNumberOf(meter, m.tick) }))
       },
     }))
@@ -908,7 +1019,10 @@
           label: t('arrangement.addMarkerHere'),
           detail: positionText(t, meter, at),
           run: () => {
-            if (run(addMarker(at))) announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+            const before = new Set(markers.map((m) => m.id))
+            if (!run(addMarker(at))) return
+            announce(t('arrangement.saidMarkerAdded', barBeat(at)))
+            void focusMarker(markers.find((m) => !before.has(m.id))?.id ?? null)
           },
         },
         {
@@ -929,6 +1043,7 @@
       if (event.key === 'Escape') markerDrag = null
       return
     }
+    if (rulerArrow(event, `marker:${marker.id}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -940,7 +1055,12 @@
       renaming = { id: marker.id, text: marker.name }
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      run(deleteMarker(marker.id))
+      // The key is the marker's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
+      rulerDelete = true
+      // A held key removes one marker, not the ones after it: the focus moves to the next one.
+      if (event.repeat) return
+      removeMarkerFocused(marker)
     }
   }
   // --- the key changes (#953) ----------------------------------------------------------------------
@@ -1031,6 +1151,7 @@
     )
   }
   function onKeyChangeKey(event: KeyboardEvent, change: KeyChangeView) {
+    if (rulerArrow(event, `key:${change.tick}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1038,7 +1159,10 @@
       moveKeyFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
-      // A held key removes one change, not the ones after it nor the selection the focus then reaches.
+      // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
+      rulerDelete = true
+      // A held key removes one change, not the ones after it.
       if (event.repeat) return
       removeKeyFocused(change)
     }
@@ -1129,6 +1253,7 @@
     run(seek(tick))
   }
   function onSigKey(event: KeyboardEvent, change: SigChangeView) {
+    if (rulerArrow(event, `sig:${change.tick}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1136,6 +1261,9 @@
       moveSigFocused(change, to)
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault()
+      // The key is the change's alone: the stage's own Delete would remove the selected clips or points too (#1055).
+      event.stopPropagation()
+      rulerDelete = true
       if (event.repeat) return
       removeSigFocused(change)
     }
@@ -1191,7 +1319,10 @@
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'measure') {
+        // A held key measures once.
+        if (!event.repeat) measureLevel()
+      } else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
@@ -1205,6 +1336,7 @@
     if (!id) return
     untrack(() => {
       if (id === 'fitSong') fitSong()
+      else if (id === 'measureLevel') measureLevel()
       else if (id === 'clipNew') newClipAtHead()
       else if (id === 'clipRepeat') openRepeat()
       else if (id === 'clipLengthen') openLengthen()
@@ -1250,7 +1382,8 @@
   function handScroll(event: WheelEvent | KeyboardEvent) {
     if ('key' in event) {
       // The arrows on a clip's cell move between clips: the view moves only when the clip is out of sight (`focusItem`).
-      if ((event.target as Element | null)?.closest?.('[data-block]')) return
+      // The same on the ruler's items: they walk between items, and the view moves only to reveal one (`focusRuler`).
+      if ((event.target as Element | null)?.closest?.('[data-block],[data-ruler]')) return
       if (!event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) follow = false
       return
     }
@@ -2104,6 +2237,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -2320,7 +2454,10 @@
     // A point's cell handles its own keys (#769); the ones it leaves (Shift+Delete, Ctrl+D) must not act on the selection behind it.
     if ((event.target as HTMLElement | null)?.dataset?.pointLane !== undefined) return
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey
+    if (!event.repeat) rulerDelete = false
     if (event.key === 'Delete' || event.key === 'Backspace') {
+      // A key held after a ruler item was removed (the focus then went to the grid) is that item's, not the selection's (#1055).
+      if (event.repeat && rulerDelete) return event.preventDefault()
       if (autoSel) removePicked()
       else removeSelected()
     } else if (event.key === 'Escape') {
@@ -3485,7 +3622,7 @@
                 style:height="{row.height}px"
                 style:--swatch={ref.color}
                 role="group"
-                aria-label={t('automation.lane', { title: ref.info.title })}
+                aria-label={t('automation.lane', { title: ref.name.full })}
                 title={t('automation.laneHint', { point: pointKeyLabel, ramp: rampKeyLabel, curve: curveKeyLabel })}
                 data-testid="arr-lane"
                 data-lane={row.lane}
@@ -3494,15 +3631,18 @@
                 onkeydown={(e) => onLaneHeadKey(e, row.lane!)}
               >
                 <span class="swatch"></span>
-                <span class="lane-name"
-                  ><span class="group">{ref.info.group}</span><span class="param">{ref.info.label}</span><span class="count" data-testid="arr-lane-count"
-                    >{t('automation.pointCount', { n: count })}</span
+                <span class="lane-name" title={ref.name.full}
+                  ><span class="group" data-testid="arr-lane-owner"
+                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev"
+                        >{ref.name.group}</span
+                      >{/if}</span
+                  ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
                 <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value">{live === null ? '' : ref.info.axis.format(live)}</span>
                 <button
                   class="lane-tool"
-                  aria-label={t('automation.addPointFor', { title: ref.info.title })}
+                  aria-label={t('automation.addPointFor', { title: ref.name.full })}
                   aria-keyshortcuts="{pointKeyLabel} Insert"
                   title={withShortcut(t('automation.addPoint'), [pointKeyLabel])}
                   data-testid="arr-lane-point"
@@ -3514,7 +3654,7 @@
                 </button>
                 <button
                   class="lane-tool"
-                  aria-label={t('automation.rampFor', { title: ref.info.title })}
+                  aria-label={t('automation.rampFor', { title: ref.name.full })}
                   aria-keyshortcuts={rampKeyLabel}
                   title={withShortcut(t('automation.ramp'), [rampKeyLabel])}
                   data-testid="arr-lane-ramp"
@@ -3526,8 +3666,8 @@
                 </button>
                 <button
                   class="lane-delete"
-                  aria-label={t('automation.deleteLane', { title: ref.info.title })}
-                  title={t('automation.deleteLane', { title: ref.info.title })}
+                  aria-label={t('automation.deleteLane', { title: ref.name.full })}
+                  title={t('automation.deleteLane', { title: ref.name.full })}
                   data-testid="arr-lane-delete"
                   onclick={() => run(deleteLane(row.lane!))}
                 >
@@ -3617,8 +3757,14 @@
                 data-testid="arr-marker-field"
                 bind:value={renaming.text}
                 onkeydown={(e) => {
-                  if (e.key === 'Enter') commitRename()
-                  else if (e.key === 'Escape') renaming = null
+                  // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    finishRename(true, true)
+                  } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    finishRename(false, true)
+                  }
                   e.stopPropagation()
                 }}
                 onblur={commitRename}
@@ -3636,6 +3782,9 @@
                 aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
+                data-ruler={`marker:${marker.id}`}
+                tabindex={`marker:${marker.id}` === rulerTab ? 0 : -1}
+                onfocus={() => (rulerStop = `marker:${marker.id}`)}
                 onpointerdown={(e) => onMarkerDown(e, marker)}
                 onpointermove={onMarkerMove}
                 onpointerup={(e) => onMarkerUp(e, marker)}
@@ -3672,6 +3821,9 @@
               aria-label={t('signature.title', { sig: change.name, bar: change.bar })}
               data-testid="arr-signature-change"
               data-tick={change.tick}
+              data-ruler={`sig:${change.tick}`}
+              tabindex={`sig:${change.tick}` === rulerTab ? 0 : -1}
+              onfocus={() => (rulerStop = `sig:${change.tick}`)}
               onpointerdown={(e) => onSigDown(e, change)}
               onpointermove={onSigMove}
               onpointerup={(e) => onSigUp(e, change)}
@@ -3700,6 +3852,9 @@
               aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
               data-testid="arr-key-change"
               data-tick={change.tick}
+              data-ruler={`key:${change.tick}`}
+              tabindex={`key:${change.tick}` === rulerTab ? 0 : -1}
+              onfocus={() => (rulerStop = `key:${change.tick}`)}
               onpointerdown={(e) => onKeyChangeDown(e, change)}
               onpointermove={onKeyChangeMove}
               onpointerup={(e) => onKeyChangeUp(e, change)}
@@ -3737,7 +3892,7 @@
             {@const points = pointCells(gridRow)}
             {#if ref && points.length > 0}
               <!-- The points of a lane (#769): one cell each, reached from the lane's head; the cell takes its own keys. -->
-              <div role="row" aria-rowindex={index + 1} aria-label={t('automation.pointsRow', { title: ref.info.title })} data-testid="arr-point-row">
+              <div role="row" aria-rowindex={index + 1} aria-label={t('automation.pointsRow', { title: ref.name.full })} data-testid="arr-point-row">
                 {#each points as cell (cell.tick)}
                   <div
                     class="item point"
@@ -3906,7 +4061,7 @@
 
 <RampDialog
   open={ramping !== null && rampRef !== undefined}
-  title={rampRef?.info.title ?? ''}
+  title={rampRef?.name.full ?? ''}
   from={ramping && rampRef ? t('automation.rampFrom', { value: rampRef.info.axis.format(ramping.from), at: atText(ramping.head) }) : ''}
   axis={rampRef?.info.axis ?? null}
   signature={meter}
@@ -4452,7 +4607,29 @@
     color: var(--fk-text-muted);
     font-size: 11px;
   }
-  .lane-name .group,
+  .lane-name .group {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+  }
+  /* The track's name gives way first (#1072): the device keeps its room; the full name is in the lane's tooltip. */
+  .lane-name .owner,
+  .lane-name .dev {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lane-name .owner {
+    flex: 0 1 auto;
+  }
+  .lane-name .dev {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  .lane-name .sep {
+    flex: none;
+  }
   .lane-name .param {
     overflow: hidden;
     text-overflow: ellipsis;

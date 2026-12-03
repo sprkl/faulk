@@ -172,6 +172,8 @@ pub fn examples() -> Vec<(Command, State)> {
             device: f.synth.clone(),
             params: BTreeMap::from([("gain".into(), 0.25)]),
             preset: None,
+            exact: false,
+            absent: Default::default(),
         })),
     ]
 }

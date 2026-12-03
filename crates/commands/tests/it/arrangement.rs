@@ -476,6 +476,7 @@ fn resizing_the_end_and_the_start_keeps_the_content_where_it_is() {
                 to: Tick(to),
                 if_occupied: Default::default(),
                 clip_length: None,
+                exact: false,
             },
         );
         spans(&s, &f.track)
@@ -510,6 +511,7 @@ fn resizing_the_end_and_the_start_keeps_the_content_where_it_is() {
             to: Tick(3840),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         }),
         &mut state,
         &mut context(),
@@ -712,6 +714,7 @@ fn lengthening_a_placement_to_a_bar_is_one_resize_one_history_entry_and_one_undo
         to: Tick(bars * bar),
         if_occupied: ::commands::arrangement::IfOccupied::Refuse,
         clip_length: None,
+        exact: false,
     };
     // C is the last placement: its end goes to the end of bar 25 in one command, its offset unchanged.
     let mut s = f.state.clone();
@@ -1118,6 +1121,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         to: Tick(0),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     });
     invalid(C::Resize {
         placement: f.a.clone(),
@@ -1125,6 +1129,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         to: Tick(3840),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     });
     invalid(C::Resize {
         placement: f.a.clone(),
@@ -1132,6 +1137,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         to: Tick(1 << 41),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     });
     // B starts 960 into the clip: its start can go left by 960 but not 961.
     invalid(C::Resize {
@@ -1140,6 +1146,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
         to: Tick(3840 - 961),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     });
     // C's clip has no loop: it repeats (#473), so its start may go past the clip's end and a
     // split there resumes round the clip (both accepted, see the carve tests).
@@ -1253,6 +1260,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             to: Tick(10),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         },
         C::Split {
             placement: unknown.clone(),
@@ -1272,6 +1280,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             to: Tick(to),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         });
         invalid(C::Resize {
             placement: f.b.clone(),
@@ -1279,6 +1288,7 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             to: Tick(to),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         });
     }
     // Restore: an identifier in use (a placement of another track would do the same).
@@ -1982,6 +1992,7 @@ fn random_edits_keep_the_project_valid_overlap_free_and_exactly_undoable() {
                 to: tick(&mut rng),
                 if_occupied: Default::default(),
                 clip_length: None,
+                exact: false,
             },
             3 if !ids.is_empty() => arrangement::Command::Split {
                 placement: pick(&mut rng),
@@ -2272,6 +2283,7 @@ fn resize_end(placement: &PlacementId, to: i64) -> arrangement::Command {
         to: Tick(to),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     }
 }
 
@@ -2386,6 +2398,7 @@ fn a_given_clip_length_goes_only_with_an_end_that_carves_nothing() {
         let mut command = resize_end(&f.c, to);
         if let arrangement::Command::Resize {
             clip_length,
+            exact: false,
             edge: e,
             ..
         } = &mut command
@@ -2450,6 +2463,7 @@ fn the_start_edge_of_an_empty_clip_leaves_the_clip_alone() {
             to: Tick(8000),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         },
     );
     assert_eq!(clip_length(&state, &f.track, &f.straight), 3840);
