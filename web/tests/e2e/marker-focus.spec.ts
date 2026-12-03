@@ -411,4 +411,43 @@ test.describe('the ruler is one Tab stop (#1060)', () => {
     await page.keyboard.press('Shift+Tab')
     await expect.poll(() => focused(page)).toBe('marker Verse')
   })
+
+  // #1067: the view's length covers the last marker, so one beyond the default 200 bars can be reached.
+  test('a marker at bar 300 is reached by "Go to a marker…" and by End', async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page)
+    await run(page, { type: 'arrangement.marker.add', tick: 299 * BAR, name: 'Faraway' })
+    await expect.poll(() => markers(page)).toContain('Faraway@300')
+
+    await page.getByTestId('arr-more').click()
+    await page.getByTestId('ctx-more-markers').click()
+    await page.getByTestId('ctx-marker-go').nth(3).click()
+    await expect.poll(() => focused(page)).toBe('marker Faraway')
+    await expect(marker(page, 'Faraway')).toBeInViewport()
+
+    await page.getByTestId('arr-more').click()
+    await page.getByTestId('ctx-more-markers').click()
+    await page.getByTestId('ctx-marker-go').nth(0).click()
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+    await page.keyboard.press('End')
+    await expect.poll(() => focused(page)).toBe('marker Faraway')
+    await expect(marker(page, 'Faraway')).toBeInViewport()
+    expect(errors).toEqual([])
+  })
+
+  test('a key change and a signature change beyond bar 200 are reached by End and the arrow', async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page)
+    await run(page, { type: 'arrangement.key_change.set', tick: 299 * BAR, root: 2, mode: 'natural_minor' })
+    await run(page, { type: 'arrangement.time_signature_change.set', tick: 304 * BAR, numerator: 6, denominator: 8 })
+    await fromTimeline(page)
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('End')
+    await expect.poll(() => onRuler(page)).toBe(true)
+    await expect(page.getByTestId('arr-signature-change')).toBeInViewport()
+    await page.keyboard.press('ArrowLeft')
+    await expect(page.getByTestId('arr-key-change')).toBeInViewport()
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid'))).toBe('arr-key-change')
+    expect(errors).toEqual([])
+  })
 })

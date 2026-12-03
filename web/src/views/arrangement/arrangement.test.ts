@@ -32,6 +32,8 @@ import {
   markerJump,
   openingView,
   wholeSongView,
+  viewBars,
+  SPARE_BARS,
   clipPosition,
   splittable,
   audioPasses,
@@ -638,5 +640,25 @@ describe('moves and copies that never replace a clip (#805)', () => {
     expect(repeatCovers(a, 900, [a, b, c])?.id).toBe('b')
     expect(repeatCovers(b, 900, [a, b, c])?.id).toBe('c')
     expect(repeatCovers(a, 300, [a, box('o', 1, 100, 200)])).toBeNull()
+  })
+})
+
+describe('the length of the view (#1067)', () => {
+  const COMMON = { numerator: 4, denominator: 4 }
+  const BAR = 3840
+  it('keeps the default length for a short song', () => {
+    expect(viewBars(COMMON, 0)).toBe(200)
+    expect(viewBars(COMMON, 10 * BAR)).toBe(200)
+  })
+  it('covers a marker, a key change or a signature change at bar 300 (tick 299 bars)', () => {
+    expect(viewBars(COMMON, 299 * BAR)).toBe(299 + SPARE_BARS)
+    expect(viewBars(COMMON, 299 * BAR)).toBeGreaterThan(300)
+  })
+  it('follows a meter with changes', () => {
+    const meter = [
+      { tick: 0, signature: { numerator: 4, denominator: 4 } },
+      { tick: 4 * BAR, signature: { numerator: 3, denominator: 4 } },
+    ]
+    expect(viewBars(meter, 4 * BAR + 300 * 2880)).toBe(304 + SPARE_BARS)
   })
 })
