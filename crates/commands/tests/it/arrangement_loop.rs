@@ -168,6 +168,7 @@ fn a_looped_audio_placement_is_lengthened_round_its_loop_and_an_unlooped_one_sti
             to: Tick(to),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         })
     };
     let at = |s: &State| audio_placements(s, &f)[0];
@@ -231,6 +232,7 @@ fn the_loop_of_a_clip_whose_placement_plays_past_it_cannot_be_cleared() {
             to: Tick(40 * BAR + 480),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         }),
         &mut s,
         &mut fresh_context(),
@@ -360,6 +362,7 @@ fn resize(id: &::project::PlacementId, to: i64) -> Command {
         to: Tick(to),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     })
 }
 

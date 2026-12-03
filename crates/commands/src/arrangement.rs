@@ -393,6 +393,12 @@ domain! {
         // the schema (agents never see it).
         #[schemars(skip)]
         clip_length: Option<Tick>,
+        // Internal (#1040): the inverse of a resize that gave an empty clip its placement's length
+        // puts both back without looking at the placements another one covers there (a project
+        // that opened may hold an overlap). Not in the schema, and no call can send it (an
+        // unknown field): only the history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {
         /// How many other placements were carved.
         overwritten: u32,
@@ -1759,7 +1765,7 @@ fn commit_time(
 /// Whether the track holds what a restore refuses in an audio track (#702) and a project that
 /// opens may hold: two placements that overlap, or one that ends past its clip without a loop
 /// (#1033).
-fn breaks_audio_rules(track: &project::Track, tempo: Tempo) -> bool {
+pub(crate) fn breaks_audio_rules(track: &project::Track, tempo: Tempo) -> bool {
     let mut spans = Vec::with_capacity(track.placements.len());
     for p in track.placements.values() {
         let (Span::Frames { length, offset }, Some(clip)) = (p.span, track.clips.get(&p.clip))
@@ -1905,6 +1911,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             to,
             if_occupied,
             clip_length,
+            exact,
         } => {
             no_skip(*if_occupied, "a resize has no other place to go")?;
             resize(
@@ -1915,6 +1922,7 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
                 *to,
                 *if_occupied,
                 *clip_length,
+                *exact,
             )
         }
         Command::Split { placement, at } => split(state, ctx, placement, *at),
@@ -2772,6 +2780,7 @@ fn follows_placement(
         })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn resize(
     state: &mut State,
     ctx: &mut Context,
@@ -2780,6 +2789,7 @@ fn resize(
     to: Tick,
     if_occupied: IfOccupied,
     clip_length: Option<Tick>,
+    exact: bool,
 ) -> Result<Out, CommandError> {
     let project = &state.project;
     let track_id = track_of(project, id)?;
@@ -2843,8 +2853,16 @@ fn resize(
         }
     };
     check_extent(new_start, new_length, "to")?;
-    let overwritten = work.carve(&mut ctx.ids, new_start, new_start + new_length)?;
-    refuse_if_carved(if_occupied, overwritten)?;
+    // The inverse of a resize that took the clip along puts the placement back where it was, over
+    // whatever it covered then: it carves nothing (#1040).
+    let exact = exact && clip_length.is_some() && edge == Edge::End;
+    let overwritten = if exact {
+        0
+    } else {
+        let overwritten = work.carve(&mut ctx.ids, new_start, new_start + new_length)?;
+        refuse_if_carved(if_occupied, overwritten)?;
+        overwritten
+    };
     if clip_length.is_some() && (edge != Edge::End || overwritten != 0) {
         return Err(invalid(
             "clip_length",
@@ -2897,6 +2915,7 @@ fn resize(
                 to: Tick(start + length),
                 if_occupied: IfOccupied::Refuse,
                 clip_length: Some(previous),
+                exact: true,
             })),
             events: vec![
                 ProjectEvent::ClipChanged {
