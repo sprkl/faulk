@@ -5,12 +5,12 @@
  * `crates/commands/src/arrangement.rs` accepts. No DOM.
  */
 
-import type { Note, Placement, TickLoop } from '../../lib/generated/protocol'
+import type { Note, Placement, Project, TickLoop } from '../../lib/generated/protocol'
 import type { MediaRef } from '../../lib/audio/import/pipeline'
 import { framesPerTick, framesToTicks } from '../../lib/audio/time'
 import { DEFAULT_TOTAL_BARS, snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
-import { trackColor, type TrackEntry } from '../../lib/project/tracks'
+import { sortedTracks, trackColor, type TrackEntry } from '../../lib/project/tracks'
 import { CLIP_ROW, rowAtY, type Layout, type Row } from './automation/layout'
 import { barsUntil, type Meterish } from '../transport/time'
 
@@ -203,6 +203,13 @@ export const SPARE_BARS = 16
  * automation point, marker, key change or time-signature change (#1067): a marker beyond the default length must stay in reach.
  */
 export const viewBars = (meter: Meterish, songEnd: number): number => Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, songEnd) + SPARE_BARS)
+
+/**
+ * The tick the song ends at: the end of its last placement, MIDI and audio alike (audio at the project's first tempo,
+ * as the arrangement draws it), 0 for an empty one. The arrangement view computes the same `lastEnd(blocksOf(...))` from
+ * its own blocks (and the level measure, #201, takes it from there); the export's default end bar (#1065) calls this.
+ */
+export const songEndOf = (project: Pick<Project, 'tracks' | 'tempo'>): number => lastEnd(blocksOf(sortedTracks(project), project.tempo[0]?.bpm ?? 120))
 
 // --- rows -----------------------------------------------------------------------------------------
 

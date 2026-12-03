@@ -544,4 +544,37 @@ test.describe('with the dispatcher hook (dev server)', () => {
     expect(Math.abs(db(wav.firstPeak) - db(0.499_97))).toBeLessThan(0.5)
     expect(seen.errors).toEqual([])
   })
+  test('a song that ends on an audio clip proposes its bar as the default last bar (#1065)', async ({ page }) => {
+    test.setTimeout(180_000)
+    const seen = watch(page)
+    await simulateSavePicker(page)
+    await page.goto('/app')
+    await startAudio(page)
+    await engineUp(page)
+    test.skip(
+      (await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function',
+      'the dispatcher hook exists in the dev server only',
+    )
+    type View = { project: { tracks: Record<string, { kind: string; clips: Record<string, { content: { audio?: { media: { hash: string } } } }> }> } }
+    const view = () => page.evaluate(() => (window as unknown as { __faulkView(): View }).__faulkView())
+    const run = (command: object) => page.evaluate((c) => (window as unknown as { __faulkRun(c: object): boolean }).__faulkRun(c), command)
+    await page.getByTestId('add-track').click()
+    await page.getByTestId('add-track-menu').getByRole('menuitem', { name: 'Audio track' }).click()
+    const track = Object.entries((await view()).project.tracks).find(([, t]) => t.kind === 'audio')![0]
+    await run({ type: 'view.select_track', track })
+    await page.getByTestId('panel-clips').click()
+    const chooser = page.waitForEvent('filechooser')
+    await page.getByTestId('audio-import-button').click()
+    await (await chooser).setFiles(`${FIXTURES}sine-s16.wav`)
+    await expect(page.getByTestId('pool-clip')).toHaveCount(1)
+    const media = Object.values((await view()).project.tracks[track]!.clips).find((c) => c.content.audio)!.content.audio!.media.hash
+    // The only placement is the 0.5 s file at bar 5 (tick 15 360): the song, which has no note, ends in bar 5.
+    await run({ type: 'clip.import_audio', track, media, at: { at: 'arrangement', start: 4 * 3840 } })
+
+    await openDialog(page)
+    await page.getByTestId('export-bars').check()
+    await expect(page.getByTestId('export-from-bar')).toHaveValue('1')
+    await expect(page.getByTestId('export-to-bar')).toHaveValue('5')
+    expect(seen.errors).toEqual([])
+  })
 })
