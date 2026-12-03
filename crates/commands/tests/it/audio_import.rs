@@ -300,6 +300,7 @@ fn every_refusal_of_a_restore_leaves_the_state_as_it_was() {
             clip: f.audio_clip.clone(),
             snapshot: snap,
             placements,
+            exact: false,
         })
     };
     let refused = |command: Command, from: &commands::State| {
