@@ -123,7 +123,8 @@ domain! {
         lanes: BTreeMap<LaneId, AutomationLane>,
         // Internal (#1038): the inverse of a remove from a project whose device or automation
         // breaks, since it opened, a rule the commands keep (a parameter the device does not
-        // hold, a lane on a parameter it lacks, a value out of range) writes back what was
+        // hold or holds though its type no longer declares it (#1063), a lane on a parameter it
+        // lacks, a value out of range) writes back what was
         // there: the device is not completed with its missing parameters and its lanes keep
         // their checks down to the target's device and a finite value. Not in the schema, and
         // no call can send it (an unknown field): only the history holds it.
@@ -870,7 +871,9 @@ fn remove(state: &mut State, device_id: &DeviceId) -> Result<Out, CommandError> 
 }
 
 /// Whether `device.restore` of this device and its lanes, from the state they were taken out
-/// of, would change the device (complete it) or refuse a lane (#1038).
+/// of, would change the device (complete it), refuse it (`check_device`, most often a parameter
+/// key its type no longer declares, #1063: the exact restore keeps that key and still refuses
+/// the other causes) or refuse a lane (#1038).
 pub(crate) fn needs_exact(
     state: &State,
     place: &Place,
@@ -880,7 +883,9 @@ pub(crate) fn needs_exact(
 ) -> bool {
     let mut completed = snapshot.clone();
     fill_missing_params(registry(), &mut completed);
-    completed != *snapshot || check_lanes(state, place, device_id, &completed, lanes).is_err()
+    completed != *snapshot
+        || check_device(registry(), device_id, snapshot).is_err()
+        || check_lanes(state, place, device_id, &completed, lanes).is_err()
 }
 
 fn restore(
@@ -904,7 +909,7 @@ fn restore(
             format!("the identifier {device_id} is already in use"),
         ));
     }
-    check_device(registry, device_id, snapshot)?;
+    check_device_with(registry, device_id, snapshot, exact)?;
     // A snapshot from before the kind gained parameters comes in complete (#754), lanes
     // included: one may target a parameter the snapshot lacks.
     let mut device = snapshot.clone();
