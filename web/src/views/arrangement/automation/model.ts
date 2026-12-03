@@ -18,7 +18,7 @@ import {
 import { chainOf, type ChainEntry } from '../../../lib/project/chain'
 import { exactDbAt, gainAt, positionOf as faderPosition } from '../../../lib/project/fader'
 import { MAX_GAIN_DB, MIN_GAIN_DB, formatGain, formatPan } from '../../../lib/project/tracks'
-import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity } from '../../../lib/value-entry'
+import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam } from '../../../lib/value-entry'
 
 /** A point of a lane, with its tick: what the editor works on. */
 export interface LanePoint {
@@ -98,6 +98,8 @@ export interface Axis {
   log?: KnobLog
   /** The value a typed text means, with the bound it was limited to when the text went past the range (#421); null when unreadable. */
   parse: (text: string) => AxisEntry | null
+  /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
+  shift: (value: number, amount: number) => AxisEntry
 }
 
 /** What a typed text means on an axis: the value (kept to the range and step) and, when the text went past the range, the bound reached. */
@@ -123,10 +125,16 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
       return formatValue(param, value)
     },
     parse: (text) => parseParamEntry(param, text),
+    shift: (value, amount) => shiftParam(param, value, amount),
   }
 }
 
 const gainAxis = (): Axis => ({
+  shift: (db, amount) => {
+    const moved = db + amount
+    const value = Math.round(Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, moved)) * 100) / 100
+    return moved > MAX_GAIN_DB || moved < MIN_GAIN_DB ? { value, limit: value } : { value }
+  },
   pos: (db) => faderPosition(db),
   // Silence is not a value of a lane (it stops at the lowest finite gain).
   at: (position) => Math.round((gainAt(position) ?? MIN_GAIN_DB) * 100) / 100,
@@ -147,6 +155,11 @@ const gainAxis = (): Axis => ({
 })
 
 const panAxis = (): Axis => ({
+  shift: (pan, amount) => {
+    const percent = Math.round(pan * 100) + amount
+    const value = Math.round(Math.max(-100, Math.min(100, percent))) / 100 + 0
+    return Math.abs(percent) > 100 ? { value, limit: value } : { value }
+  },
   pos: (pan) => (Math.min(1, Math.max(-1, pan)) + 1) / 2,
   at: (position) => Math.round((Math.min(1, Math.max(0, position)) * 2 - 1) * 100) / 100 + 0,
   clamp: (pan) => Math.round(Math.min(1, Math.max(-1, pan)) * 100) / 100 + 0,
