@@ -8,10 +8,11 @@
 import type { Note, Placement, Project, TickLoop } from '../../lib/generated/protocol'
 import type { MediaRef } from '../../lib/audio/import/pipeline'
 import { framesPerTick, framesToTicks } from '../../lib/audio/time'
-import { snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
+import { DEFAULT_TOTAL_BARS, snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
 import { sortedTracks, trackColor, type TrackEntry } from '../../lib/project/tracks'
 import { CLIP_ROW, rowAtY, type Layout, type Row } from './automation/layout'
+import { barsUntil, type Meterish } from '../transport/time'
 
 /** The default height of a track's row of clips, in CSS pixels (each track's own is in the layout). */
 export const LANE_HEIGHT = CLIP_ROW
@@ -193,6 +194,15 @@ export function audioPasses(audio: AudioPart, max = 256, seen = 0): { at: number
 
 /** The tick the last block ends at, 0 when there is none. */
 export const lastEnd = (blocks: readonly Block[]): number => blocks.reduce((end, block) => Math.max(end, block.end), 0)
+
+/** Bars the grid keeps free after the end of the song, so that there is always room to place a clip. */
+export const SPARE_BARS = 16
+
+/**
+ * The scrollable length of the view, in bars: the default, or what the song reaches plus `SPARE_BARS`. The song's end is its last clip,
+ * automation point, marker, key change or time-signature change (#1067): a marker beyond the default length must stay in reach.
+ */
+export const viewBars = (meter: Meterish, songEnd: number): number => Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, songEnd) + SPARE_BARS)
 
 /**
  * The tick the song ends at: the end of its last placement, MIDI and audio alike (audio at the project's first tempo,

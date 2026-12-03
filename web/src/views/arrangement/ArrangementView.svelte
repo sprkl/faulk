@@ -30,7 +30,6 @@
   import { deviceText, labelKey } from '../../lib/devices'
   import {
     DEFAULT_PX_PER_TICK,
-    DEFAULT_TOTAL_BARS,
     SNAP_SETTINGS,
     clampView,
     snapBy,
@@ -105,6 +104,7 @@
     hitBlock,
     isFree,
     lastEnd,
+    viewBars,
     moveDelta,
     moved,
     clampRows,
@@ -175,9 +175,6 @@
   const t = ui.t
   const run = (command: Command) => dispatcher.run(command)
   const group = <T,>(body: () => T) => inHistoryGroup((command, options) => dispatcher.run(command, options), body)
-
-  /** Bars the grid keeps free after the last clip, so that there is always room to place one. */
-  const SPARE_BARS = 16
 
   type Gesture =
     | {
@@ -284,7 +281,6 @@
     }
     return last
   })
-  const totalBars = $derived(Math.max(DEFAULT_TOTAL_BARS, barsUntil(meter, Math.max(lastEnd(blocks), lastPoint)) + SPARE_BARS))
   const transport = $derived(project.view?.project.transport ?? null)
   /** The section markers (#473), in timeline order. */
   const markers = $derived<MarkerView[]>(
@@ -300,6 +296,8 @@
   const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
   /** Where the song ends: its last clip, automation point, marker, key or time-signature change. */
   const songEnd = $derived(Math.max(lastEnd(blocks), lastPoint, markers.at(-1)?.tick ?? 0, keyChanges.at(-1)?.tick ?? 0, sigChanges.at(-1)?.tick ?? 0))
+  /** The view's length covers the whole song, markers and changes included (#1067), so that each stays in reach. */
+  const totalBars = $derived(viewBars(meter, songEnd))
 
   // View state.
   // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
