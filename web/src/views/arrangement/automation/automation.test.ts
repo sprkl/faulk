@@ -9,6 +9,7 @@ import {
   SHAPES,
   axisOf,
   knobOf,
+  laneName,
   lanesOf,
   optionsOf,
   pointAtTick,
@@ -74,6 +75,23 @@ describe('the parameters a track can automate', () => {
       L4: laneOf(volume, { 0: [0, 'linear'] }),
     })
     expect(lanesOf(track, labels).map((l) => l.id)).toEqual(['L4', 'L1', 'L3'])
+  })
+})
+
+describe('the name of a lane (#1072)', () => {
+  const track = synthTrack({ L1: laneOf(volume, { 0: [0, 'linear'] }), L2: laneOf(gainTarget, { 0: [0.5, 'linear'] }) })
+  const [mixerLane, deviceLane] = lanesOf(track, labels)
+
+  it('starts with the track: the mixer lane drops its "Mixer" group, a device lane keeps the device', () => {
+    expect(laneName('Appel', mixerLane!)).toEqual({ owner: 'Appel', group: null, label: 'Volume', full: 'Appel › Volume' })
+    expect(laneName('Basse', deviceLane!)).toMatchObject({ owner: 'Basse', group: 'Oscillator', full: 'Basse › Oscillator › gain' })
+  })
+  it('tells apart the same parameter on two tracks, and says Master for the master', () => {
+    expect(laneName('Appel', mixerLane!).full).not.toBe(laneName('Basse', mixerLane!).full)
+    expect(laneName('Master', mixerLane!).full).toBe('Master › Volume')
+  })
+  it('keeps the device part as given', () => {
+    expect(laneName('Appel', { ...deviceLane!, group: 'Filter', label: 'Cutoff' }).full).toBe('Appel › Filter › Cutoff')
   })
 })
 
