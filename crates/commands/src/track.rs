@@ -617,12 +617,15 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
         });
     }
     let listeners: Vec<DeviceId> = listeners.into_iter().map(|(_, d)| d).collect();
-    // The plain restore completes a device with the parameters it lacks: when that would change
-    // one, the restore writes back what was there (#1038).
-    let exact = track.devices.values().any(|device| {
+    // The plain restore completes a device with the parameters it lacks and refuses one that
+    // holds a parameter its type no longer declares: when either would happen (or `check_device`
+    // refuses for another cause, which the exact restore refuses too), the restore writes back
+    // what was there (#1038, #1063).
+    let exact = track.devices.iter().any(|(id, device)| {
         let mut completed = device.clone();
         crate::device::fill_missing_params(crate::device::registry(), &mut completed);
         completed != *device
+            || crate::device::check_device(crate::device::registry(), id, device).is_err()
     });
     Ok(Outcome {
         output: Output::Delete {
@@ -655,7 +658,7 @@ fn restore(
         ));
     }
     check_room(state)?;
-    check_devices(snap)?;
+    check_devices(snap, exact)?;
     // A snapshot from before a kind gained parameters comes in complete (#754).
     let mut track = snap.clone();
     if !exact {
@@ -730,10 +733,11 @@ fn restore(
 
 /// The devices of a snapshot are devices Faulk has: a built-in id of the registry (or the
 /// clip player), with only parameters its descriptor declares. `track.create` builds its
-/// devices from the registry; a restore from outside must not bring in what it cannot.
-fn check_devices(snap: &Track) -> Result<(), CommandError> {
+/// devices from the registry; a restore from outside must not bring in what it cannot. `exact`
+/// (an inverse, #1063) keeps a parameter key the kind no longer declares, as `project.open` does.
+fn check_devices(snap: &Track, exact: bool) -> Result<(), CommandError> {
     for (id, device) in &snap.devices {
-        crate::device::check_device(crate::device::registry(), id, device)?;
+        crate::device::check_device_with(crate::device::registry(), id, device, exact)?;
     }
     Ok(())
 }
@@ -823,7 +827,7 @@ fn needs_exact(
         device_id,
         snapshot,
         lanes,
-    ) || crate::device::check_device(crate::device::registry(), device_id, snapshot).is_err()
+    )
 }
 
 /// Takes the automation lanes that target `device` out of the track.
