@@ -25,7 +25,7 @@
     onclose,
   }: {
     open: boolean
-    /** The lane's title ("Filter › Cutoff"). */
+    /** The lane's full name, track first ("Basse › Filter › Cutoff"). */
     title: string
     /** What the ramp starts from, said above the fields: the value at the playhead and where. */
     from: string
