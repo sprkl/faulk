@@ -242,6 +242,7 @@ fn the_safety_limit_is_refused_with_a_typed_error_and_one_below_it_is_not() {
             track,
             snapshot: snapshot.clone(),
             listeners: Vec::new(),
+            exact: false,
         })
     };
     check(&restore(one.clone()), &without, &context()).unwrap();
@@ -326,6 +327,7 @@ fn restore_refuses_a_collision_or_an_invalid_snapshot_and_leaves_the_state_alone
             track: track.clone(),
             snapshot,
             listeners: Vec::new(),
+            exact: false,
         })
     };
     // The track is still there: its id is in use.
@@ -803,6 +805,7 @@ fn restore_refuses_a_device_the_registry_does_not_have_and_leaves_the_state_alon
             track: f.track.clone(),
             snapshot,
             listeners: Vec::new(),
+            exact: false,
         })
     };
     let device = snapshot.devices.keys().next().unwrap().clone();
@@ -843,6 +846,7 @@ fn restore_refuses_a_device_the_registry_does_not_have_and_leaves_the_state_alon
         track: f.audio_track.clone(),
         snapshot: with_param,
         listeners: Vec::new(),
+        exact: false,
     });
     assert_eq!(refused(&command, &audio).code(), "invalid");
     // The honest ones apply.
@@ -851,6 +855,7 @@ fn restore_refuses_a_device_the_registry_does_not_have_and_leaves_the_state_alon
         track: f.audio_track.clone(),
         snapshot: audio_snapshot,
         listeners: Vec::new(),
+        exact: false,
     });
     check(&honest, &audio, &context()).unwrap();
 }

@@ -215,6 +215,7 @@ fn a_lane_restore_is_refused_when_it_does_not_fit() {
             master: false,
             lane: id.clone(),
             snapshot,
+            exact: false,
         })
     };
     // The identifier is in use.
@@ -719,6 +720,7 @@ fn a_points_restore_puts_points_back_as_they_are_and_checks_what_it_must() {
             lane: f.gain_lane.clone(),
             points,
             remove,
+            exact: false,
         })
     };
     // Not rounded, but a tick, a number and a range are still checked.
@@ -735,6 +737,7 @@ fn a_points_restore_puts_points_back_as_they_are_and_checks_what_it_must() {
         lane: f.effect_lane.clone(),
         points: vec![linear(10, 9.0)],
         remove: vec![],
+        exact: false,
     });
     assert_eq!(code(&out_of_range, &f.state), "invalid");
     for bad in [
@@ -846,6 +849,7 @@ fn a_device_restore_checks_the_lanes_it_brings_and_takes_them_back_out_when_refu
         device,
         snapshot,
         lanes,
+        ..
     }) = *inverse
     else {
         panic!()
@@ -863,6 +867,7 @@ fn a_device_restore_checks_the_lanes_it_brings_and_takes_them_back_out_when_refu
             device: device.clone(),
             snapshot: snapshot.clone(),
             lanes,
+            exact: false,
         })
     };
     // The good one applies (and `check_refusal` compares the state after each refusal below).
@@ -916,6 +921,7 @@ fn a_device_restore_checks_the_lanes_it_brings_and_takes_them_back_out_when_refu
         device: device.clone(),
         snapshot: snapshot.clone(),
         lanes: lanes.clone(),
+        exact: false,
     });
     let mut in_master = s.clone();
     go(&mut in_master, &master_restore);

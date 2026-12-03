@@ -261,6 +261,7 @@ fn deleting_the_source_sets_its_listeners_back_and_undo_gives_them_back() {
             track: track.clone(),
             snapshot: snapshot.clone(),
             listeners,
+            exact: false,
         })
     };
     let nobody = DeviceId::generate(&mut project::IdGenerator::new(1_900_000_000_000, 7));

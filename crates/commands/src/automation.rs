@@ -161,6 +161,12 @@ domain! {
         master: bool,
         lane: LaneId,
         snapshot: AutomationLane,
+        // Internal (#1038): the inverse of a removal from a project whose automation breaks, since
+        // it opened, a rule the commands keep (a value out of the parameter's range, a parameter
+        // the device lacks or does not hold) writes what was there without that check. Not in
+        // the schema, and no call can send it (an unknown field): only the history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Add points to a lane, in one batch (one history entry, all or nothing). Each point
@@ -235,6 +241,9 @@ domain! {
         /// The ticks whose points are taken out; absent: none.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         remove: Vec<Tick>,
+        // Internal (#1038): see `LaneRestore`'s.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// List automation lanes, without their points (`automation.lane.points` reads them):
@@ -394,7 +403,15 @@ pub(crate) fn apply_with(
             master,
             lane,
             snapshot,
-        } => lane_restore(caps, state, &owner_of(track, *master)?, lane, snapshot),
+            exact,
+        } => lane_restore(
+            caps,
+            state,
+            &owner_of(track, *master)?,
+            lane,
+            snapshot,
+            *exact,
+        ),
         Command::PointsAdd { lane, points } => points_add(caps, state, lane, points),
         Command::PointsRemove { lane, ticks } => points_remove(state, lane, ticks),
         Command::PointsUpdate { lane, points } => points_update(caps, state, lane, points),
@@ -403,7 +420,8 @@ pub(crate) fn apply_with(
             lane,
             points,
             remove,
-        } => points_restore(caps, state, lane, points, remove),
+            exact,
+        } => points_restore(caps, state, lane, points, remove, *exact),
     }
 }
 
@@ -557,12 +575,17 @@ fn rule_of(state: &State, owner: &Owner, target: &AutomationTarget) -> Result<Ru
 pub(crate) fn check_restored_lane(
     device: &project::Device,
     lane: &AutomationLane,
+    exact: bool,
 ) -> Result<(), CommandError> {
     let AutomationTarget::Device { param, .. } = &lane.target else {
         return Ok(());
     };
-    let descriptor =
-        descriptor_of(registry(), device).and_then(|d| d.params.iter().find(|p| p.key == param));
+    // An inverse (#1038): a value is only finite, as `Project::validate` asks.
+    let descriptor = if exact {
+        None
+    } else {
+        descriptor_of(registry(), device).and_then(|d| d.params.iter().find(|p| p.key == param))
+    };
     let rule = Rule::Param(descriptor);
     for point in lane.points.values() {
         rule.verbatim(point.value)?;
@@ -681,6 +704,9 @@ fn lane_delete(state: &mut State, lane_id: &LaneId) -> Result<Out, CommandError>
         .lanes_mut(owner.as_ref())
         .and_then(|lanes| lanes.remove(lane_id))
         .ok_or_else(|| not_found("lane", lane_id))?;
+    // The plain restore refuses a lane the rules of the commands refuse: it is put back as it
+    // was (#1038).
+    let exact = !passes_rule(state, &owner, &snapshot.target, &snapshot.points);
     Ok(Outcome {
         events: lane_events(deleted, &owner, lane_id),
         output: Output::LaneDelete {
@@ -691,6 +717,7 @@ fn lane_delete(state: &mut State, lane_id: &LaneId) -> Result<Out, CommandError>
             track: owner,
             lane: lane_id.clone(),
             snapshot,
+            exact,
         })),
         control: vec![],
     })
@@ -702,6 +729,7 @@ fn lane_restore(
     owner: &Owner,
     lane_id: &LaneId,
     snapshot: &AutomationLane,
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if state.project.contains_id(&lane_id.0) {
         return Err(invalid(
@@ -709,7 +737,11 @@ fn lane_restore(
             format!("the identifier {lane_id} is already in use"),
         ));
     }
-    let rule = rule_of(state, owner, &snapshot.target)?;
+    let rule = if exact {
+        exact_rule_of(state, owner, &snapshot.target)?
+    } else {
+        rule_of(state, owner, &snapshot.target)?
+    };
     for point in snapshot.points.values() {
         rule.verbatim(point.value)?;
     }
@@ -743,6 +775,51 @@ fn lane_restore(
         })),
         control: vec![],
     })
+}
+
+/// Whether a lane's target and points pass the checks of the commands: the target exists in the
+/// owner's chain with the parameter it names, and each value is within the parameter's range.
+fn passes_rule(
+    state: &State,
+    owner: &Owner,
+    target: &AutomationTarget,
+    points: &BTreeMap<Tick, AutomationPoint>,
+) -> bool {
+    rule_of(state, owner, target)
+        .is_ok_and(|rule| points.values().all(|p| rule.verbatim(p.value).is_ok()))
+}
+
+/// The rule of a target for an inverse that writes back what was there (#1038): a device
+/// parameter's value is only finite, whether or not the device has the parameter; the device
+/// itself must still be in the owner's chain.
+fn exact_rule_of(
+    state: &State,
+    owner: &Owner,
+    target: &AutomationTarget,
+) -> Result<Rule, CommandError> {
+    match target {
+        AutomationTarget::Device { device, .. } => {
+            chain_of(state, owner)?
+                .get(device)
+                .ok_or_else(|| not_found("device", device))?;
+            Ok(Rule::Param(None))
+        }
+        AutomationTarget::Mixer { .. } => rule_of(state, owner, target),
+    }
+}
+
+/// The inverse that puts back `points` and takes `remove` out of a lane: the plain restore, or
+/// the exact one when the lane holds points or a target the commands refuse (#1038).
+fn restore_of(state: &State, lane: &LaneId, points: Vec<Point>, remove: Vec<Tick>) -> Command {
+    let plain = owner_of_lane(state, lane)
+        .and_then(|owner| rule_of_lane(state, &owner, lane))
+        .is_ok_and(|rule| points.iter().all(|p| rule.verbatim(p.value).is_ok()));
+    Command::PointsRestore {
+        lane: lane.clone(),
+        points,
+        remove,
+        exact: !plain,
+    }
 }
 
 /// The points of the whole project.
@@ -944,11 +1021,12 @@ fn points_remove(state: &mut State, lane_id: &LaneId, ticks: &[Tick]) -> Result<
     Ok(Outcome {
         events: lane_events(points_changed, &track_id, lane_id),
         output,
-        undo: Undo::Inverse(Box::new(Command::PointsRestore {
-            lane: lane_id.clone(),
-            points: as_points(&taken),
-            remove: vec![],
-        })),
+        undo: Undo::Inverse(Box::new(restore_of(
+            state,
+            lane_id,
+            as_points(&taken),
+            vec![],
+        ))),
         control: vec![],
     })
 }
@@ -985,11 +1063,12 @@ fn points_update(
     Ok(Outcome {
         events: lane_events(points_changed, &track_id, lane_id),
         output,
-        undo: Undo::Inverse(Box::new(Command::PointsRestore {
-            lane: lane_id.clone(),
-            points: as_points(&previous),
-            remove: vec![],
-        })),
+        undo: Undo::Inverse(Box::new(restore_of(
+            state,
+            lane_id,
+            as_points(&previous),
+            vec![],
+        ))),
         control: vec![],
     })
 }
@@ -1006,11 +1085,12 @@ fn lane_clear(state: &mut State, lane_id: &LaneId) -> Result<Out, CommandError> 
     Ok(Outcome {
         events: lane_events(points_changed, &track_id, lane_id),
         output,
-        undo: Undo::Inverse(Box::new(Command::PointsRestore {
-            lane: lane_id.clone(),
-            points: as_points(&taken),
-            remove: vec![],
-        })),
+        undo: Undo::Inverse(Box::new(restore_of(
+            state,
+            lane_id,
+            as_points(&taken),
+            vec![],
+        ))),
         control: vec![],
     })
 }
@@ -1021,9 +1101,14 @@ fn points_restore(
     lane_id: &LaneId,
     points: &[Point],
     remove: &[Tick],
+    exact: bool,
 ) -> Result<Out, CommandError> {
     let track_id = owner_of_lane(state, lane_id)?;
-    let rule = rule_of_lane(state, &track_id, lane_id)?;
+    let rule = if exact {
+        exact_rule(state, &track_id, lane_id)?
+    } else {
+        rule_of_lane(state, &track_id, lane_id)?
+    };
     if points.len() > caps.points_per_lane || remove.len() > caps.points_per_lane {
         return Err(limit("automation points", caps.points_per_lane));
     }
@@ -1090,11 +1175,12 @@ fn points_restore(
     Ok(Outcome {
         events: lane_events(points_changed, &track_id, lane_id),
         output: Output::PointsRestore {},
-        undo: Undo::Inverse(Box::new(Command::PointsRestore {
-            lane: lane_id.clone(),
-            points: as_points(&previous),
-            remove: added,
-        })),
+        undo: Undo::Inverse(Box::new(restore_of(
+            state,
+            lane_id,
+            as_points(&previous),
+            added,
+        ))),
         control: vec![],
     })
 }
@@ -1257,6 +1343,7 @@ mod tests {
             lane: lane.clone(),
             points,
             remove,
+            exact: false,
         };
         // One out, one in: the count holds. Two in, one out: it does not.
         assert_eq!(
@@ -1283,7 +1370,8 @@ mod tests {
                     track: Some(track),
                     master: false,
                     lane: new,
-                    snapshot
+                    snapshot,
+                    exact: false,
                 }
             )),
             "limit"

@@ -58,6 +58,7 @@ mod sidechain;
 mod time_changes;
 mod track;
 mod transport;
+mod undo_automation;
 mod undo_clips;
 mod undo_exact;
 mod undo_off_bar;
