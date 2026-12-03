@@ -164,6 +164,7 @@ fn a_restored_audio_clip_refuses_a_placement_ending_past_the_clip() {
         clip,
         snapshot,
         placements,
+        ..
     }) = undo
     else {
         panic!("{undo:?}")
@@ -177,6 +178,7 @@ fn a_restored_audio_clip_refuses_a_placement_ending_past_the_clip() {
             clip: clip.clone(),
             snapshot: snapshot.clone(),
             placements,
+            exact: false,
         })
     };
     assert!(check_refusal(&restore(44_100, 0), &deleted, &context()).is_err());
@@ -209,6 +211,7 @@ fn a_restored_audio_clip_refuses_a_placement_ending_past_the_clip() {
             clip: clip.clone(),
             snapshot: snapshot.clone(),
             placements,
+            exact: false,
         });
         check_refusal(&command, on, &context())
     };

@@ -201,6 +201,7 @@ pub fn examples() -> Vec<(Command, State)> {
             to: Tick(5000),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         }),
         on(arrangement::Command::Resize {
             placement: f.b.clone(),
@@ -208,6 +209,7 @@ pub fn examples() -> Vec<(Command, State)> {
             to: Tick(4800),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         }),
         on(arrangement::Command::Split {
             placement: f.c.clone(),
@@ -492,6 +494,7 @@ pub fn examples() -> Vec<(Command, State)> {
             to: Tick(4320),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         },
         arrangement::Command::Resize {
             placement: audio.clone(),
@@ -499,6 +502,7 @@ pub fn examples() -> Vec<(Command, State)> {
             to: Tick(3600),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         },
         arrangement::Command::Split {
             placement: audio.clone(),

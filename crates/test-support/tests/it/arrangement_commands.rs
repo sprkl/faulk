@@ -134,6 +134,7 @@ fn song() -> Song {
             to: Tick(2400),
             if_occupied: Default::default(),
             clip_length: None,
+            exact: false,
         }),
         "resize",
     );
@@ -274,6 +275,7 @@ fn a_trimmed_placement_plays_the_clip_from_the_offset_the_command_computed() {
         to: Tick(960),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     }));
     assert_in_sync(s, "resize of the start");
     s.run(Command::Transport(commands::transport::Command::Play {}));
@@ -296,6 +298,7 @@ fn a_stretched_clip_without_a_loop_repeats_its_content_in_both_builds() {
         to: Tick(7680),
         if_occupied: Default::default(),
         clip_length: None,
+        exact: false,
     }));
     assert_in_sync(s, "stretch");
     s.run(Command::Transport(commands::transport::Command::Play {}));
