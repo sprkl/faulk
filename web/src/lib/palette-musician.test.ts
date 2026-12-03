@@ -142,6 +142,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.clipCreate': 'focus',
     'shortcut.playheadCursor': 'focus',
     'shortcut.markerMove': 'focus',
+    'shortcut.rulerStep': 'focus',
     'shortcut.remove': 'focus',
     'shortcut.rename': 'focus',
     'shortcut.laneVolume': 'focus',
