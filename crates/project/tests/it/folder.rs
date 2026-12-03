@@ -807,6 +807,7 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
             arrangement: project::SnapSetting::HalfBar,
             piano_roll: project::SnapSetting::EighthTriplet,
         },
+        export_name: Some("Ricochet - sans lead".into()),
     };
     assert!(save_session(&mut fs, &session).unwrap());
     assert!(
@@ -822,6 +823,34 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.folded, [t.clone()].into());
     assert_eq!(loaded.midi_input.as_deref(), Some("Keys"));
     assert_eq!(loaded.snap, session.snap);
+    assert_eq!(loaded.export_name.as_deref(), Some("Ricochet - sans lead"));
+
+    // An export name that is not a name (#1078) is none, and the rest of the session is kept;
+    // a session written before the field has none.
+    let long = "x".repeat(101);
+    for (name, kept) in [
+        (r#""Mix 2""#.to_owned(), Some("Mix 2")),
+        (r#""""#.to_owned(), None),
+        (format!(r#""{long}""#), None),
+        (r#""a\u0000b""#.to_owned(), None),
+        ("3".to_owned(), None),
+        ("null".to_owned(), None),
+        ("[]".to_owned(), None),
+        ("{}".to_owned(), None),
+    ] {
+        let text = format!(
+            r#"{{"selected_track": null, "solo": ["{t}"], "midi_input": "Keys", "export_name": {name}}}"#
+        );
+        fs.insert(".faulk/session.json", text.as_bytes());
+        let (s, how) = load_session(&fs, &project);
+        assert_eq!(how, SessionLoad::Loaded, "{name}");
+        assert_eq!(s.solo, [t.clone()].into(), "{name}");
+        assert_eq!(s.export_name.as_deref(), kept, "{name}");
+    }
+    let old = format!(r#"{{"selected_track": null, "solo": ["{t}"], "midi_input": null}}"#);
+    fs.insert(".faulk/session.json", old.as_bytes());
+    let (s, how) = load_session(&fs, &project);
+    assert_eq!((how, s.export_name), (SessionLoad::Loaded, None));
 
     // A snap this build does not know, or that is not one (#194): its view is at the default,
     // and the rest of the session is kept.

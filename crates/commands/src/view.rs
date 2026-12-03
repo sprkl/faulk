@@ -76,6 +76,23 @@ domain! {
         changed: Vec<TrackId>,
     };
 
+    /// Set the file name the export dialog proposes for this project (without `.wav`), or
+    /// clear it with `null` (the dialog then proposes the project's name). The page sets it
+    /// when an export has written its file. It is not the name of any file: it renders nothing and writes
+    /// nothing. At most 100 characters, none a control character, else refused with `invalid`.
+    /// Session state: not undoable, not in the history, not saved with the project but found
+    /// again on reopening. Works before audio starts, once the page has a project.
+    "view.set_export_name" (kind = "live", undo = "none", destructive = false)
+    SetExportName {
+        /// Required: `null` clears it, a missing field is an error.
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[schemars(required, transform = crate::contract::allow_null)]
+        name: Option<String>,
+    } => {
+        /// The remembered name before the command.
+        previous: Option<String>,
+    };
+
     /// Set how the user's gestures snap in the arrangement or in the piano roll (each has its
     /// own): `off`, `auto` (the default: the finest line of the ruler, finer as the view zooms
     /// in), or a fixed division of the time signature in force (`bar`, `half-bar`, `beat`,
@@ -132,6 +149,7 @@ pub fn apply(
         }
         Command::FoldTrack { track, folded } => fold_track(state, track.as_ref(), *folded),
         Command::SetSnap { view, snap } => set_snap(state, *view, *snap),
+        Command::SetExportName { name } => set_export_name(state, name.as_deref()),
         // The page applies it (the browser keeps the choice); the project and its session stay.
         Command::SetTheme { .. } => Ok(Outcome {
             output: Output::SetTheme {},
@@ -140,6 +158,35 @@ pub fn apply(
             control: vec![],
         }),
     }
+}
+
+fn set_export_name(
+    state: &mut State,
+    name: Option<&str>,
+) -> Result<Outcome<Command, Output>, CommandError> {
+    if name.is_some_and(|name| !project::is_export_name(name)) {
+        return Err(CommandError::Invalid {
+            field: "name".into(),
+            message: format!(
+                "an export name is not empty, has at most {} characters and no control character",
+                project::MAX_EXPORT_NAME_CHARS
+            ),
+        });
+    }
+    let name = name.map(str::to_owned);
+    let previous = std::mem::replace(&mut state.session.export_name, name.clone());
+    Ok(Outcome {
+        output: Output::SetExportName {
+            previous: previous.clone(),
+        },
+        undo: Undo::None,
+        events: if previous == name {
+            vec![]
+        } else {
+            vec![ProjectEvent::ExportNameChanged { name }]
+        },
+        control: vec![],
+    })
 }
 
 fn set_snap(
