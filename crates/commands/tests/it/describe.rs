@@ -410,6 +410,7 @@ fn an_automation_entry_names_its_parameter_and_a_parameter_change_its_value() {
             lane,
             points: vec![point(0), point(1920)],
             remove: vec![],
+            exact: false,
         }),
     );
     let (name, subject, _) = top(&s);

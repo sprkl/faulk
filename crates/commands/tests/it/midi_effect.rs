@@ -237,6 +237,7 @@ fn a_removed_midi_effect_comes_back_in_its_place_and_a_misplaced_snapshot_is_ref
             device: device.clone(),
             snapshot: snapshot.clone(),
             lanes: Default::default(),
+            exact: false,
         });
         assert_eq!(refused(&elsewhere, &gone).code(), "invalid");
     }
@@ -338,6 +339,7 @@ fn a_snapshot_whose_role_is_not_its_kinds_is_refused() {
             device,
             mut snapshot,
             lanes,
+            ..
         }) = *inverse
         else {
             panic!()
@@ -349,6 +351,7 @@ fn a_snapshot_whose_role_is_not_its_kinds_is_refused() {
             device,
             snapshot,
             lanes,
+            exact: false,
         });
         let error = refused(&wrong, &gone);
         assert_eq!(error.code(), "invalid");
