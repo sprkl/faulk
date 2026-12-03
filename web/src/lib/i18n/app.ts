@@ -36,6 +36,7 @@ import { reverb } from './reverb'
 import { keys } from './keys'
 import { layout } from './layout'
 import { fill, type Lang } from './lang'
+import { measure } from './measure'
 import { midi } from './midi'
 import { mixer } from './mixer'
 import { pianoRoll } from './piano-roll'
@@ -106,6 +107,7 @@ export const features = {
   clips,
   audio,
   audioExport,
+  measure,
   history,
   refusal,
   agentConfirm,

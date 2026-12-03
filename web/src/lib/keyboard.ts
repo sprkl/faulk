@@ -362,17 +362,19 @@ const PANEL_CODE = 'KeyM'
 /**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
  * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
- * unfolds the selected track, Alt+Shift+L every track, Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198). Never bare
+ * unfolds the selected track, Alt+Shift+L every track, Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Alt+Shift+M measures the level of the selected bars (#201). Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
 export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
-  if (event.shiftKey) return event.code === FOLD_CODE ? 'foldAll' : null
+  if (event.shiftKey) return event.code === FOLD_CODE ? 'foldAll' : event.code === MEASURE_CODE ? 'measure' : null
   return ARRANGEMENT_CODES[event.code] ?? null
 }
 
-type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'taller' | 'shorter'
+type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'taller' | 'shorter' | 'measure'
 const FOLD_CODE = 'KeyL'
+/** Alt+Shift+M (#201): "Measure level". Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift). */
+const MEASURE_CODE = 'KeyM'
 
 /** The codes of `arrangementShortcut`, always with Alt (so not bare shortcuts). */
 const ARRANGEMENT_CODES: Readonly<Record<string, ArrangementAction>> = {

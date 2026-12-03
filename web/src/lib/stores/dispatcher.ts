@@ -21,6 +21,7 @@ import {
   isSaveCommand,
   isStoredProjectCommand,
   listStored as listStoredCommand,
+  measureAudio as measureAudioCommand,
   measureFields,
   newProject as newProjectCommand,
   newProjectName,
@@ -1148,6 +1149,20 @@ export class Dispatcher {
         return null
       }
     }
+  }
+
+  /**
+   * The user's "Measure level" (#201): `project.measure_audio` over bars `fromBar` to `toBar`, by the same path as an
+   * agent's call (the page renders the range offline, the mutes and solos as they are, then the command answers). A
+   * query: nothing enters the history. `signal` stops the render.
+   */
+  measureLevel(fromBar: number, toBar: number, signal?: AbortSignal): Promise<AgentResult> {
+    return this.runForAgent(measureAudioCommand(fromBar, toBar), 'user', signal)
+  }
+
+  /** Whether an offline render runs (an export, an agent's analysis or measure): the page renders one at a time. */
+  renderBusy(): boolean {
+    return (this.analyzer?.busy ?? false) || (this.audioExport?.busy ?? false)
   }
 
   /** The page's questions before an agent's destructive call runs (AG-4), shown by `views/confirm/`. */
