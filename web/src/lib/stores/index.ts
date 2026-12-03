@@ -14,6 +14,8 @@ import { PeaksCache } from '../audio/peaks/peaks.svelte'
 import { AudioExport, type ExportDeps } from '../export/audio-export.svelte'
 import { browserExportDeps } from '../export/browser'
 import { RenderAnalyzer } from '../agents/levels'
+import { LevelReadings } from '../measure/level-readings.svelte'
+import { sortedTracks, trackLabel } from '../project/tracks'
 import { browserDeps } from '../storage/browser'
 import { ProjectStorage, type StorageDeps } from '../storage/storage.svelte'
 import { AutomatedValues } from './automated.svelte'
@@ -58,6 +60,8 @@ export interface Stores {
   meters: MeterStore
   /** MIDI recording (#470): the take in progress and its notes. */
   recorder: Recorder
+  /** "Measure level" (#201): the levels of ranges of bars measured offline, and the panel that lists them. */
+  levelReadings: LevelReadings
 }
 
 /** `deps` is for tests: the browser seams of the project storage (`lib/storage`). */
@@ -164,6 +168,21 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
   // A new project is named in the page's language, when it starts (#473).
   dispatcher.nameNew = () => draftName(ui.lang, new Date())
   dispatcher.onIdentityCopied = (id) => ui.carryLayout(id)
+  const levelReadings = new LevelReadings({
+    measure: (fromBar, toBar, signal) => dispatcher.measureLevel(fromBar, toBar, signal),
+    busy: () => dispatcher.renderBusy(),
+    ready: () => engine.started && project.view !== null,
+    // Named as the track list names them (a track with no name of its own is "Track 2").
+    mixState: () => {
+      const view = project.view
+      if (!view) return { muted: [], soloed: [] }
+      const tracks = sortedTracks(view.project)
+      return {
+        muted: tracks.filter((entry) => entry.track.mixer.mute).map((entry) => trackLabel(entry, ui.t)),
+        soloed: tracks.filter((entry) => view.session.solo.includes(entry.id)).map((entry) => trackLabel(entry, ui.t)),
+      }
+    },
+  })
   return {
     project,
     engine,
@@ -177,6 +196,7 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
     automated: new AutomatedValues(project, engine, ui),
     meters: new MeterStore(project, engine),
     recorder,
+    levelReadings,
   }
 }
 

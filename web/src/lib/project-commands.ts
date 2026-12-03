@@ -41,6 +41,8 @@ export const measureFields = (command: Command): Record<string, unknown> | null 
   const { type, ...fields } = command
   return fields
 }
+/** "Measure level" (#201): the level of bars `fromBar` to `toBar` (from 1, the last one included), as it plays. */
+export const measureAudio = (fromBar: number, toBar: number): Command => ({ type: 'project.measure_audio', from_bar: fromBar, to_bar: toBar })
 /** Whether a command starts a new project: the storage asks first when changes would be lost, then runs it in the core. */
 export const isNewProject = (command: Command): boolean => command.type === 'project.new'
 /** The name a `project.new` gives the new project (an agent's), `undefined` when the page is to name it (#473). */

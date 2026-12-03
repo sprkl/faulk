@@ -62,6 +62,7 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
+  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -605,6 +606,11 @@
     timeSel = null
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
+  }
+  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  function measureLevel() {
+    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
+    void stores.levelReadings.measure(fromBar, toBar)
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1312,7 +1318,10 @@
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'measure') {
+        // A held key measures once.
+        if (!event.repeat) measureLevel()
+      } else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
@@ -1326,6 +1335,7 @@
     if (!id) return
     untrack(() => {
       if (id === 'fitSong') fitSong()
+      else if (id === 'measureLevel') measureLevel()
       else if (id === 'clipNew') newClipAtHead()
       else if (id === 'clipRepeat') openRepeat()
       else if (id === 'clipLengthen') openLengthen()
@@ -2226,6 +2236,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',

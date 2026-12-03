@@ -116,6 +116,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.tlStart', scope: 'timeline.view', chords: [['Home']], covers: ['Home'] },
       { label: 'shortcut.tlZoom', scope: 'timeline.view', chords: [['+'], ['-']], covers: ['+', '=', '-', '_'] },
       { label: 'shortcut.fitSong', chords: [['Alt', 'Z']] },
+      { label: 'shortcut.measureLevel', chords: [['Alt', 'Shift', 'KeyM']] },
       { label: 'shortcut.clipNew', chords: [['Alt', 'N']] },
       { label: 'shortcut.markerAdd', chords: [['Alt', 'K']] },
       {

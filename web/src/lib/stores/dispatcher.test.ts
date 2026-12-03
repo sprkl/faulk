@@ -3136,6 +3136,36 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
       })
       expect(analyzer.runAll).not.toHaveBeenCalled()
     })
+
+    it('is what the user\'s "Measure level" runs (#201): one render, the mute of the moment in it, nothing in the history', async () => {
+      const { session, analyzer } = await withSong(async (jobs) => ({ status: 'done', levels: jobs.map(() => level(0.5, 0.2)) }))
+      const history = session.dispatcher.history().undo.length
+      const first = await session.dispatcher.measureLevel(1, 2)
+      expect(first).toMatchObject({ status: 'applied', output: { start_tick: 0, end_tick: 7680, without: [], without_mix: null } })
+      expect(session.dispatcher.history().undo).toHaveLength(history)
+      session.dispatcher.run({ type: 'mixer.set_mute', track: SINGLE_SYNTH.track, mute: true }, { quiet: true })
+      const muted = session.dispatcher.history().undo.length
+      expect(await session.dispatcher.measureLevel(1, 2)).toMatchObject({ status: 'applied' })
+      expect(session.dispatcher.history().undo).toHaveLength(muted)
+      const [[a], [b]] = analyzer.runAll.mock.calls as unknown as Job[][][]
+      expect(a).toHaveLength(1)
+      expect(b).toHaveLength(1)
+      // The render follows the mute as it is: its snapshot is not the first one's.
+      expect(b[0].setup).not.toEqual(a[0].setup)
+      // A range past the song is the command's refusal, before any render.
+      expect(await session.dispatcher.measureLevel(90, 91)).toMatchObject({ status: 'refused' })
+      expect(analyzer.runAll).toHaveBeenCalledTimes(2)
+    })
+
+    it('says a render is busy while an analysis or an export runs (#201)', async () => {
+      const { session, analyzer } = await withSong(async () => ({ status: 'done', levels: [] }))
+      expect(session.dispatcher.renderBusy()).toBe(false)
+      analyzer.busy = true
+      expect(session.dispatcher.renderBusy()).toBe(true)
+      analyzer.busy = false
+      session.dispatcher.audioExport = { busy: true } as never
+      expect(session.dispatcher.renderBusy()).toBe(true)
+    })
   })
 
   it('runs at once what can be undone, track.delete included: one undo brings it back', async () => {
