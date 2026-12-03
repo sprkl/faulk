@@ -121,6 +121,14 @@ domain! {
         /// The automation lanes of the device, by identifier.
         #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
         lanes: BTreeMap<LaneId, AutomationLane>,
+        // Internal (#1038): the inverse of a remove from a project whose device or automation
+        // breaks, since it opened, a rule the commands keep (a parameter the device does not
+        // hold, a lane on a parameter it lacks, a value out of range) writes back what was
+        // there: the device is not completed with its missing parameters and its lanes keep
+        // their checks down to the target's device and a finite value. Not in the schema, and
+        // no call can send it (an unknown field): only the history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Move an effect to `index` among the effects of its kind in its chain (a track's or
@@ -307,6 +315,7 @@ pub(crate) fn apply_in(
             device,
             snapshot,
             lanes,
+            exact,
         } => restore(
             registry,
             state,
@@ -314,6 +323,7 @@ pub(crate) fn apply_in(
             device,
             snapshot,
             lanes,
+            *exact,
         ),
         Command::Move { device, index } => move_device(state, device, *index),
         Command::RestoreOrder { device, order } => restore_order(state, device, order),
@@ -612,6 +622,17 @@ pub(crate) fn check_device(
     id: &DeviceId,
     device: &Device,
 ) -> Result<(), CommandError> {
+    check_device_with(registry, id, device, false)
+}
+
+/// [`check_device`]; `exact` (an inverse, #1058): a parameter key the kind no longer declares
+/// is kept, as `project.open` keeps it.
+pub(crate) fn check_device_with(
+    registry: &[Builtin],
+    id: &DeviceId,
+    device: &Device,
+    exact: bool,
+) -> Result<(), CommandError> {
     let DeviceSource::Builtin { id: kind, .. } = &device.source else {
         return Ok(());
     };
@@ -647,7 +668,7 @@ pub(crate) fn check_device(
             format!("device {id}: {kind} is a {role:?}, not a {:?}", device.role),
         ));
     }
-    if let Some(param) = device.params.keys().find(|k| {
+    if let Some(param) = device.params.keys().filter(|_| !exact).find(|k| {
         !builtin
             .descriptor
             .params
@@ -828,6 +849,9 @@ fn remove(state: &mut State, device_id: &DeviceId) -> Result<Out, CommandError> 
     }
     let (track, master) = place.fields();
     events.extend(chain_changed(&place));
+    // The plain restore completes the device and checks the lanes: when that would change the
+    // device or refuse a lane, the restore writes back what was there (#1038).
+    let exact = needs_exact(state, &place, device_id, &snapshot, &lanes);
     Ok(Outcome {
         output: Output::Remove {
             track: track.clone(),
@@ -838,10 +862,25 @@ fn remove(state: &mut State, device_id: &DeviceId) -> Result<Out, CommandError> 
             device: device_id.clone(),
             snapshot,
             lanes,
+            exact,
         })),
         events,
         control: vec![],
     })
+}
+
+/// Whether `device.restore` of this device and its lanes, from the state they were taken out
+/// of, would change the device (complete it) or refuse a lane (#1038).
+pub(crate) fn needs_exact(
+    state: &State,
+    place: &Place,
+    device_id: &DeviceId,
+    snapshot: &Device,
+    lanes: &BTreeMap<LaneId, AutomationLane>,
+) -> bool {
+    let mut completed = snapshot.clone();
+    fill_missing_params(registry(), &mut completed);
+    completed != *snapshot || check_lanes(state, place, device_id, &completed, lanes).is_err()
 }
 
 fn restore(
@@ -851,6 +890,7 @@ fn restore(
     device_id: &DeviceId,
     snapshot: &Device,
     lanes: &BTreeMap<LaneId, AutomationLane>,
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if snapshot.role == DeviceRole::Instrument || is_clip_player(snapshot) {
         return Err(invalid(
@@ -868,8 +908,10 @@ fn restore(
     // A snapshot from before the kind gained parameters comes in complete (#754), lanes
     // included: one may target a parameter the snapshot lacks.
     let mut device = snapshot.clone();
-    fill_missing_params(registry, &mut device);
-    check_lanes(state, place, device_id, &device, lanes)?;
+    if !exact {
+        fill_missing_params(registry, &mut device);
+    }
+    check_lanes_with(state, place, device_id, &device, lanes, exact)?;
     let devices = chain_mut(state, place)?;
     if devices.len() >= MAX_DEVICES_PER_TRACK {
         return Err(limit());
@@ -924,6 +966,19 @@ pub(crate) fn check_lanes(
     snapshot: &Device,
     lanes: &BTreeMap<LaneId, AutomationLane>,
 ) -> Result<(), CommandError> {
+    check_lanes_with(state, place, device_id, snapshot, lanes, false)
+}
+
+/// [`check_lanes`]; `exact` (an inverse, #1038): a lane may target a parameter the device lacks
+/// or has not got, and a value is only finite, as `Project::validate` asks.
+pub(crate) fn check_lanes_with(
+    state: &State,
+    place: &Place,
+    device_id: &DeviceId,
+    snapshot: &Device,
+    lanes: &BTreeMap<LaneId, AutomationLane>,
+    exact: bool,
+) -> Result<(), CommandError> {
     if lanes.is_empty() {
         return Ok(());
     }
@@ -944,13 +999,13 @@ pub(crate) fn check_lanes(
                 format!("lane {id} does not target a device"),
             ));
         };
-        if device != device_id || !snapshot.params.contains_key(param) {
+        if device != device_id || (!exact && !snapshot.params.contains_key(param)) {
             return Err(invalid(
                 "lanes",
                 format!("lane {id} does not target a parameter of device {device_id}"),
             ));
         }
-        crate::automation::check_restored_lane(snapshot, lane)?;
+        crate::automation::check_restored_lane(snapshot, lane, exact)?;
     }
     if owned.len().saturating_add(lanes.len()) > project::limits::MAX_LANES_PER_TRACK {
         return Err(CommandError::Limit {

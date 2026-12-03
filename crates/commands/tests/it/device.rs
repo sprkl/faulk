@@ -363,6 +363,7 @@ fn restore_refuses_what_is_not_an_effect_the_chain_can_hold() {
             device: id.clone(),
             snapshot,
             lanes: Default::default(),
+            exact: false,
         })
     };
     // The good one applies.
@@ -827,6 +828,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             device: fx.clone(),
             snapshot: old.clone(),
             lanes: BTreeMap::new(),
+            exact: false,
         }),
     );
     check_filled(&by_device, "device.restore");
@@ -855,6 +857,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             device: fx.clone(),
             snapshot: old.clone(),
             lanes: BTreeMap::from([(lane_id.clone(), lane)]),
+            exact: false,
         }),
     );
     assert!(
@@ -889,6 +892,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             device: mfx.clone(),
             snapshot: old_master,
             lanes: BTreeMap::new(),
+            exact: false,
         }),
     );
     assert_eq!(on_master.project.master_devices[&mfx], master_complete);
@@ -919,6 +923,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             track: id,
             snapshot,
             listeners: Vec::new(),
+            exact: false,
         }),
     );
     check_filled(&by_track, "track.restore");
@@ -934,6 +939,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
         device,
         mut snapshot,
         lanes,
+        ..
     }) = *inverse
     else {
         panic!()
@@ -949,6 +955,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             device: device.clone(),
             snapshot,
             lanes,
+            exact: false,
         }),
     );
     let filled = &swapped.project.tracks[&track].devices[&device].params;
@@ -1079,6 +1086,7 @@ fn restore_instrument_refuses_lanes_that_do_not_fit_and_leaves_the_state_alone()
         device,
         snapshot,
         lanes,
+        ..
     }) = *inverse
     else {
         panic!()
@@ -1091,6 +1099,7 @@ fn restore_instrument_refuses_lanes_that_do_not_fit_and_leaves_the_state_alone()
             device: device.clone(),
             snapshot: snapshot.clone(),
             lanes,
+            exact: false,
         })
     };
     check(&swap(lanes.clone()), &s, &context()).unwrap();
@@ -1195,6 +1204,7 @@ fn restore_instrument_refuses_what_does_not_fit_and_leaves_the_state_alone() {
             device: id.clone(),
             snapshot,
             lanes: Default::default(),
+            exact: false,
         })
     };
     check(
@@ -1862,6 +1872,7 @@ fn the_master_chain_is_named_by_exactly_one_of_track_and_master() {
             device: DeviceId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap(),
             snapshot: snapshot.clone(),
             lanes: Default::default(),
+            exact: false,
         });
         assert_eq!(code(&restore, &c.state), "invalid");
     }
@@ -1904,6 +1915,7 @@ fn the_master_refuses_an_instrument_an_unknown_effect_and_a_chain_past_the_limit
         device: DeviceId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAV").unwrap(),
         snapshot: synth,
         lanes: Default::default(),
+        exact: false,
     });
     assert_eq!(code(&restore, &c.state), "invalid");
     // The safety limit of devices per chain.
@@ -1920,6 +1932,7 @@ fn the_master_refuses_an_instrument_an_unknown_effect_and_a_chain_past_the_limit
         device: c.a.clone(),
         snapshot: c.state.project.tracks[&c.track].devices[&c.a].clone(),
         lanes: Default::default(),
+        exact: false,
     });
     assert_eq!(code(&dup, &c.state), "invalid");
 }

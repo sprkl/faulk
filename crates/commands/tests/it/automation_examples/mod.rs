@@ -210,6 +210,7 @@ pub fn examples() -> Vec<(Command, State)> {
             lane: f.gain_lane.clone(),
             points: vec![pt(960, -1.0, Shape::Linear)],
             remove: vec![Tick(1920)],
+            exact: false,
         })),
         // A device with a lane leaves with it, and comes back with it.
         on(d(device::Command::Remove {

@@ -326,6 +326,12 @@ domain! {
         clip: ClipId,
         snapshot: AudioClipSnapshot,
         placements: Vec<AudioPlacementSnapshot>,
+        // Internal (#1039): the inverse of `clip.delete` writes the placements back as they
+        // were, though a project that opened may hold some that overlap or end past a clip
+        // without a loop. Not in the schema, and no call can send it (an unknown field): only
+        // the history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Ask the user for audio files to import into an audio track (AU-1): the page opens
@@ -1336,7 +1342,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             clip,
             snapshot,
             placements,
-        } => restore_audio(state, track, clip, snapshot, placements),
+            exact,
+        } => restore_audio(state, track, clip, snapshot, placements, *exact),
         // The file dialog and the import belong to the page (a dialog needs a click): the
         // command only checks the track, so an agent hears at once of a wrong one.
         Command::ChooseAudio { track } => {
@@ -2318,11 +2325,16 @@ fn delete_audio(
     track_id: &TrackId,
     clip_id: &ClipId,
 ) -> Result<Out, CommandError> {
+    let tempo = state.project.tempo();
     let track = state
         .project
         .tracks
         .get_mut(track_id)
         .ok_or_else(|| not_found("track", track_id))?;
+    // A project that opens may hold audio placements that overlap or end past their clip, which
+    // `clip.restore_audio` refuses: only then does the inverse skip those checks (#1039), so a
+    // sound project keeps its plain inverse.
+    let exact = crate::arrangement::breaks_audio_rules(track, tempo);
     let clip = track
         .clips
         .get(clip_id)
@@ -2375,6 +2387,7 @@ fn delete_audio(
             clip: clip_id.clone(),
             snapshot: snap,
             placements,
+            exact,
         },
         vec![ProjectEvent::ClipDeleted {
             track: track_id.clone(),
@@ -2390,6 +2403,7 @@ fn restore_audio(
     clip_id: &ClipId,
     snap: &AudioClipSnapshot,
     placements: &[AudioPlacementSnapshot],
+    exact: bool,
 ) -> Result<Out, CommandError> {
     let project = &state.project;
     let track = audio_track(project, track_id)?;
@@ -2432,7 +2446,7 @@ fn restore_audio(
             return Err(invalid(field, "a placement's offset is inside the clip"));
         }
         // A clip with a loop plays on round it: its placement may be longer (#996).
-        if snap.looping.is_none() && p.offset.saturating_add(p.length) > snap.frames {
+        if !exact && snap.looping.is_none() && p.offset.saturating_add(p.length) > snap.frames {
             return Err(invalid(
                 field,
                 "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
@@ -2450,7 +2464,7 @@ fn restore_audio(
                 .get()
                 .max(1),
         );
-        if spans.iter().any(|(s, e)| *s < end && start < *e) {
+        if !exact && spans.iter().any(|(s, e)| *s < end && start < *e) {
             return Err(invalid(
                 format!("placements[{i}]"),
                 "the placement would overlap another placement of the track: an audio \

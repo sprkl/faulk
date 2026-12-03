@@ -210,6 +210,7 @@ fn a_ramp_written_as_one_restore_is_heard_as_written() {
                 point(END, -24.0, Shape::Linear),
             ],
             remove: vec![Tick(2 * 3840)],
+            exact: false,
         }));
     });
     let reference = render_native(song(5.0, |_| {}).scenario());

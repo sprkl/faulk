@@ -538,6 +538,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
                 lane: id,
                 points,
                 remove,
+                ..
             } => lane(p, id, points.len() + remove.len()),
             _ => None,
         },
