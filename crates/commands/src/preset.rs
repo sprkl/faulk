@@ -38,7 +38,7 @@ use project::preset::{
 use project::{Device, DeviceId, DeviceSource};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A preset, by where it lives and its id there.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -229,6 +229,15 @@ domain! {
         /// The preset the device shows; absent or `null` for none.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         preset: Option<Box<DevicePreset>>,
+        // Internal (#1069): the inverse of a load on a device that, since it opened, holds a
+        // value outside its parameter's range or lacks a parameter the load sets. `exact`
+        // writes the values as they were, without clamping or rounding them, and `absent`
+        // names the parameters the device did not hold, which the restore removes. Not in the
+        // schema, and no call can send them (an unknown field): only the history holds them.
+        #[serde(skip)]
+        exact: bool,
+        #[serde(skip)]
+        absent: BTreeSet<String>,
     } => {};
 }
 
@@ -278,7 +287,17 @@ fn apply_in(
             device,
             params,
             preset,
-        } => restore_device(registry, state, device, params, preset.as_deref()),
+            exact,
+            absent,
+        } => restore_device(
+            registry,
+            state,
+            device,
+            params,
+            preset.as_deref(),
+            *exact,
+            absent,
+        ),
     }
 }
 
@@ -550,7 +569,19 @@ fn load(
         .project
         .device_mut(device_id)
         .ok_or_else(|| not_found("device", device_id))?;
-    let (previous, mut events) = set_values(descriptor, target, device_id, resolved.params);
+    let Applied {
+        previous,
+        absent,
+        mut events,
+    } = set_values(
+        descriptor,
+        target,
+        device_id,
+        resolved.params,
+        false,
+        &BTreeSet::new(),
+    );
+    let exact = needs_exact(descriptor, &previous, &absent);
     let previous_preset = target.preset.clone();
     if previous_preset.as_deref() != Some(&shown) {
         target.preset = Some(Box::new(shown));
@@ -567,47 +598,102 @@ fn load(
             device: device_id.clone(),
             params: previous,
             preset: previous_preset,
+            exact,
+            absent,
         })),
         events,
         control: vec![],
     })
 }
 
+/// What [`set_values`] changed: the values before, the parameters the device did not hold, and
+/// the events.
+struct Applied {
+    previous: BTreeMap<String, f64>,
+    absent: BTreeSet<String>,
+    events: Vec<ProjectEvent>,
+}
+
+/// Whether a plain `preset.restore_device` of these values would not give the device back as it
+/// was (#1069): one of its values is outside its parameter's range or would be rounded, or the
+/// device did not hold a parameter that the restore would then write.
+fn needs_exact(
+    descriptor: &DeviceDescriptor,
+    previous: &BTreeMap<String, f64>,
+    absent: &BTreeSet<String>,
+) -> bool {
+    !absent.is_empty()
+        || previous.iter().any(|(key, value)| {
+            descriptor
+                .params
+                .iter()
+                .find(|p| p.key == key)
+                .is_none_or(|p| p.sanitize_f64(*value) != Some(*value))
+        })
+}
+
 /// Sets `values` on a built-in device: the values that differ from what the device plays (what
 /// it holds, or the default of a parameter it does not hold, as the engine does), each with its
 /// `DeviceParamChanged`, and the values before, for the inverse. A parameter the device does not
 /// hold (a device written by an older Faulk) and that keeps its default is left out; one that
-/// changes is written, and its undo writes the default back: the sound is restored exactly, the
-/// device then holds the key.
+/// changes is written and listed in `absent`, which makes the inverse exact (#1069): it removes
+/// the key again. `exact` (that inverse): the values are written as they are, a parameter in
+/// `absent` is removed, and a parameter the device does not hold is written even at its default.
 fn set_values(
     descriptor: &DeviceDescriptor,
     target: &mut Device,
     device_id: &DeviceId,
     values: BTreeMap<String, f64>,
-) -> (BTreeMap<String, f64>, Vec<ProjectEvent>) {
-    let mut previous = BTreeMap::new();
-    let mut events = Vec::new();
+    exact: bool,
+    removed: &BTreeSet<String>,
+) -> Applied {
+    let mut applied = Applied {
+        previous: BTreeMap::new(),
+        absent: BTreeSet::new(),
+        events: Vec::new(),
+    };
     for (key, value) in values {
         let default = descriptor
             .params
             .iter()
             .find(|p| p.key == key)
             .map(|p| p.default);
-        let Some(now) = target.params.get(&key).copied().or(default) else {
-            continue;
-        };
-        if now == value {
+        let held = target.params.get(&key).copied();
+        if exact && removed.contains(&key) {
+            if let Some(was) = held {
+                target.params.remove(&key);
+                applied.previous.insert(key.clone(), was);
+                applied.events.push(ProjectEvent::DeviceParamChanged {
+                    device: device_id.clone(),
+                    param: key,
+                    value: default.unwrap_or(was),
+                });
+            }
             continue;
         }
-        previous.insert(key.clone(), now);
+        let Some(now) = held.or(default) else {
+            continue;
+        };
+        let same = if exact {
+            held == Some(value)
+        } else {
+            now == value
+        };
+        if same {
+            continue;
+        }
+        applied.previous.insert(key.clone(), now);
+        if held.is_none() {
+            applied.absent.insert(key.clone());
+        }
         target.params.insert(key.clone(), value);
-        events.push(ProjectEvent::DeviceParamChanged {
+        applied.events.push(ProjectEvent::DeviceParamChanged {
             device: device_id.clone(),
             param: key,
             value,
         });
     }
-    (previous, events)
+    applied
 }
 
 fn delete(state: &mut State, reference: &PresetRef) -> Result<Out, CommandError> {
@@ -878,6 +964,8 @@ fn restore_device(
     device_id: &DeviceId,
     params: &BTreeMap<String, f64>,
     preset: Option<&DevicePreset>,
+    exact: bool,
+    removed: &BTreeSet<String>,
 ) -> Result<Out, CommandError> {
     let found = device(state, device_id)?;
     let descriptor = with_presets(registry, device_id, found)?;
@@ -895,16 +983,26 @@ fn restore_device(
             .iter()
             .find(|p| p.key == key)
             .ok_or_else(|| not_found("param", key))?;
-        let clean = param
-            .sanitize_f64(*value)
-            .ok_or_else(|| invalid("params", format!("the value of {key} is not finite")))?;
+        // An inverse (#1069) writes back a value as the device held it, outside the range or
+        // not.
+        let clean = if exact {
+            value.is_finite().then_some(*value)
+        } else {
+            param.sanitize_f64(*value)
+        }
+        .ok_or_else(|| invalid("params", format!("the value of {key} is not finite")))?;
         values.insert(key.clone(), clean);
     }
     let target = state
         .project
         .device_mut(device_id)
         .ok_or_else(|| not_found("device", device_id))?;
-    let (previous, mut events) = set_values(descriptor, target, device_id, values);
+    let Applied {
+        previous,
+        absent,
+        mut events,
+    } = set_values(descriptor, target, device_id, values, exact, removed);
+    let exact_back = needs_exact(descriptor, &previous, &absent);
     let previous_preset = std::mem::replace(&mut target.preset, preset.cloned().map(Box::new));
     if previous_preset.as_deref() != preset {
         events.push(ProjectEvent::DevicePresetChanged {
@@ -920,6 +1018,8 @@ fn restore_device(
             device: device_id.clone(),
             params: previous,
             preset: previous_preset,
+            exact: exact_back,
+            absent,
         })),
         events,
         control: vec![],
