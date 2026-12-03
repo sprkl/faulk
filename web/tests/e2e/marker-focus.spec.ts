@@ -248,3 +248,167 @@ test.describe('the marker keeps the keyboard', () => {
     await expect.poll(() => focused(page)).toBe('marker Chorus')
   })
 })
+
+// #1060: the ruler (markers, time-signature changes, key changes) is one Tab stop (roving tabindex), not one per item.
+
+const BAR_6_8 = 2880
+/** The tabbable items of the ruler: one when the ruler is a single Tab stop. */
+const stops = (page: Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-ruler]')].filter((el) => el.tabIndex >= 0 && el.getClientRects().length > 0).map((el) => el.textContent),
+  )
+const onRuler = (page: Page) => page.evaluate(() => document.activeElement?.hasAttribute('data-ruler') ?? false)
+const activeText = (page: Page) => page.evaluate(() => document.activeElement?.textContent)
+const firstTrack = (page: Page) =>
+  page.evaluate(() => Object.keys((window as unknown as { __faulkView(): { project: { tracks: Record<string, unknown> } } }).__faulkView().project.tracks)[0]!)
+/** Focus on the time grid, as if the keyboard came from the timeline. */
+const fromTimeline = (page: Page) => page.getByTestId('arr-stage').getByTestId('timegrid').focus()
+
+test.describe('the ruler is one Tab stop (#1060)', () => {
+  test('markers, a signature change and a key change: one Tab reaches the ruler, a second one the clips; arrows, Home and End walk the whole ruler', async ({
+    page,
+  }) => {
+    const { errors } = watch(page)
+    await start(page)
+    await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+    await run(page, { type: 'arrangement.key_change.set', tick: 2 * BAR + 2 * BAR_6_8, root: 2, mode: 'natural_minor' })
+    await run(page, { type: 'clip.create', track: await firstTrack(page), at: { at: 'arrangement', start: 0 }, length: BAR })
+    await expect(page.getByTestId('arr-item')).toHaveCount(1)
+    await expect(page.getByTestId('arr-signature-change')).toHaveCount(1)
+    await expect(page.getByTestId('arr-key-change')).toHaveCount(1)
+    // The whole ruler holds one tabbable item, the one nearest the playhead (bar 1): the signature change at bar 3.
+    expect(await stops(page)).toHaveLength(1)
+
+    await fromTimeline(page)
+    await page.keyboard.press('Tab')
+    expect(await onRuler(page)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(page.locator('[data-testid=arr-item]:focus')).toHaveCount(1)
+    // Shift+Tab from the clip comes back on the ruler, on one item.
+    await page.keyboard.press('Shift+Tab')
+    expect(await onRuler(page)).toBe(true)
+
+    // Home: the first item of the ruler; the arrows walk markers, signature and key changes in timeline order.
+    await page.keyboard.press('Home')
+    const walk: (string | null | undefined)[] = [await activeText(page)]
+    for (let i = 0; i < 5; i++) {
+      await page.keyboard.press('ArrowRight')
+      walk.push(await activeText(page))
+    }
+    await page.keyboard.press('End')
+    const last = await activeText(page)
+    await page.keyboard.press('Home')
+    const first = await activeText(page)
+    expect(walk).toEqual(['6/8', 'Dm', 'Verse', 'Chorus', 'Bridge', 'Bridge'])
+    expect(first).toBe('6/8')
+    expect(last).toBe('Bridge')
+    await page.keyboard.press('ArrowLeft')
+    expect(await activeText(page)).toBe(first)
+    await page.keyboard.press('End')
+    await page.keyboard.press('ArrowRight')
+    expect(await activeText(page)).toBe(last)
+    // Arrows only move the focus: nothing moved and the playhead stayed.
+    await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Chorus@9', 'Bridge@13'])
+    await expect(page.getByTestId('transport-position')).toContainText('1.1.000')
+
+    // The stop is the item last focused, and Tab leaves the ruler.
+    expect(await stops(page)).toEqual([last])
+    await page.keyboard.press('Tab')
+    expect(await onRuler(page)).toBe(false)
+    await page.keyboard.press('Shift+Tab')
+    expect(await activeText(page)).toBe(last)
+    expect(errors).toEqual([])
+  })
+
+  test('six markers and a click in the timeline: two Tab at most to a clip, then the arrows go from marker to marker', async ({ page }) => {
+    await start(page)
+    await run(page, { type: 'arrangement.marker.add', tick: BAR, name: 'Intro' })
+    await run(page, { type: 'arrangement.marker.add', tick: 2 * BAR, name: 'Build' })
+    await run(page, { type: 'arrangement.marker.add', tick: 3 * BAR, name: 'Drop' })
+    await expect(page.getByTestId('arr-marker')).toHaveCount(6)
+    await run(page, { type: 'clip.create', track: await firstTrack(page), at: { at: 'arrangement', start: 0 }, length: BAR })
+    await expect(page.getByTestId('arr-item')).toHaveCount(1)
+    expect(await stops(page)).toHaveLength(1)
+    // A click on the free ground of the time grid, then Tab.
+    const box = (await page.getByTestId('arr-stage').getByTestId('timegrid').boundingBox())!
+    await page.mouse.click(box.x + box.width * 0.6, box.y + box.height - 20)
+    await page.keyboard.press('Tab')
+    expect(await onRuler(page)).toBe(true)
+    await page.keyboard.press('Tab')
+    await expect(page.locator('[data-testid=arr-item]:focus')).toHaveCount(1)
+    await page.keyboard.press('Shift+Tab')
+    expect(await activeText(page)).toBe('Intro')
+    for (const name of ['Build', 'Drop', 'Verse', 'Chorus', 'Bridge']) {
+      await page.keyboard.press('ArrowRight')
+      await expect.poll(() => activeText(page)).toBe(name)
+    }
+    await page.keyboard.press('Home')
+    await expect.poll(() => activeText(page)).toBe('Intro')
+  })
+
+  test('the stop follows: F2, Alt+arrows and Delete are kept, the focus after a delete goes to the neighbour', async ({ page }) => {
+    await start(page)
+    await run(page, { type: 'arrangement.marker.add', tick: 16 * BAR, name: 'Outro' })
+    await expect(page.getByTestId('arr-marker')).toHaveCount(4)
+    await fromTimeline(page)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(() => focused(page)).toBe('marker Chorus')
+    await page.keyboard.press('Alt+ArrowRight')
+    await expect.poll(() => markers(page)).not.toContain('Chorus@9')
+    await expect.poll(() => focused(page)).toBe('marker Chorus')
+    await page.keyboard.press('Alt+ArrowLeft')
+    await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Chorus@9', 'Bridge@13', 'Outro@17'])
+    await page.keyboard.press('F2')
+    await page.keyboard.press('Control+a')
+    await page.keyboard.type('Peak')
+    await page.keyboard.press('Enter')
+    await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Peak@9', 'Bridge@13', 'Outro@17'])
+    await expect.poll(() => focused(page)).toBe('marker Peak')
+    expect(await stops(page)).toEqual(['Peak'])
+    await page.keyboard.press('Delete')
+    await expect.poll(() => markers(page)).toEqual(['Verse@5', 'Bridge@13', 'Outro@17'])
+    await expect.poll(() => focused(page)).toBe('marker Bridge')
+    expect(await stops(page)).toEqual(['Bridge'])
+    await page.keyboard.press('ArrowLeft')
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+    // A marker removed from outside while the stop is on another one: the ruler keeps exactly one stop.
+    const entries = Object.entries((await view(page)).project.markers ?? {})
+    await run(page, { type: 'arrangement.marker.delete', marker: entries.find(([, m]) => m.name === 'Bridge')![0] })
+    await run(page, { type: 'arrangement.marker.delete', marker: entries.find(([, m]) => m.name === 'Outro')![0] })
+    await expect.poll(() => markers(page)).toEqual(['Verse@5'])
+    await expect.poll(() => stops(page)).toEqual(['Verse'])
+  })
+
+  test('with no item focused yet, the stop is the one nearest the playhead', async ({ page }) => {
+    await start(page)
+    await run(page, { type: 'transport.seek', tick: 8 * BAR + 100 })
+    await expect(page.getByTestId('transport-position')).not.toContainText('1.1.000')
+    await expect.poll(() => stops(page)).toEqual(['Chorus'])
+    await fromTimeline(page)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => focused(page)).toBe('marker Chorus')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect.poll(() => focused(page)).toBe('marker Chorus')
+    // A seek after the first visit does not take the stop from the item last focused.
+    await run(page, { type: 'transport.seek', tick: 12 * BAR })
+    await expect.poll(() => stops(page)).toEqual(['Chorus'])
+  })
+
+  test('Home and End reach the ends of the whole song, drawn or not: the view follows', async ({ page }) => {
+    await start(page)
+    await run(page, { type: 'arrangement.marker.add', tick: 99 * BAR, name: 'Far' })
+    await fromTimeline(page)
+    await page.keyboard.press('Tab')
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+    await page.keyboard.press('End')
+    await expect.poll(() => focused(page)).toBe('marker Far')
+    await page.keyboard.press('Home')
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Shift+Tab')
+    await expect.poll(() => focused(page)).toBe('marker Verse')
+  })
+})

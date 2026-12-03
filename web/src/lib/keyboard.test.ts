@@ -450,9 +450,12 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'ArrowLeft',
         'ArrowLeft',
         'ArrowLeft',
+        'ArrowLeft',
+        'ArrowLeft',
         'ArrowRight',
         'ArrowRight',
         'ArrowRight',
+        'ArrowRight',
         'Backspace',
         'Backspace',
         'Backspace',
@@ -461,13 +464,17 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'Delete',
         'Delete',
         'Delete',
+        'End',
+        'End',
         'Enter',
         'Enter',
         'Escape',
         'Escape',
         'Escape',
         'F2',
-      ], // a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473), Escape cancels its drag (#194); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990)
+        'Home',
+        'Home',
+      ], // the ruler's items walk by arrows, Home and End (#1060); a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473), Escape cancels its drag (#194); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990)
       'views/browser/BrowserPanel.svelte': ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'], // the search field: the arrows move the highlighted row, Enter inserts it, Escape clears then closes; a text field keeps every other key
       'views/arrangement/LaneHeader.svelte': ['Enter', 'Enter', 'Escape', 'F2'], // the rename field and F2 on the row (#625); the row's other keys are in lane-keys.ts (digits, signs, Enter, the height handle's arrows): no letter
       'views/clips/AudioLoop.svelte': ['Enter', 'Escape'], // the loop's bounds (#1008): Enter sends them, Escape drops what is typed; only with the focus in a bound's field

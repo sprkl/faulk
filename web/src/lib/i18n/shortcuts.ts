@@ -33,6 +33,7 @@ export const shortcuts = defineFeature(
       'Delete time, cut bars out of the whole song: no key, use the command palette or “Delete selected bars” in the arrangement’s “…” menu',
     'shortcut.playheadCursor': 'Put the playhead at the free cursor (Enter on the ruler row, reached with Up from the first track)',
     'shortcut.markerMove': 'On a section marker: move it by the snap step (a bar with the snap off)',
+    'shortcut.rulerStep': 'On the ruler (markers, key and time-signature changes, one Tab stop): go to the next or previous item, or to the first or last one',
     'shortcut.tab': 'Go to the next or previous control',
     'shortcut.cancel': 'Cancel, or close a menu or dialog',
     'shortcut.typing': 'Musical typing on or off (the key left of 1)',
@@ -149,6 +150,8 @@ export const shortcuts = defineFeature(
       'Supprimer du temps, retirer des mesures de tout le morceau : pas de touche, passe par la palette de commandes ou par « Supprimer les mesures sélectionnées » dans le menu « … » de l’arrangement',
     'shortcut.playheadCursor': 'Placer la tête de lecture au curseur libre (Entrée sur la ligne de la règle, atteinte avec Haut depuis la première piste)',
     'shortcut.markerMove': 'Sur un repère de section : le déplacer du pas de la grille (une mesure sans grille)',
+    'shortcut.rulerStep':
+      'Sur la règle (marqueurs, changements de tonalité et de signature, un seul arrêt de tabulation) : aller au repère suivant ou précédent, ou au premier ou au dernier',
     'shortcut.tab': 'Aller au contrôle suivant ou précédent',
     'shortcut.cancel': 'Annuler, ou fermer un menu ou une boîte de dialogue',
     'shortcut.typing': 'Saisie musicale activée ou non (la touche à gauche du 1)',
