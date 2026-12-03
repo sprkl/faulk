@@ -62,6 +62,7 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
+  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -606,6 +607,11 @@
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
+  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  function measureLevel() {
+    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
+    void stores.levelReadings.measure(fromBar, toBar)
+  }
   function deleteSelectedTime() {
     const sel = timeSel
     if (!sel) return
@@ -882,6 +888,68 @@
     const d = markerDrag
     return d?.moved ? markers.map((m) => (m.id === d.id ? { ...m, tick: d.to } : m)) : markers
   })
+  // --- the ruler is one Tab stop (#1060): the roving tabindex over its markers, time-signature changes and key changes ---
+  type RulerItem = { id: string; kind: 'marker' | 'sig' | 'key'; tick: number }
+  const RULER_RANK = { marker: 0, sig: 1, key: 2 }
+  /** Every item of the ruler in timeline order (at one tick: a marker, a signature change, a key change), drawn or not. */
+  const rulerItems = $derived<RulerItem[]>(
+    [
+      ...markers.map((m) => ({ id: `marker:${m.id}`, kind: 'marker' as const, tick: m.tick })),
+      ...sigChanges.map((c) => ({ id: `sig:${c.tick}`, kind: 'sig' as const, tick: c.tick })),
+      ...keyChanges.map((c) => ({ id: `key:${c.tick}`, kind: 'key' as const, tick: c.tick })),
+    ].sort((a, b) => a.tick - b.tick || RULER_RANK[a.kind] - RULER_RANK[b.kind] || (a.id < b.id ? -1 : 1)),
+  )
+  /** The item the keyboard was last on: the ruler's one Tab stop while it is drawn. */
+  let rulerStop = $state<string | null>(null)
+  /** Whether the item is drawn: inside the window (a little beyond it), or being dragged. The same test as the template's. */
+  function rulerDrawn(item: RulerItem): boolean {
+    const inWindow = (x: number) => x >= -200 && x <= stageW
+    const x = tickToX(item.tick, shown)
+    if (item.kind === 'marker') return markerDrag?.id === item.id.slice('marker:'.length) || inWindow(x)
+    if (item.kind === 'sig') return inWindow(x + (sigDrag?.tick === item.tick ? sigDrag.dx : 0))
+    return inWindow(x + (keyDrag?.tick === item.tick ? keyDrag.dx : 0) + (sigChanges.some((c) => c.tick === item.tick) ? 36 : 0))
+  }
+  /**
+   * The ruler's Tab stop: the item last focused if it is still drawn, else the one nearest the playhead (the earlier on a tie),
+   * among the items in sight when there are some (the drawn band reaches 200 px beyond the window: Tab must not land out of sight).
+   */
+  const rulerTab = $derived.by(() => {
+    const drawn = rulerItems.filter(rulerDrawn)
+    const last = drawn.find((i) => i.id === rulerStop)
+    if (last) return last.id
+    const inSight = drawn.filter((i) => tickToX(i.tick, shown) >= 0)
+    const head = headTick()
+    return (inSight.length ? inSight : drawn).reduce<RulerItem | undefined>(
+      (best, i) => (!best || Math.abs(i.tick - head) < Math.abs(best.tick - head) ? i : best),
+      undefined,
+    )?.id
+  })
+  /** The keyboard goes to a ruler item, the view scrolling to it first when it is out of the window. */
+  async function focusRuler(item: RulerItem) {
+    // A key change on the tick of a signature change is drawn 36 px further right: the reveal covers it too.
+    revealTick(item.tick + (item.kind === 'key' && sigChanges.some((c) => c.tick === item.tick) ? 36 / shown.pxPerTick : 0))
+    await tick()
+    const button = [...(stage?.querySelectorAll<HTMLElement>('[data-ruler]') ?? [])].find((el) => el.dataset.ruler === item.id)
+    button?.focus()
+  }
+  /**
+   * Left and Right (no modifier) give the focus to the neighbouring item of the ruler, Home and End to its first and last one
+   * (the ends stay put), whichever group it is in. Returns whether the key was taken. Alt+arrows are the item's own (they move it).
+   */
+  function rulerArrow(event: KeyboardEvent, id: string): boolean {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return false
+    // No key walks the ruler while one of its items is held by the pointer.
+    if (markerDrag || sigDrag || keyDrag) return false
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' && event.key !== 'Home' && event.key !== 'End') return false
+    const at = rulerItems.findIndex((i) => i.id === id)
+    if (at < 0) return false
+    event.preventDefault()
+    event.stopPropagation()
+    const last = rulerItems.length - 1
+    const to = event.key === 'Home' ? 0 : event.key === 'End' ? last : Math.min(last, Math.max(0, at + (event.key === 'ArrowLeft' ? -1 : 1)))
+    void focusRuler(rulerItems[to])
+    return true
+  }
   /** The label near the pointer while a marker is dragged: its place, the snap, the key that frees it. */
   const markerLines = $derived.by(() => {
     const d = markerDrag
@@ -974,6 +1042,7 @@
       if (event.key === 'Escape') markerDrag = null
       return
     }
+    if (rulerArrow(event, `marker:${marker.id}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1081,6 +1150,7 @@
     )
   }
   function onKeyChangeKey(event: KeyboardEvent, change: KeyChangeView) {
+    if (rulerArrow(event, `key:${change.tick}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1182,6 +1252,7 @@
     run(seek(tick))
   }
   function onSigKey(event: KeyboardEvent, change: SigChangeView) {
+    if (rulerArrow(event, `sig:${change.tick}`)) return
     if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
@@ -1247,7 +1318,10 @@
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'measure') {
+        // A held key measures once.
+        if (!event.repeat) measureLevel()
+      } else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
@@ -1261,6 +1335,7 @@
     if (!id) return
     untrack(() => {
       if (id === 'fitSong') fitSong()
+      else if (id === 'measureLevel') measureLevel()
       else if (id === 'clipNew') newClipAtHead()
       else if (id === 'clipRepeat') openRepeat()
       else if (id === 'clipLengthen') openLengthen()
@@ -1306,7 +1381,8 @@
   function handScroll(event: WheelEvent | KeyboardEvent) {
     if ('key' in event) {
       // The arrows on a clip's cell move between clips: the view moves only when the clip is out of sight (`focusItem`).
-      if ((event.target as Element | null)?.closest?.('[data-block]')) return
+      // The same on the ruler's items: they walk between items, and the view moves only to reveal one (`focusRuler`).
+      if ((event.target as Element | null)?.closest?.('[data-block],[data-ruler]')) return
       if (!event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) follow = false
       return
     }
@@ -2160,6 +2236,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -3701,6 +3778,9 @@
                 aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
                 data-marker={marker.id}
+                data-ruler={`marker:${marker.id}`}
+                tabindex={`marker:${marker.id}` === rulerTab ? 0 : -1}
+                onfocus={() => (rulerStop = `marker:${marker.id}`)}
                 onpointerdown={(e) => onMarkerDown(e, marker)}
                 onpointermove={onMarkerMove}
                 onpointerup={(e) => onMarkerUp(e, marker)}
@@ -3737,6 +3817,9 @@
               aria-label={t('signature.title', { sig: change.name, bar: change.bar })}
               data-testid="arr-signature-change"
               data-tick={change.tick}
+              data-ruler={`sig:${change.tick}`}
+              tabindex={`sig:${change.tick}` === rulerTab ? 0 : -1}
+              onfocus={() => (rulerStop = `sig:${change.tick}`)}
               onpointerdown={(e) => onSigDown(e, change)}
               onpointermove={onSigMove}
               onpointerup={(e) => onSigUp(e, change)}
@@ -3765,6 +3848,9 @@
               aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
               data-testid="arr-key-change"
               data-tick={change.tick}
+              data-ruler={`key:${change.tick}`}
+              tabindex={`key:${change.tick}` === rulerTab ? 0 : -1}
+              onfocus={() => (rulerStop = `key:${change.tick}`)}
               onpointerdown={(e) => onKeyChangeDown(e, change)}
               onpointermove={onKeyChangeMove}
               onpointerup={(e) => onKeyChangeUp(e, change)}

@@ -116,6 +116,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.tlStart', scope: 'timeline.view', chords: [['Home']], covers: ['Home'] },
       { label: 'shortcut.tlZoom', scope: 'timeline.view', chords: [['+'], ['-']], covers: ['+', '=', '-', '_'] },
       { label: 'shortcut.fitSong', chords: [['Alt', 'Z']] },
+      { label: 'shortcut.measureLevel', chords: [['Alt', 'Shift', 'KeyM']] },
       { label: 'shortcut.clipNew', chords: [['Alt', 'N']] },
       { label: 'shortcut.markerAdd', chords: [['Alt', 'K']] },
       {
@@ -175,6 +176,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', '→'],
         ],
       },
+      { label: 'shortcut.rulerStep', scope: 'timeline.marker', chords: [['←'], ['→'], ['Home'], ['End']] },
       { label: 'shortcut.remove', scope: 'timeline.marker', chords: [['Delete'], ['Backspace']], covers: ['Delete', 'Backspace'] },
       { label: 'shortcut.rename', scope: 'timeline.marker', chords: [['F2']], covers: ['F2'] },
       // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
