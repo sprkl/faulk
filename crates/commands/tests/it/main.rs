@@ -60,4 +60,5 @@ mod track;
 mod transport;
 mod undo_automation;
 mod undo_exact;
+mod undo_instrument;
 mod undo_off_bar;

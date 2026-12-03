@@ -939,6 +939,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
         device,
         mut snapshot,
         lanes,
+        ..
     }) = *inverse
     else {
         panic!()
@@ -954,6 +955,7 @@ fn a_restored_device_gets_the_parameters_its_snapshot_lacks() {
             device: device.clone(),
             snapshot,
             lanes,
+            exact: false,
         }),
     );
     let filled = &swapped.project.tracks[&track].devices[&device].params;
@@ -1084,6 +1086,7 @@ fn restore_instrument_refuses_lanes_that_do_not_fit_and_leaves_the_state_alone()
         device,
         snapshot,
         lanes,
+        ..
     }) = *inverse
     else {
         panic!()
@@ -1096,6 +1099,7 @@ fn restore_instrument_refuses_lanes_that_do_not_fit_and_leaves_the_state_alone()
             device: device.clone(),
             snapshot: snapshot.clone(),
             lanes,
+            exact: false,
         })
     };
     check(&swap(lanes.clone()), &s, &context()).unwrap();
@@ -1200,6 +1204,7 @@ fn restore_instrument_refuses_what_does_not_fit_and_leaves_the_state_alone() {
             device: id.clone(),
             snapshot,
             lanes: Default::default(),
+            exact: false,
         })
     };
     check(
