@@ -983,3 +983,83 @@ test('automation: a fader gesture equal to the stored value holds the lane in th
   await midi([0x80, 69, 0])
   expect(seen.errors).toEqual([])
 })
+
+test('automation: a lane says which track it belongs to, on screen and to a screen reader (#1072)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const seen = watch(page)
+  await open(page)
+  test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
+  // The first track is renamed and a second one added: both automate their volume.
+  await run(page, { type: 'track.create', kind: 'midi', instrument: 'faulk.osc_synth', name: 'Appel' })
+  await expect(page.getByTestId('arr-track')).toHaveCount(2)
+  const first = (await tracks(page))[0]![0]
+  await run(page, { type: 'track.rename', track: first, name: 'Basse' })
+  for (const index of [0, 1]) {
+    await page.getByTestId('arr-automation-toggle').nth(index).click()
+    await page.getByTestId('arr-add-lane').nth(index).selectOption({ label: 'Volume' })
+    await expect(page.getByTestId('arr-lane')).toHaveCount(index + 1)
+  }
+  // And the master's volume.
+  await page.getByTestId('arr-automation-toggle').last().click()
+  await page.getByTestId('arr-add-lane').last().selectOption({ label: 'Volume' })
+  await expect(page.getByTestId('arr-lane')).toHaveCount(3)
+
+  const heads = page.getByTestId('arr-lane')
+  const name = (i: number) => heads.nth(i).getAttribute('aria-label')
+  // The visible label starts with the track, the accessible name says the same, and the tooltip holds the full label.
+  await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Basse')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Appel')
+  await expect(heads.nth(2).getByTestId('arr-lane-owner')).toHaveText('Master')
+  expect([await name(0), await name(1), await name(2)]).toEqual([
+    'Automation of Basse › Volume',
+    'Automation of Appel › Volume',
+    'Automation of Master › Volume',
+  ])
+  await expect(heads.nth(1).locator('.lane-name')).toHaveAttribute('title', 'Appel › Volume')
+  await expect(heads.nth(1)).not.toHaveAttribute('title', /Appel › Volume/)
+  // The tools of a lane name it as fully.
+  await expect(heads.nth(1).getByTestId('arr-lane-delete')).toHaveAttribute('aria-label', 'Delete the lane Appel › Volume')
+  await expect(heads.nth(0).getByTestId('arr-lane-delete')).toHaveAttribute('aria-label', 'Delete the lane Basse › Volume')
+  await expect(heads.nth(2).getByTestId('arr-lane-point')).toHaveAttribute('aria-label', 'Add a point at the playhead to Master › Volume')
+  // A rename while the lane is shown reaches its label.
+  await run(page, { type: 'track.rename', track: first, name: 'Contrebasse' })
+  await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Contrebasse')
+  await expect(heads.nth(0)).toHaveAttribute('aria-label', 'Automation of Contrebasse › Volume')
+  expect(seen.errors).toEqual([])
+})
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`automation: a device lane says track, device and parameter, and the track name is cut first (#1072, ${lang})`, async ({ page }) => {
+    test.setTimeout(120_000)
+    const seen = watch(page)
+    await open(page, 1600, false, lang)
+    test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
+    const first = (await tracks(page))[0]![0]
+    await run(page, { type: 'track.rename', track: first, name: 'Basse très longue de la chanson' })
+    await addLane(page, 'Gain')
+    const head = page.getByTestId('arr-lane').first()
+    const full = 'Basse très longue de la chanson › Oscillator › Gain'
+    await expect(head).toHaveAttribute('aria-label', (lang === 'en' ? 'Automation of ' : 'Automation de ') + full)
+    await expect(head.locator('.lane-name')).toHaveAttribute('title', full)
+    // A point, so that the ramp button opens its dialog, which names the lane as fully.
+    const [laneId] = (await lanes(page))[0]!
+    await run(page, { type: 'automation.points.add', lane: laneId, points: [{ tick: 0, value: 0.5, shape: 'linear' }] })
+    await head.getByTestId('arr-lane-ramp').click()
+    await expect(page.getByTestId('ramp-dialog').getByRole('heading')).toContainText(full)
+    await page.keyboard.press('Escape')
+    // Short of room, the track's name is cut and the device's is not.
+    await head.evaluate((el) => {
+      const name = el.querySelector('.lane-name') as HTMLElement
+      name.style.flex = 'none'
+      name.style.width = '90px'
+    })
+    const cut = (testid: string, cls: string) =>
+      head
+        .getByTestId(testid)
+        .locator(cls)
+        .evaluate((el) => el.scrollWidth > el.clientWidth)
+    expect(await cut('arr-lane-owner', '.owner')).toBe(true)
+    expect(await cut('arr-lane-owner', '.dev')).toBe(false)
+    expect(seen.errors).toEqual([])
+  })
+}

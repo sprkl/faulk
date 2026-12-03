@@ -157,6 +157,7 @@
   import { shiftAmount } from '../../lib/value-entry'
   import {
     lanesOf,
+    laneName,
     lowerBound,
     optionsOf,
     pointAtTick,
@@ -430,13 +431,15 @@
   const laneRefs = $derived.by(() => {
     // A new map each time the lanes change: the derived value is what is reactive.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const refs = new Map<string, { trackId: string; info: LaneInfo; color: string }>()
+    const refs = new Map<string, { trackId: string; info: LaneInfo; color: string; name: ReturnType<typeof laneName> }>()
     for (const e of allEntries) {
       const color =
         e.id === MASTER
           ? MASTER_COLOR
           : trackColor('color' in e.track ? (e.track.color as string | null | undefined) : null, 'index' in e ? (e.index as number) : 0)
-      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color })
+      const real = entries.find((x) => x.id === e.id)
+      const owner = e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner, info) })
     }
     return refs
   })
@@ -3694,7 +3697,7 @@
                 style:height="{row.height}px"
                 style:--swatch={ref.color}
                 role="group"
-                aria-label={t('automation.lane', { title: ref.info.title })}
+                aria-label={t('automation.lane', { title: ref.name.full })}
                 title={t('automation.laneHint', { point: pointKeyLabel, ramp: rampKeyLabel, curve: curveKeyLabel })}
                 data-testid="arr-lane"
                 data-lane={row.lane}
@@ -3703,15 +3706,18 @@
                 onkeydown={(e) => onLaneHeadKey(e, row.lane!)}
               >
                 <span class="swatch"></span>
-                <span class="lane-name"
-                  ><span class="group">{ref.info.group}</span><span class="param">{ref.info.label}</span><span class="count" data-testid="arr-lane-count"
-                    >{t('automation.pointCount', { n: count })}</span
+                <span class="lane-name" title={ref.name.full}
+                  ><span class="group" data-testid="arr-lane-owner"
+                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev"
+                        >{ref.name.group}</span
+                      >{/if}</span
+                  ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
                 <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value">{live === null ? '' : ref.info.axis.format(live)}</span>
                 <button
                   class="lane-tool"
-                  aria-label={t('automation.addPointFor', { title: ref.info.title })}
+                  aria-label={t('automation.addPointFor', { title: ref.name.full })}
                   aria-keyshortcuts="{pointKeyLabel} Insert"
                   title={withShortcut(t('automation.addPoint'), [pointKeyLabel])}
                   data-testid="arr-lane-point"
@@ -3723,7 +3729,7 @@
                 </button>
                 <button
                   class="lane-tool"
-                  aria-label={t('automation.rampFor', { title: ref.info.title })}
+                  aria-label={t('automation.rampFor', { title: ref.name.full })}
                   aria-keyshortcuts={rampKeyLabel}
                   title={withShortcut(t('automation.ramp'), [rampKeyLabel])}
                   data-testid="arr-lane-ramp"
@@ -3735,8 +3741,8 @@
                 </button>
                 <button
                   class="lane-delete"
-                  aria-label={t('automation.deleteLane', { title: ref.info.title })}
-                  title={t('automation.deleteLane', { title: ref.info.title })}
+                  aria-label={t('automation.deleteLane', { title: ref.name.full })}
+                  title={t('automation.deleteLane', { title: ref.name.full })}
                   data-testid="arr-lane-delete"
                   onclick={() => run(deleteLane(row.lane!))}
                 >
@@ -3961,7 +3967,7 @@
             {@const points = pointCells(gridRow)}
             {#if ref && points.length > 0}
               <!-- The points of a lane (#769): one cell each, reached from the lane's head; the cell takes its own keys. -->
-              <div role="row" aria-rowindex={index + 1} aria-label={t('automation.pointsRow', { title: ref.info.title })} data-testid="arr-point-row">
+              <div role="row" aria-rowindex={index + 1} aria-label={t('automation.pointsRow', { title: ref.name.full })} data-testid="arr-point-row">
                 {#each points as cell (cell.tick)}
                   <div
                     class="item point"
@@ -4126,7 +4132,7 @@
 
 <RampDialog
   open={ramping !== null && rampRef !== undefined}
-  title={rampRef?.info.title ?? ''}
+  title={rampRef?.name.full ?? ''}
   from={ramping && rampRef ? t('automation.rampFrom', { value: rampRef.info.axis.format(ramping.from), at: atText(ramping.head) }) : ''}
   axis={rampRef?.info.axis ?? null}
   signature={meter}
@@ -4672,7 +4678,29 @@
     color: var(--fk-text-muted);
     font-size: 11px;
   }
-  .lane-name .group,
+  .lane-name .group {
+    display: flex;
+    min-width: 0;
+    overflow: hidden;
+    white-space: pre;
+  }
+  /* The track's name gives way first (#1072): the device keeps its room; the full name is in the lane's tooltip. */
+  .lane-name .owner,
+  .lane-name .dev {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .lane-name .owner {
+    flex: 0 1 auto;
+  }
+  .lane-name .dev {
+    flex: 0 0 auto;
+    max-width: 100%;
+  }
+  .lane-name .sep {
+    flex: none;
+  }
   .lane-name .param {
     overflow: hidden;
     text-overflow: ellipsis;
