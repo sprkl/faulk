@@ -104,6 +104,12 @@ domain! {
         /// The devices that listen to the track again.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         listeners: Vec<DeviceId>,
+        // Internal (#1038): the inverse of a delete of a track whose device lacks parameters its
+        // type declares (a lane may still target one) is written back as it was, not completed
+        // with them. Not in the schema, and no call can send it (an unknown field): only the
+        // history holds it.
+        #[serde(skip)]
+        exact: bool,
     } => {};
 
     /// Rename a track. The name is trimmed, at most 200 characters; an empty name clears
@@ -341,7 +347,8 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             track,
             snapshot,
             listeners,
-        } => restore(state, track, snapshot, listeners),
+            exact,
+        } => restore(state, track, snapshot, listeners, *exact),
         Command::Rename { track, name } => rename(state, track, name),
         Command::SetColor { track, color } => set_color(state, track, *color),
         Command::SetHeight { track, height } => set_height(state, track, *height),
@@ -601,6 +608,13 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
         });
     }
     let listeners: Vec<DeviceId> = listeners.into_iter().map(|(_, d)| d).collect();
+    // The plain restore completes a device with the parameters it lacks: when that would change
+    // one, the restore writes back what was there (#1038).
+    let exact = track.devices.values().any(|device| {
+        let mut completed = device.clone();
+        crate::device::fill_missing_params(crate::device::registry(), &mut completed);
+        completed != *device
+    });
     Ok(Outcome {
         output: Output::Delete {
             devices: u32::try_from(track.devices.len()).unwrap_or(u32::MAX),
@@ -611,6 +625,7 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
             track: track_id.clone(),
             snapshot: track,
             listeners,
+            exact,
         })),
         events,
         control: vec![],
@@ -622,6 +637,7 @@ fn restore(
     track_id: &TrackId,
     snap: &Track,
     listeners: &[DeviceId],
+    exact: bool,
 ) -> Result<Out, CommandError> {
     if state.project.contains_id(&track_id.0) {
         return Err(invalid(
@@ -633,8 +649,10 @@ fn restore(
     check_devices(snap)?;
     // A snapshot from before a kind gained parameters comes in complete (#754).
     let mut track = snap.clone();
-    for device in track.devices.values_mut() {
-        crate::device::fill_missing_params(crate::device::registry(), device);
+    if !exact {
+        for device in track.devices.values_mut() {
+            crate::device::fill_missing_params(crate::device::registry(), device);
+        }
     }
     // The listeners are devices of other tracks that listen to their own (#952).
     for device in listeners {
