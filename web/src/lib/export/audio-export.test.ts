@@ -6,6 +6,7 @@ import { MAX_EXPORT_STREAM_BYTES, type Command } from '../generated/protocol'
 import type { ExportJob } from '../project/core'
 import {
   AudioExport,
+  cleanName,
   fileNameOf,
   headerLength,
   HELPER_SILENCE_MS,
@@ -83,6 +84,7 @@ function setup(
     refuse?: boolean
     canChoose?: boolean
     analysing?: boolean
+    exportName?: string | null
     helper?: FakeHelper | null
   } = {},
 ) {
@@ -99,6 +101,7 @@ function setup(
     }),
     job: vi.fn(() => (overrides.job === undefined ? ready() : overrides.job)),
     projectName: () => 'My: song?',
+    exportName: () => overrides.exportName ?? null,
     hasContent: () => overrides.hasContent ?? true,
     hasLoop: () => overrides.hasLoop ?? false,
     songBars: () => 4,
@@ -205,6 +208,56 @@ describe('the export dialog', () => {
     expect(exporter.choices.fileName).toBe('My- song-')
   })
 
+  it('proposes the name the last export of the project used, and keeps the one a written file had (#1078)', async () => {
+    const { exporter, commands, worker } = setup({ exportName: 'Ricochet - sans lead' })
+    exporter.show()
+    expect(exporter.choices.fileName).toBe('Ricochet - sans lead')
+    exporter.choices.fileName = ' Take 2/ '
+    exporter.start()
+    await flush()
+    // Not before the file is written.
+    expect(commands.map((c) => c.type)).toEqual(['project.export_audio'])
+    worker.say(chunk(192_000, [3], true))
+    worker.say(done())
+    await flush()
+    expect(exporter.phase).toBe('done')
+    // Cleaned as the file is named.
+    expect(commands.map((c) => c.type)).toEqual(['project.export_audio', 'view.set_export_name'])
+    expect(commands[1]).toEqual({ type: 'view.set_export_name', name: 'Take 2-' })
+  })
+
+  it('keeps no name when the project refuses the export, the dialog is closed, the picker cancelled or the render cancelled (#1078)', async () => {
+    const refused = setup({ refuse: true })
+    refused.exporter.show()
+    refused.exporter.choices.fileName = 'Nope'
+    refused.exporter.start()
+    await flush()
+    const closed = setup()
+    closed.exporter.show()
+    closed.exporter.choices.fileName = 'Never started'
+    closed.exporter.close()
+    const picked = setup({ pick: { status: 'cancelled' } })
+    picked.exporter.show()
+    picked.exporter.start()
+    await flush()
+    const rendering = setup()
+    rendering.exporter.show()
+    rendering.exporter.start()
+    await flush()
+    rendering.exporter.cancel()
+    for (const { commands } of [refused, closed, picked, rendering]) {
+      expect(commands.map((c) => c.type)).not.toContain('view.set_export_name')
+    }
+  })
+
+  it('cuts a long name on whole characters (#1078)', () => {
+    const name = `${'a'.repeat(99)}😀tail`
+    const cut = cleanName(name)
+    expect(Array.from(cut)).toHaveLength(100)
+    expect(cut.endsWith('😀')).toBe(true)
+    expect(cut).toBe(cut.toWellFormed())
+  })
+
   it('names the file after the project, without what a file system refuses', () => {
     expect(fileNameOf('My: song?')).toBe('My- song-.wav')
     expect(fileNameOf('  ..  ')).toBe('Faulk.wav')
@@ -244,6 +297,8 @@ describe('an export', () => {
     expect(sink.header).toEqual([9, 9])
     expect(exporter.phase).toBe('done')
     expect(worker.terminated).toBe(true)
+    // The file is written: the dialog will propose its name again (#1078).
+    expect(commands.at(-1)).toEqual({ type: 'view.set_export_name', name: 'My- song-' })
     expect(exporter.result).toMatchObject({
       name: 'Song.wav',
       kind: 'file',

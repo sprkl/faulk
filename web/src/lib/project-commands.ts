@@ -61,6 +61,12 @@ export const exportAudio = (fields: Omit<Extract<Command, { type: 'project.expor
   ...fields,
 })
 
+/** The file name the export dialog proposes again for this project (session state, #1078). */
+export const setExportName = (name: string | null): Command => ({ type: 'view.set_export_name', name })
+
+/** Whether a command only sets the export's name: nothing the engine hears, so the page runs it without one. */
+export const isSetExportName = (command: Command): boolean => command.type === 'view.set_export_name'
+
 /**
  * Whether a command is about the project's folder rather than the engine: the page runs it even
  * when no engine plays (audio not started, or stopped after a refused stream).

@@ -695,6 +695,7 @@ fn compile_event(
         | ProjectEvent::TrackChanged { .. }
         | ProjectEvent::TrackFolded { .. }
         | ProjectEvent::SnapChanged { .. }
+        | ProjectEvent::ExportNameChanged { .. }
         | ProjectEvent::SceneChanged { .. }
         | ProjectEvent::MidiInputSelected { .. }
         | ProjectEvent::HistoryChanged { .. }

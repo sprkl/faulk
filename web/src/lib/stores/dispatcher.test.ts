@@ -2446,6 +2446,22 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.dispatcher.run({ type: 'arrangement.marker.add', tick: 0 })).toBe(false)
   })
 
+  it('sets the export name before audio starts once there is a project, and the dialog proposes it (#1078)', async () => {
+    const session = newSession()
+    const name = { type: 'view.set_export_name', name: 'Mix 2' } as Command
+    expect(session.dispatcher.run(name)).toBe(false)
+    await session.dispatcher.newProject('Song')
+    expect(session.dispatcher.exportHost.exportName()).toBeNull()
+    expect(session.dispatcher.run(name)).toBe(true)
+    expect(session.dispatcher.exportHost.exportName()).toBe('Mix 2')
+    expect(await session.dispatcher.runForAgent({ type: 'view.set_export_name', name: null }, 'agent:a')).toEqual({
+      status: 'applied',
+      output: expect.objectContaining({ previous: 'Mix 2' }),
+    })
+    expect(session.dispatcher.exportHost.exportName()).toBeNull()
+    expect(session.dispatcher.history().undo).toEqual([])
+  })
+
   it('sets the theme before audio starts, for the menu and for an agent (#687)', async () => {
     const session = newSession()
     expect(session.dispatcher.run({ type: 'view.set_theme', theme: 'light' })).toBe(true)

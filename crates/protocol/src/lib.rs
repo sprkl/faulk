@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 69;
+pub const PROTOCOL_VERSION: u32 = 70;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,10 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 70 (#1078, provisional: the lead reassigns in merge order): the live command `view.set_export_name`
+// (the file name the export dialog proposes again), the event `export_name_changed` and the session's optional
+// `export_name` (not written when there is none). A helper of version 69 would not offer the command. No
+// message changes.
 // Version 69 (#194, provisional: the lead reassigns in merge order): a section marker may have a colour
 // (folder format 10): the commands gain `arrangement.marker.set_color`, `arrangement.marker.add` and
 // `arrangement.marker.restore` take an optional `color`, `arrangement.marker.delete` and `.list` answer it,

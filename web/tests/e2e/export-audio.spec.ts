@@ -222,6 +222,94 @@ test('the dialog proposes the project name as the file name, in a field the user
   expect(seen.errors).toEqual([])
 })
 
+/** The export names the session files of the browser keep (the draft's). */
+function savedExportNames(page: Page): Promise<string[]> {
+  return page.evaluate(async () => {
+    type Entry = FileSystemDirectoryHandle & { values(): AsyncIterable<FileSystemHandle> }
+    const found: string[] = []
+    const walk = async (dir: Entry) => {
+      for await (const entry of dir.values()) {
+        if (entry.kind === 'directory') await walk(entry as Entry)
+        else if (entry.name === 'session.json') {
+          const session = JSON.parse(await (await (entry as FileSystemFileHandle).getFile()).text()) as { export_name?: string }
+          if (session.export_name) found.push(session.export_name)
+        }
+      }
+    }
+    try {
+      await walk((await navigator.storage.getDirectory()) as Entry)
+    } catch {
+      // A file being written: read again at the next poll.
+      return []
+    }
+    return found
+  })
+}
+
+const suggested = (page: Page) => page.evaluate(() => (window as unknown as { __picks: { suggestedName: string }[] }).__picks.map((p) => p.suggestedName))
+
+test('the dialog proposes the last name exported for this project, selected, back after a reopening, and not for another project (#1078)', async ({ page }) => {
+  test.setTimeout(180_000)
+  const seen = watch(page)
+  await simulateSavePicker(page)
+  await makeSong(page)
+  await page.getByTestId('project-menu').click()
+  await page.getByTestId('menu-rename').click()
+  await page.getByTestId('project-rename').fill('Ricochet')
+  await page.getByTestId('project-rename').press('Enter')
+  await expect(page.getByTestId('project-name')).toHaveText('Ricochet')
+
+  // Nothing exported yet: the project's name, and the field arrives focused with its text selected.
+  await openDialog(page)
+  const field = page.getByTestId('export-file-name')
+  await expect(field).toHaveValue('Ricochet')
+  await expect(field).toBeFocused()
+  const selected = () => field.evaluate((input: HTMLInputElement) => [input.selectionStart, input.selectionEnd, input.value.length])
+  await expect.poll(selected).toEqual([0, 8, 8])
+  // Typing replaces it in one go.
+  await page.keyboard.type('Ricochet - sans lead')
+  await expect(field).toHaveValue('Ricochet - sans lead')
+  await page.getByTestId('export-start').click()
+  await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+  await page.getByTestId('export-close').click()
+
+  // Two exports in a row: the second proposes the first one's name, selected.
+  await openDialog(page)
+  await expect(field).toHaveValue('Ricochet - sans lead')
+  await expect(field).toBeFocused()
+  await expect.poll(selected).toEqual([0, 20, 20])
+  await page.getByTestId('export-start').click()
+  await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+  expect(await suggested(page)).toEqual(['Ricochet - sans lead.wav', 'Ricochet - sans lead.wav'])
+  await page.getByTestId('export-close').click()
+  // Closing the dialog without exporting changes nothing.
+  await openDialog(page)
+  await field.fill('Never exported')
+  await page.getByTestId('export-cancel').click()
+  await openDialog(page)
+  await expect(field).toHaveValue('Ricochet - sans lead')
+  await page.getByTestId('export-cancel').click()
+
+  // Back with the project reopened (the draft reopens by itself): from the session file, not the document.
+  await expect.poll(() => savedExportNames(page), { timeout: 30_000 }).toEqual(['Ricochet - sans lead'])
+  await page.reload()
+  await startAudio(page)
+  await engineUp(page)
+  await page.getByTestId('project-name').waitFor()
+  await openDialog(page)
+  await expect(field).toHaveValue('Ricochet - sans lead')
+  await page.getByTestId('export-cancel').click()
+
+  // Another project does not take it: it proposes its own name.
+  await page.getByTestId('project-menu').click()
+  await page.getByTestId('menu-new').click()
+  await expect(page.getByTestId('project-name')).not.toHaveText('Ricochet')
+  await openDialog(page)
+  const other = (await page.getByTestId('project-name').textContent())!.trim()
+  await expect(field).toHaveValue(other)
+  expect(seen.errors).toEqual([])
+})
+
 test('four bars: the file lasts eight seconds and a bit, and a range of bars is that range', async ({ page }) => {
   test.setTimeout(120_000)
   const seen = watch(page)

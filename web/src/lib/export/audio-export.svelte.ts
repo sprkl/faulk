@@ -13,7 +13,7 @@
 import type { HelperExportMessage } from '../engine/engine'
 import { EXPORT_ERROR_CODES, EXPORT_PROGRESS_MS, MAX_EXPORT_STREAM_BYTES, type Command } from '../generated/protocol'
 import type { MessageKey } from '../i18n'
-import { exportAudio } from '../project-commands'
+import { exportAudio, setExportName } from '../project-commands'
 import type { ExportJob, ExportRequest } from '../project/core'
 import type { FolderHandle } from '../storage/types'
 import type { FromExport, ToExport } from './export-render'
@@ -28,8 +28,9 @@ export interface ExportChoices {
   fromBar: number
   toBar: number
   /**
-   * The file's name as the dialog's field holds it, without `.wav` (#627). It starts as the project's name each time the
-   * dialog opens; a project that is renamed meanwhile does not change what the user typed.
+   * The file's name as the dialog's field holds it, without `.wav` (#627). It starts as the last name exported for this
+   * project (the session's, #1078), else the project's name, each time the dialog opens; a project that is renamed
+   * meanwhile does not change what the user typed.
    */
   fileName: string
 }
@@ -88,6 +89,8 @@ export interface ExportHost {
   /** The render's job for these settings; `null` while there is no project core. */
   job(request: ExportRequest): ExportJob | null
   projectName(): string
+  /** The file name the last export of this project used (the session's, #1078), or `null` when it has none. */
+  exportName(): string | null
   /** Whether a clip is placed in the arrangement (an empty one has nothing to render). */
   hasContent(): boolean
   /** Whether a loop region is set. */
@@ -167,8 +170,13 @@ export function cleanName(project: string): string {
     // eslint-disable-next-line no-control-regex
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-')
     .replace(/^[\s.]+|[\s.]+$/g, '')
-    .slice(0, 100)
-  return cleaned || 'Faulk'
+  // Cut on whole characters: a code unit in the middle of a pair would not travel as JSON.
+  return (
+    Array.from(cleaned)
+      .slice(0, 100)
+      .join('')
+      .replace(/[\s.]+$/g, '') || 'Faulk'
+  )
 }
 
 export class AudioExport {
@@ -241,7 +249,7 @@ export class AudioExport {
     this.choices = {
       ...DEFAULT_CHOICES,
       toBar: this.host.songBars(),
-      fileName: cleanName(this.host.projectName()),
+      fileName: this.host.exportName() ?? cleanName(this.host.projectName()),
       ...Object.fromEntries(Object.entries(choices).filter(([, value]) => value !== undefined)),
     }
     // A loop that does not exist is not offered.
@@ -332,7 +340,13 @@ export class AudioExport {
       this.confirming = false
       const job = this.host.job(this.request_())
       this.fail(job?.status === 'refused' && job.error.code === 'limit' ? 'export.tooLong' : 'export.refused')
+      return
     }
+  }
+
+  /** A file was written: the dialog proposes this name again, for this project (#1078). */
+  private remember() {
+    this.host.run(setExportName(cleanName(this.choices.fileName)))
   }
 
   /** The dialog's settings as the command takes them. */
@@ -446,6 +460,7 @@ export class AudioExport {
               renderMs: this.deps.now() - started,
             }
             this.phase = 'done'
+            this.remember()
           })
           .catch((error: unknown) => {
             if (run === this.run) this.fail('export.writeFailed', error)
@@ -519,6 +534,7 @@ export class AudioExport {
           renderMs: this.deps.now() - started,
         }
         this.phase = 'done'
+        this.remember()
       } else {
         // It ended on its own: nothing to cancel.
         stopListening()

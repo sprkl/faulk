@@ -251,6 +251,9 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
             view: view::SnapView::PianoRoll,
             snap: ::project::SnapSetting::EighthTriplet,
         })),
+        on(Command::View(view::Command::SetExportName {
+            name: Some("Ricochet - sans lead".into()),
+        })),
     ]
     .into_iter()
     .chain(clip_examples::examples())
@@ -880,6 +883,81 @@ fn fold_track_is_session_only_and_reports_what_changed() {
     }
     let missing = json!({"type": "view.fold_track", "folded": true});
     assert!(serde_json::from_value::<Command>(missing).is_err());
+}
+
+/// `view.set_export_name` (#1078): session only, live, a valid name or `null`, one event per
+/// change, nothing in the project or the history.
+#[test]
+fn set_export_name_is_session_only_and_refuses_what_is_not_a_name() {
+    use serde_json::json;
+    let set = |name: Option<&str>| {
+        Command::View(view::Command::SetExportName {
+            name: name.map(str::to_owned),
+        })
+    };
+    let previous = |output: &Output| match output {
+        Output::View(view::Output::SetExportName { previous }) => previous.clone(),
+        other => panic!("{other:?}"),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let (project, history) = (s.project.clone(), s.history.clone());
+    assert_eq!(s.session.export_name, None);
+
+    let out = set(Some("Mix 2")).apply(&mut s, &mut c).unwrap();
+    assert_eq!(previous(&out.output), None);
+    assert_eq!(
+        out.events,
+        [ProjectEvent::ExportNameChanged {
+            name: Some("Mix 2".into())
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    assert_eq!(s.session.export_name.as_deref(), Some("Mix 2"));
+    // Again: nothing changes, nothing is said.
+    let again = set(Some("Mix 2")).apply(&mut s, &mut c).unwrap();
+    assert_eq!(previous(&again.output).as_deref(), Some("Mix 2"));
+    assert!(again.events.is_empty());
+    // A name that is not one is refused and changes nothing.
+    for bad in [String::new(), "x".repeat(101), "a\nb".to_owned()] {
+        let error = set(Some(&bad)).apply(&mut s, &mut c).unwrap_err();
+        assert!(
+            matches!(&error, commands::CommandError::Invalid { field, .. } if field == "name"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(s.session.export_name.as_deref(), Some("Mix 2"));
+    // 100 characters are fine; `null` clears.
+    set(Some(&"x".repeat(100))).apply(&mut s, &mut c).unwrap();
+    let cleared = set(None).apply(&mut s, &mut c).unwrap();
+    assert_eq!(previous(&cleared.output), Some("x".repeat(100)));
+    assert_eq!(s.session.export_name, None);
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.set_export_name")
+        .expect("a tool for view.set_export_name");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["export dialog", "not undoable", "null"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "name": "Mix" })));
+    assert!(valid.is_valid(&json!({ "name": null })));
+    for bad in [json!({}), json!({ "name": 3 }), json!({ "name": ["a"] })] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+        let mut command = bad.clone();
+        command["type"] = json!("view.set_export_name");
+        assert!(serde_json::from_value::<Command>(command).is_err(), "{bad}");
+    }
 }
 
 /// `view.set_snap` (#194): session only, live, each view its own, the triplets refused in the
