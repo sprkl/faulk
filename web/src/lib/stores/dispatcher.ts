@@ -54,6 +54,7 @@ import { refusalOf, type Refusal } from './refusal'
 import { lostNotice, sidechainRefusal } from '../sidechain'
 import { signatureRefusal } from '../signature-changes'
 import { barsUntil } from '../../views/transport/time'
+import { songEndOf } from '../../views/arrangement/arrangement'
 import { storage, TOKEN_KEY } from './storage'
 import { isSetTheme, isThemeChoice, SET_THEME_OUTPUT, type ThemeChoice } from '../theme'
 
@@ -606,10 +607,8 @@ export class Dispatcher {
     songBars: () => {
       const view = this.project.view
       if (!view) return 1
-      let end = 0
-      for (const track of Object.values(view.project.tracks))
-        for (const placement of Object.values(track?.placements ?? {}))
-          if (placement && 'ticks' in placement.span) end = Math.max(end, placement.start + placement.span.ticks.length)
+      // The arrangement's own end, audio placements included (#1065).
+      const end = songEndOf(view.project)
       // Bars of the signatures in force (#990).
       return Math.max(1, barsUntil(view.project.meter, end))
     },
