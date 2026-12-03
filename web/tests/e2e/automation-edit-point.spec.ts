@@ -182,6 +182,20 @@ for (const lang of ['en', 'fr'] as const) {
     // They differ: the field opens empty, and Enter on it changes nothing.
     await expect(field(page)).toHaveValue('')
     await expect(field(page)).toHaveAccessibleName(new RegExp(text.many))
+    await field(page).press('Enter')
+    await expect(field(page)).toHaveCount(0)
+    expect(await values(page)).toEqual([0, -3, -12, -18])
+    // Escape leaves them all as they were.
+    await stage(page).getByTestId('timegrid').focus()
+    await page.keyboard.press('Enter')
+    await field(page).fill('-9')
+    await field(page).press('Escape')
+    await expect(field(page)).toHaveCount(0)
+    expect(await values(page)).toEqual([0, -3, -12, -18])
+    // A double click on a point of the selection opens the field of the whole selection.
+    const again = (await point(page, 0).boundingBox())!
+    await page.mouse.dblclick(box.x, again.y + again.height / 2)
+    await expect(field(page)).toHaveAccessibleName(new RegExp(text.many))
     await field(page).fill('-2')
     await field(page).press('Enter')
     await expect(field(page)).toHaveCount(0)
