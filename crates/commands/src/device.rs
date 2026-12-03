@@ -622,6 +622,17 @@ pub(crate) fn check_device(
     id: &DeviceId,
     device: &Device,
 ) -> Result<(), CommandError> {
+    check_device_with(registry, id, device, false)
+}
+
+/// [`check_device`]; `exact` (an inverse, #1058): a parameter key the kind no longer declares
+/// is kept, as `project.open` keeps it.
+pub(crate) fn check_device_with(
+    registry: &[Builtin],
+    id: &DeviceId,
+    device: &Device,
+    exact: bool,
+) -> Result<(), CommandError> {
     let DeviceSource::Builtin { id: kind, .. } = &device.source else {
         return Ok(());
     };
@@ -657,7 +668,7 @@ pub(crate) fn check_device(
             format!("device {id}: {kind} is a {role:?}, not a {:?}", device.role),
         ));
     }
-    if let Some(param) = device.params.keys().find(|k| {
+    if let Some(param) = device.params.keys().filter(|_| !exact).find(|k| {
         !builtin
             .descriptor
             .params
@@ -960,7 +971,7 @@ pub(crate) fn check_lanes(
 
 /// [`check_lanes`]; `exact` (an inverse, #1038): a lane may target a parameter the device lacks
 /// or has not got, and a value is only finite, as `Project::validate` asks.
-fn check_lanes_with(
+pub(crate) fn check_lanes_with(
     state: &State,
     place: &Place,
     device_id: &DeviceId,
