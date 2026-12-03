@@ -18,6 +18,7 @@
     onclose,
     typed = false,
     fresh = false,
+    howTo,
   }: {
     /** The control the field belongs to: it sits under it. */
     anchor: HTMLElement
@@ -39,6 +40,11 @@
      * selected as usual. Losing the focus applies only a changed text, so that a click elsewhere cancels a field left untouched.
      */
     fresh?: boolean
+    /**
+     * How to write what the field takes, said instead of the generic message when the text is unreadable (#1075): it stays up, in
+     * a wider field, until the next keystroke.
+     */
+    howTo?: string
   } = $props()
 
   const { ui } = useStores()
@@ -55,7 +61,8 @@
   // The field is placed once, under the control as it is when the field opens.
   // svelte-ignore state_referenced_locally
   const rect = anchor.getBoundingClientRect()
-  const WIDTH = 104
+  // svelte-ignore state_referenced_locally
+  const WIDTH = howTo ? 200 : 104
   const left = Math.max(4, Math.min(rect.left + rect.width / 2 - WIDTH / 2, window.innerWidth - WIDTH - 4))
   const top = Math.max(4, Math.min(rect.bottom + 4, window.innerHeight - 64))
 
@@ -73,7 +80,7 @@
     invalid = true
     // The message goes after about two seconds (or at the next keystroke); the field stays marked invalid.
     clearTimeout(messageTimer)
-    messageTimer = setTimeout(() => (message = false), 2000)
+    if (!howTo) messageTimer = setTimeout(() => (message = false), 2000)
     message = true
     return false
   }
@@ -139,7 +146,7 @@
     onblur={onBlur}
   />
   {#if invalid && message}
-    <p class="error" role="alert" data-testid="value-error">{ui.t('controls.invalid')}</p>
+    <p class="error" role="alert" data-testid="value-error">{howTo ?? ui.t('controls.invalid')}</p>
   {/if}
 </div>
 
