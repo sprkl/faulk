@@ -261,6 +261,20 @@ export function lanesOf(track: Pick<Track, 'devices' | 'automation'>, labels: La
   return infos
 }
 
+/**
+ * What a lane is called where it is shown or announced (#1072): it starts with the name of the track that owns it ("Master" for the
+ * master), so that two lanes of one parameter on two tracks are told apart. `full` is "Track › Device › Parameter", or
+ * "Track › Parameter" for the mixer's (its group, "Mixer", is left out: the track says more). `group` is the middle part (null for
+ * the mixer's), kept apart for the visible label, which shortens the track name first.
+ */
+export function laneName(
+  owner: string,
+  info: Pick<LaneInfo, 'lane' | 'group' | 'label'>,
+): { owner: string; group: string | null; label: string; full: string } {
+  const group = 'mixer' in info.lane.target ? null : info.group
+  return { owner, group, label: info.label, full: [owner, group, info.label].filter((part): part is string => part !== null).join(' › ') }
+}
+
 // --- the value of a lane at a tick (the engine's rule, AM-2) -----------------------------------------
 
 /**
