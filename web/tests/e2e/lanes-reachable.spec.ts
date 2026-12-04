@@ -152,6 +152,14 @@ test('Fold all automation lanes and Open them again, from the More menu, the key
   await page.keyboard.press('Enter')
   await expect(lanes).toHaveCount(2)
 
+  // The keyboard on a lane when the lanes fold goes to the track's row, not to the page.
+  await lanes.first().getByTestId('arr-lane-delete').focus()
+  await page.keyboard.press('Alt+Shift+KeyA')
+  await expect(lanes).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid=track-header]') !== null)).toBe(true)
+  await page.keyboard.press('Alt+Shift+KeyA')
+  await expect(lanes).toHaveCount(2)
+
   // A lane deleted says so, and says that Undo brings it back (the crosses of the lanes in sight).
   await lanes.first().getByTestId('arr-lane-delete').click()
   await expect(lanes).toHaveCount(1)

@@ -2649,10 +2649,14 @@
       )
   }
   /** The lanes shown by the owners in `owners`, counted (the number the announcement gives). */
-  const laneCount = (owners: Iterable<string>) =>
-    [...owners].reduce((n, id) => n + Object.keys(allEntries.find((e) => e.id === id)?.track.automation ?? {}).length, 0)
-  /** The owners whose lanes are on screen: open, and not folded. */
-  const shownOwners = $derived([...open].filter((id) => !folded.has(id) && allEntries.some((e) => e.id === id)))
+  const laneCount = (owners: Iterable<string>) => [...owners].reduce((n, id) => n + lanesIn(id), 0)
+  /** The lanes an owner shows when it is open: the ones the page can draw (a lane whose parameter is gone is in the project, not on screen). */
+  const lanesIn = (id: string) => {
+    const entry = allEntries.find((e) => e.id === id)
+    return entry ? lanesOf(entry.track, labels).length : 0
+  }
+  /** The owners whose lanes are on screen: open, not folded, with at least one lane to show. */
+  const shownOwners = $derived([...open].filter((id) => !folded.has(id) && lanesIn(id) > 0))
   /**
    * Folds every open automation lane (#1095), so that the tracks stay in reach whatever the number of lanes, or opens again
    * the ones that fold closed when none is open. Page state, like the chevron of a track: nothing is written to the project.
@@ -3521,10 +3525,13 @@
   // A track folds while its lanes are in use (the chevron, the key, an agent's `view.fold_track`, #198): what was selected,
   // typed or dragged there is let go, as out of reach; the keyboard goes to the track's name.
   $effect.pre(() => {
-    if (folded.size === 0) return
+    // The lanes of a track that folds, or whose lanes close (the chevron, Fold all automation lanes), are out of reach (#1095).
+    const folds = folded
+    const opened = open
+    const hidden = (id: string) => folds.has(id) || !opened.has(id)
     untrack(() => {
       const trackOf = (lane: string) => allEntries.find((e) => lane in e.track.automation)?.id ?? ''
-      const gone = (at: { lane: string } | null) => at !== null && folded.has(trackOf(at.lane))
+      const gone = (at: { lane: string } | null) => at !== null && hidden(trackOf(at.lane))
       if (gone(autoPick)) autoPick = null
       if (gone(hover)) hover = null
       // A field or a dialog that closes with the lane held the keyboard, outside of the rows: it goes to the same name.
@@ -3538,7 +3545,7 @@
       if (!(active instanceof HTMLElement) || !(typed || stage?.contains(active) || heads?.contains(active))) return
       const lane = active.dataset.pointLane ?? active.closest<HTMLElement>('[data-lane]')?.dataset.lane
       const owner = typed ?? (lane !== undefined ? trackOf(lane) : active.closest<HTMLElement>('[data-track]')?.dataset.track)
-      if (!owner || !folded.has(owner)) return
+      if (!owner || !hidden(owner)) return
       const back = () => {
         // Only when the keyboard is nowhere: on the page, or in a dialog that closed.
         const now = document.activeElement
