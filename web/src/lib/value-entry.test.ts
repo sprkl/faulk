@@ -13,6 +13,7 @@ import {
   parseQuantity,
   shiftAmount,
   shiftParam,
+  takesNegative,
 } from './value-entry'
 
 const param = (over: Record<string, unknown>) =>
@@ -223,6 +224,20 @@ describe('degrees and octaves (#686)', () => {
     expect(parseParam(degrees, '3 ms')).toBeNull()
     expect(parseParam(depth, '2 st')).toBeNull()
     expect(parseParamEntry(depth, '9 oct')).toEqual({ value: 5, limit: 5 })
+  })
+})
+
+describe('what takes a negative value (#1088)', () => {
+  it('is a gain, a decibel parameter, or any range that goes below 0', () => {
+    expect(takesNegative(gain)).toBe(true)
+    expect(takesNegative(param({ unit: 'decibels', min: 0, max: 24 }))).toBe(true)
+    expect(takesNegative(steps)).toBe(true)
+    expect(takesNegative(param({ unit: 'none', min: -1, max: 1 }))).toBe(true)
+  })
+  it('is not a frequency, a time, a percentage or a choice', () => {
+    for (const p of [hertz, seconds, level, ratio, param({ unit: 'none', min: 0, max: 3, step: 1, values: ['a', 'b', 'c', 'd'] })]) {
+      expect(takesNegative(p)).toBe(false)
+    }
   })
 })
 
