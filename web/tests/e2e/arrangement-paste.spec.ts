@@ -112,7 +112,7 @@ test('Ctrl+Shift+V pastes a linked copy on the same track, and refuses to take o
   await clipAt(page, 0, 1)
   await focusClip(page, 0, 1)
   await page.keyboard.press('Control+c')
-  await expect(said).toHaveText(/^Copied: 1 clips/)
+  await expect(said).toHaveText(/^Copied: 1 clip,/)
 
   // On another track a linked copy is refused: a clip belongs to its track.
   await selectTrack(page, 1)
@@ -125,7 +125,7 @@ test('Ctrl+Shift+V pastes a linked copy on the same track, and refuses to take o
   // On its own track, at the playhead (bar 1): a new placement of the same clip, which both then say they share.
   await selectTrack(page, 0)
   await page.keyboard.press('Control+Shift+v')
-  await expect(said).toHaveText(/^Pasted: 1 clips at bar 1/)
+  await expect(said).toHaveText(/^Pasted: 1 clip at bar 1/)
   await expect.poll(() => layout(page)).toBe('0@0 0@3840')
   expect(await done(page)).toBe(before + 1)
   await expect(page.locator('[data-testid=arr-item]').first()).toHaveAttribute('aria-label', /linked/)
@@ -133,7 +133,7 @@ test('Ctrl+Shift+V pastes a linked copy on the same track, and refuses to take o
   // The independent paste on another track makes a clip of its own.
   await selectTrack(page, 2)
   await page.keyboard.press('Control+v')
-  await expect(said).toHaveText(/^Pasted: 1 clips at bar 1/)
+  await expect(said).toHaveText(/^Pasted: 1 clip at bar 1/)
   await expect.poll(() => layout(page)).toBe('0@0 0@3840 2@0')
   await page.keyboard.press('Control+z')
   await expect.poll(() => layout(page)).toBe('0@0 0@3840')
@@ -158,8 +158,16 @@ test('Ctrl+V pastes at the free cursor, on its track and its bar, when the curso
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Shift+ArrowRight')
   await page.keyboard.press('Control+v')
-  await expect(said).toHaveText(/^Pasted: 1 clips at bar 2/)
+  await expect(said).toHaveText(/^Pasted: 1 clip at bar 2/)
   await expect.poll(() => layout(page)).toBe('0@0 1@3840')
+
+  // The menu of an empty part pastes there: track 3, bar 3.
+  const stage = page.getByTestId('arr-stage')
+  const box = (await stage.boundingBox())!
+  const ppt = Number(await stage.getByTestId('timegrid').getAttribute('data-px-per-tick'))
+  await page.mouse.click(box.x + (2 * BAR + BAR / 2) * ppt, box.y + RULER + 2 * LANE + LANE / 2, { button: 'right' })
+  await page.getByTestId('context-menu').getByText('Paste here', { exact: true }).click()
+  await expect.poll(() => layout(page)).toBe('0@0 1@3840 2@7680')
 
   expect(errors).toEqual([])
 })

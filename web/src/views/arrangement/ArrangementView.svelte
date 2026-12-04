@@ -2198,7 +2198,7 @@
       id,
       from.map((b) => b.id),
     )
-    announce(t('arrangement.saidBoard', { n: from.length }))
+    announce(from.length === 1 ? t('arrangement.saidBoardOne') : t('arrangement.saidBoard', { n: from.length }))
   }
 
   /** Whether the free cursor has the keyboard on a track's row: a paste then goes where it stands. */
@@ -2248,7 +2248,8 @@
     if (fresh.length === 0) return
     picked = new Set(fresh.map((b) => b.id))
     select(entries[top + landing.shift]!.id)
-    announce(t('arrangement.saidPasted', { n: fresh.length, bar: barNumberOf(meter, at.tick) }))
+    const said_ = { n: fresh.length, bar: barNumberOf(meter, at.tick) }
+    announce(fresh.length === 1 ? t('arrangement.saidPastedOne', said_) : t('arrangement.saidPasted', said_))
     const first = [...fresh].sort((x, y) => x.start - y.start)[0]
     if (first && keyboard) void focusItem(first.id)
   }
