@@ -77,6 +77,65 @@ fn the_switches_keep_a_fixed_capacity_and_answer_by_frame() {
     assert_eq!(none.scale_at(500), START);
 }
 
+/// A sub-block's view of the switches (#1107): the ones inside it, from its own first frame,
+/// the key in force at its first frame as its starting scale.
+#[test]
+fn a_window_keeps_the_switches_inside_it_from_its_own_first_frame() {
+    let set = |i: u16| PitchSet::from_bits(1 << i);
+    let mut s = ScaleSwitches::NONE;
+    for (frame, i) in [(10, 1), (20, 2), (30, 3)] {
+        s.push(frame, set(i));
+    }
+    let t = DeviceTransport {
+        scale: START,
+        scale_switches: s,
+        position_ticks: 12.5,
+        ..DeviceTransport::default()
+    };
+    // Whole block: the same answers.
+    let w = assert_no_alloc(|| t.window(0, 40));
+    for f in 0..40 {
+        assert_eq!(w.scale_at(f), t.scale_at(f), "frame {f}");
+    }
+    assert_eq!(w.position_ticks, 12.5, "the rest is copied");
+    // A sub-block from a switch: that switch is its starting scale, the next ones shifted.
+    let w = t.window(20, 40);
+    assert_eq!(w.scale, set(2));
+    assert_eq!(w.scale_switches.len(), 1);
+    for f in 0..20 {
+        assert_eq!(w.scale_at(f), t.scale_at(20 + f), "frame {f} from 20");
+    }
+    // Between two switches: the one before is the start, the one at its end is left out.
+    let w = t.window(12, 30);
+    assert_eq!(w.scale, set(1));
+    assert_eq!(w.scale_switches.len(), 1);
+    assert_eq!(w.scale_at(7), set(1));
+    assert_eq!(w.scale_at(8), set(2));
+    // Before the first switch: the block's scale.
+    assert_eq!(t.window(0, 10).scale, START);
+    assert!(t.window(0, 10).scale_switches.is_empty());
+    // Empty, inverted or past the end: no switch, the key in force at `from`.
+    assert!(t.window(25, 25).scale_switches.is_empty());
+    assert!(t.window(35, 5).scale_switches.is_empty());
+    assert_eq!(t.window(35, 5).scale, set(3));
+    assert_eq!(t.window(usize::MAX, usize::MAX).scale, set(3));
+    // A full array keeps its order through a window.
+    let mut full = ScaleSwitches::NONE;
+    for i in 0..ScaleSwitches::CAPACITY as u32 {
+        full.push(5 + i * 5, set(i as u16));
+    }
+    let t = DeviceTransport {
+        scale: START,
+        scale_switches: full,
+        ..DeviceTransport::default()
+    };
+    let w = t.window(7, 100);
+    assert_eq!(w.scale_switches.len(), ScaleSwitches::CAPACITY - 1);
+    for f in 0..93 {
+        assert_eq!(w.scale_at(f), t.scale_at(7 + f), "frame {f} from 7");
+    }
+}
+
 /// Renders blocks of `size` frames and checks that the key an event at each tick would see (the
 /// block's scale and its switches, at the frame the tick lands on) is the key at that tick.
 fn check(
@@ -110,13 +169,36 @@ fn check(
             scale_switches: switches,
             ..DeviceTransport::default()
         };
+        // The sub-blocks the graph hands the devices (#1107): cut at the segments (a loop's
+        // wrap), at the control frames of a moving lane, and anywhere else (a lane's point, a
+        // full event buffer), here every 37th frame.
+        let mut cuts: Vec<usize> = (0..size).step_by(64).chain((0..size).step_by(37)).collect();
+        cuts.extend(segments.iter().map(|seg| seg.offset));
+        cuts.sort_unstable();
+        cuts.dedup();
+        let windows: Vec<DeviceTransport> = cuts
+            .iter()
+            .enumerate()
+            .map(|(i, &from)| {
+                let to = cuts.get(i + 1).copied().unwrap_or(size);
+                assert_no_alloc(|| view.window(from, to))
+            })
+            .collect();
         for seg in &segments {
             for tick in seg.from.0..seg.to.0 {
                 let frame = seg.offset_of(Tick(tick));
+                let key = keys.scale_at(START, tick as f64);
                 assert_eq!(
                     view.scale_at(frame),
-                    keys.scale_at(START, tick as f64),
+                    key,
                     "tick {tick} at frame {frame}, block {size} at {rate} Hz"
+                );
+                let i = cuts.partition_point(|&c| c <= frame) - 1;
+                assert_eq!(
+                    windows[i].scale_at(frame - cuts[i]),
+                    key,
+                    "tick {tick} at frame {frame} of the sub-block from {}, block {size} at {rate} Hz",
+                    cuts[i]
                 );
             }
         }
@@ -168,4 +250,40 @@ fn a_seek_across_a_change_follows_the_key_at_the_new_place() {
     check(44_100, 512, 200, &keys, |s, _| {
         s.playback.cue = Some(Tick(3839));
     });
+}
+
+/// The song of `test_support::key_change` (Lattice on a track crossing a key change, its blocks
+/// cut by a moving lane, by a loop's wrap, by both) through the host at several block sizes,
+/// every block under the allocation detector (#1107). Its sound is checked, natively and in
+/// WASM, by `crates/test-support/tests/it/key_change.rs`.
+#[test]
+fn a_key_change_in_cut_blocks_renders_without_allocating() {
+    use test_support::key_change::{Cuts, song};
+    use test_support::{SAMPLE_RATE, Step, blocks_of};
+    for (lane, looped) in [(true, false), (false, true), (true, true)] {
+        let scenario = song(Cuts { lane, looped });
+        for block in [128, 97, 333] {
+            let (prepare, mut host) = engine::host::channel(SAMPLE_RATE).unwrap();
+            let mut queue = engine::host::StreamQueue::new(prepare);
+            let mut peak = 0.0f32;
+            for step in &scenario.steps {
+                match step {
+                    Step::Push(bytes) => queue.send(bytes).unwrap(),
+                    Step::Render(blocks) => {
+                        for size in blocks_of(*blocks, block) {
+                            queue.flush().unwrap();
+                            let n = assert_no_alloc(|| host.render(size));
+                            peak = host.left()[..n].iter().fold(peak, |p, x| p.max(x.abs()));
+                        }
+                    }
+                }
+            }
+            assert_eq!(queue.prepare().preparer().rejected(), 0);
+            assert_eq!(host.engine().skipped(), 0);
+            assert!(
+                peak > 0.05,
+                "the notes sound: {peak} (lane {lane}, loop {looped}, block {block})"
+            );
+        }
+    }
 }
