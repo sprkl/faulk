@@ -1,6 +1,6 @@
 //! Time-signature changes (#990) through the command layer and the engine: the metronome
 //! clicks every beat of the signature in force and accents each bar start of the meter, the
-//! same natively and in WASM (the render runs under the allocation detector natively); the
+//! same natively and in WASM; the
 //! engine the live stream left equals the one the project's snapshot builds, through an undo.
 //!
 //! The effects whose divisions count bars follow the signature in force and restart at each

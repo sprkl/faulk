@@ -85,7 +85,8 @@
 //!   of the note value (the Echo's ten values, [`super::echo::DIVISION_BEATS`]), cycles counted
 //!   from the start of the song: a given tick always has the same phase, after a seek, in a loop
 //!   and in an export (a note value that divides the bar starts a cycle on every bar line; a
-//!   dotted one, or a whole note in 3/4, does not). The position of a
+//!   dotted one, or a whole note in 3/4, does not; nor does any after a time-signature change
+//!   whose bar line is off the grid of tick 0, which note values keep, #997). The position of a
 //!   frame is `anchor + n * ticks_per_frame` from the block where the LFO took the host's
 //!   position, taken again when the host's position strays by more than [`RESYNC_TICKS`] (a
 //!   seek, a loop's wrap) or the tempo changes: no rounding from block to block, so the block
