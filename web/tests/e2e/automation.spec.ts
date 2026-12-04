@@ -1028,6 +1028,33 @@ test('automation: a lane says which track it belongs to, on screen and to a scre
   expect(seen.errors).toEqual([])
 })
 
+test('automation: two tracks of the same name get lanes that differ by rank (#1080)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const seen = watch(page)
+  await open(page)
+  test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
+  await run(page, { type: 'track.create', kind: 'midi', instrument: 'faulk.osc_synth', name: 'Basse' })
+  await expect(page.getByTestId('arr-track')).toHaveCount(2)
+  const first = (await tracks(page))[0]![0]
+  await run(page, { type: 'track.rename', track: first, name: 'Basse' })
+  for (const index of [0, 1]) {
+    await page.getByTestId('arr-automation-toggle').nth(index).click()
+    await page.getByTestId('arr-add-lane').nth(index).selectOption({ label: 'Volume' })
+    await expect(page.getByTestId('arr-lane')).toHaveCount(index + 1)
+  }
+  const heads = page.getByTestId('arr-lane')
+  await expect(heads.nth(0)).toHaveAttribute('aria-label', 'Automation of Basse › Volume')
+  await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse (2) › Volume')
+  await expect(heads.nth(1).locator('.lane-name')).toHaveAttribute('title', 'Basse (2) › Volume')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse (2)')
+  // Renaming one of them removes the rank, on screen too.
+  await run(page, { type: 'track.rename', track: first, name: 'Contrebasse' })
+  await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse › Volume')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse')
+  await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Contrebasse')
+  expect(seen.errors).toEqual([])
+})
+
 for (const lang of ['en', 'fr'] as const) {
   test(`automation: a device lane says track, device and parameter, and the track name is cut first (#1072, ${lang})`, async ({ page }) => {
     test.setTimeout(120_000)
