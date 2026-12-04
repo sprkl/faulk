@@ -2681,7 +2681,10 @@
     const back = [...closedLanes].filter((id) => allEntries.some((e) => e.id === id))
     // What is said is what appears: a folded track keeps its lanes hidden.
     const seen = back.filter((id) => !folded.has(id))
-    if (back.length === 0) return announce(t('automation.saidNoneToOpen'))
+    if (back.length === 0) {
+      closedLanes = new Set()
+      return announce(t('automation.saidNoneToOpen'))
+    }
     open = new Set([...open, ...back])
     closedLanes = new Set()
     announce(t('automation.saidOpenedAll', { n: laneCount(seen) }))
@@ -3475,10 +3478,10 @@
   // and below it (#1095): the view scrolls to its row, never past what it needs. Only a change of selection scrolls, so a wheel or
   // a lane that opens does not pull the view back.
   // The selection the view was last brought to is kept with the view's memory: coming back to the arrangement leaves the scroll where it was left.
-  // A selection made by a press in the stage is not brought into view: the gesture it starts reads the rows at the scroll it began with.
+  // A selection made by a press in the stage (or in a header) is not brought into view: the gesture it starts reads the rows at the scroll it began with.
   let pressing = false
   $effect(() => {
-    const down = (event: PointerEvent) => (pressing = event.target instanceof Node && !!stage?.contains(event.target))
+    const down = (event: PointerEvent) => (pressing = event.target instanceof Node && !!(stage?.contains(event.target) || heads?.contains(event.target)))
     const up = () => (pressing = false)
     window.addEventListener('pointerdown', down, true)
     window.addEventListener('pointerup', up, true)

@@ -96,7 +96,7 @@ test('the tracks stay in reach with lanes open: a selection scrolls its row in, 
   await expect(page.locator(`[data-testid=track-header][data-track="${half}"]`)).toHaveAttribute('aria-current', 'true')
   await expect(page.getByTestId('arr-stage')).toHaveAttribute('data-scroll-y', String(rowTop + 30))
 
-  // Leaving the arrangement and coming back leaves the scroll where it was left, whatever the selection.
+  // Leaving the arrangement and coming back leaves the scroll where it was left (the selection is the same).
   await core(page).run({ type: 'view.select_track', track: first })
   await expect.poll(() => inSight(page, first)).toBe(true)
   const stage = page.getByTestId('arr-stage')
