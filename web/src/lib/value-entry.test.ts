@@ -228,14 +228,21 @@ describe('degrees and octaves (#686)', () => {
 })
 
 describe('what takes a negative value (#1088)', () => {
-  it('is a gain, a decibel parameter, or any range that goes below 0', () => {
+  it('is a gain, or any range that goes below 0', () => {
     expect(takesNegative(gain)).toBe(true)
-    expect(takesNegative(param({ unit: 'decibels', min: 0, max: 24 }))).toBe(true)
+    expect(takesNegative(param({ unit: 'decibels', min: -24, max: 24 }))).toBe(true)
     expect(takesNegative(steps)).toBe(true)
     expect(takesNegative(param({ unit: 'none', min: -1, max: 1 }))).toBe(true)
   })
-  it('is not a frequency, a time, a percentage or a choice', () => {
-    for (const p of [hertz, seconds, level, ratio, param({ unit: 'none', min: 0, max: 3, step: 1, values: ['a', 'b', 'c', 'd'] })]) {
+  it('is not a frequency, a time, a percentage, a decibel range from 0 up (a makeup) or a choice', () => {
+    for (const p of [
+      hertz,
+      seconds,
+      level,
+      ratio,
+      param({ unit: 'decibels', min: 0, max: 24 }),
+      param({ unit: 'none', min: 0, max: 3, step: 1, values: ['a', 'b', 'c', 'd'] }),
+    ]) {
       expect(takesNegative(p)).toBe(false)
     }
   })

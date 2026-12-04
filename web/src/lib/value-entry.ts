@@ -141,13 +141,13 @@ export function parseParamEntry(p: ParamDescriptor, text: string): ParamEntry | 
 }
 
 /**
- * Whether a parameter can take a negative value (#1088): a gain (its text is in dB, "-9" is a level), a pan or any parameter whose
- * range goes below 0 (semitones, cents, bipolar amounts). On such a parameter a text typed on an automation point is always a value;
+ * Whether a parameter can take a negative value (#1088): a gain (its text is in dB, "-9" is a level) or any parameter whose
+ * range goes below 0 (semitones, cents, bipolar amounts). A decibel parameter from 0 up (a makeup) never does. On such a parameter a text typed on an automation point is always a value;
  * a shift (`shiftAmount`) is for the others (a hertz, a percent, a millisecond), where a sign cannot be part of a value.
  */
 export function takesNegative(p: ParamDescriptor): boolean {
   const unit: string = p.unit
-  return unit === 'gain' || unit === 'decibels' || p.min < 0
+  return unit === 'gain' || p.min < 0
 }
 
 /**

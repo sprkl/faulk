@@ -68,6 +68,7 @@ const TEXT = {
     limited: 'Limited to 6.0 dB',
     set: 'Point set to −4.5 dB',
     setMany: '4 points set to',
+    hint: '↑ and ↓ shift the point, Shift for a big step',
     fine: '-4.5',
   },
   fr: {
@@ -77,6 +78,7 @@ const TEXT = {
     limited: 'Limité à 6.0 dB',
     set: 'Point mis à −4.5 dB',
     setMany: '4 points mis à',
+    hint: '↑ et ↓ décalent le point, Maj pour un grand pas',
     fine: '-4,5',
   },
 } as const
@@ -132,7 +134,7 @@ for (const lang of ['en', 'fr'] as const) {
     expect(await values(page)).toEqual([0, -3, -12, -18])
     await expect(point(page, 2 * BAR)).toBeFocused()
 
-    // A shift or a value past the range is brought back to the bound, and the editor says so.
+    // A value past the range is brought back to the bound, and the editor says so.
     await point(page, 0).focus()
     await page.keyboard.press('Enter')
     await field(page).fill('+20')
@@ -170,7 +172,7 @@ for (const lang of ['en', 'fr'] as const) {
     await field(page).press('Enter')
     expect(await values(page)).toEqual([2, -3, -12, -18])
 
-    // The four points selected (Ctrl+A on the lane): Enter opens one field for all of them, a shift moves each, one undo gives them back.
+    // The four points selected (Ctrl+A on the lane): Enter opens one field for all of them, a value sets each, one undo gives them back.
     await run(page, { type: 'automation.points.update', lane: await laneId(page), points: [{ tick: 0, value: 0, shape: 'step' }] })
     const lane = page.getByTestId('arr-lane').first()
     const laneBox = (await lane.boundingBox())!
@@ -241,6 +243,8 @@ for (const lang of ['en', 'fr'] as const) {
 
     await point(page, BAR).focus()
     await page.keyboard.press('Enter')
+    // The field says before any error that the arrows shift.
+    await expect(field(page)).toHaveAttribute('title', TEXT[lang].hint)
     await field(page).fill('-9')
     await field(page).press('Enter')
     await expect(field(page)).toHaveCount(0)

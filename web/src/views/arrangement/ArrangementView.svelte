@@ -2126,12 +2126,13 @@
     const axis = ref.info.axis
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
-    // Several points that differ open an empty field: Enter on it changes nothing, the text is a shift or a value for all of them.
+    // Several points that differ open an empty field: Enter on it changes nothing, the text is a value for all of them (a shift too, on a parameter that never goes negative).
     const shared = group.length > 0 && group.every((p) => p.value === group[0]!.value) ? group[0]!.value : null
     const initial = e.fresh ? (e.initial ?? '') : shared !== null ? axis.format(shared) : ''
     const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
     return {
       initial,
+      hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
       howTo: e.fresh ? undefined : t(axis.signed ? 'automation.pointInvalidSigned' : 'automation.pointInvalid', { example }),
     }
@@ -4071,6 +4072,7 @@
             initial={pointField?.initial ?? ''}
             label={pointField?.label ?? ''}
             howTo={pointField?.howTo}
+            hint={pointField?.hint}
             fresh={editing.fresh === true}
             commit={commitValue}
             onclose={(refocus) => {

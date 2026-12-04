@@ -19,6 +19,7 @@
     typed = false,
     fresh = false,
     howTo,
+    hint,
   }: {
     /** The control the field belongs to: it sits under it. */
     anchor: HTMLElement
@@ -45,6 +46,8 @@
      * a wider field, until the next keystroke.
      */
     howTo?: string
+    /** What to know before typing (#1088), as the field's tooltip and description; the error says it again when the text is unreadable. */
+    hint?: string
   } = $props()
 
   const { ui } = useStores()
@@ -137,6 +140,7 @@
     spellcheck="false"
     aria-label={ui.t('controls.field', { name: label })}
     aria-invalid={invalid}
+    title={hint}
     data-testid="value-input"
     oninput={() => {
       invalid = false
