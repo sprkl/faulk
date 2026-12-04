@@ -16,6 +16,7 @@ import { browserExportDeps } from '../export/browser'
 import { RenderAnalyzer } from '../agents/levels'
 import { LevelReadings } from '../measure/level-readings.svelte'
 import { sortedTracks, trackLabel } from '../project/tracks'
+import { songEndOf } from '../../views/arrangement/arrangement'
 import { browserDeps } from '../storage/browser'
 import { ProjectStorage, type StorageDeps } from '../storage/storage.svelte'
 import { AutomatedValues } from './automated.svelte'
@@ -172,6 +173,10 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
     measure: (fromBar, toBar, signal) => dispatcher.measureLevel(fromBar, toBar, signal),
     busy: () => dispatcher.renderBusy(),
     ready: () => engine.started && project.view !== null,
+    context: () => {
+      const view = project.view
+      return view ? { meter: view.project.meter, loop: view.project.transport.loop_region ?? null, songEnd: songEndOf(view.project) } : null
+    },
     // Named as the track list names them (a track with no name of its own is "Track 2").
     mixState: () => {
       const view = project.view

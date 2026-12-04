@@ -1771,7 +1771,7 @@ impl Graph {
                 frames: (to - from) as u32,
                 transport: Transport {
                     position_ticks: position,
-                    ..ctx.transport
+                    ..ctx.transport.window(from, to)
                 },
                 ..*ctx
             };
@@ -3009,11 +3009,13 @@ fn render_track(
         if let Some(t) = audio_track.as_mut() {
             render_audio(audio, aio, t, step, from, to, left, right);
         }
+        // The devices run the sub-block from their frame 0: its key changes are counted from
+        // `from` (#1107).
         let sub = BlockCtx {
             frames: (to - from) as u32,
             transport: Transport {
                 position_ticks: position,
-                ..ctx.transport
+                ..ctx.transport.window(from, to)
             },
             ..*ctx
         };
@@ -3375,8 +3377,11 @@ fn run_chain(
     let mut stream = Stream::Input;
     let mut instrument = false;
     let slots = devices.len();
+    // The paused slots run the frames from `skip` on from their frame 0, their events moved
+    // back by `skip`: so are the key changes (#1107).
     let paused_ctx = BlockCtx {
         frames: all.saturating_sub(pass.skip) as u32,
+        transport: block_ctx.transport.window(pass.skip, all),
         ..*block_ctx
     };
     // One past the last slot too: a device that left the last slot may fade out after it.

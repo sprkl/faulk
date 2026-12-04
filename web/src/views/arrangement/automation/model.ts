@@ -291,9 +291,42 @@ export function lanesOf(track: Pick<Track, 'devices' | 'automation'>, labels: La
 export function laneName(
   owner: string,
   info: Pick<LaneInfo, 'lane' | 'group' | 'label'>,
-): { owner: string; group: string | null; label: string; full: string } {
+  rank = 1,
+): { owner: string; rank: string; group: string | null; label: string; full: string } {
   const group = 'mixer' in info.lane.target ? null : info.group
-  return { owner, group, label: info.label, full: [owner, group, info.label].filter((part): part is string => part !== null).join(' › ') }
+  const suffix = rankSuffix(rank)
+  return {
+    owner,
+    rank: suffix,
+    group,
+    label: info.label,
+    full: [owner + suffix, group, info.label].filter((part): part is string => part !== null).join(' › '),
+  }
+}
+
+/** " (2)" for the second owner of a name, "" for the first (#1080). */
+const rankSuffix = (rank: number): string => (rank > 1 ? ` (${rank})` : '')
+
+/**
+ * The names that tell lanes' owners apart (#1080): the names in arrangement order, where an owner that shares its name with an
+ * earlier one takes its rank among them ("Basse", "Basse (2)"). The first keeps its name; the track's own name is untouched.
+ */
+export function ownerNames(names: readonly string[]): { name: string; rank: number }[] {
+  const taken = new Set(names)
+  const last = new Map<string, number>()
+  return names.map((name) => {
+    let rank = last.get(name) ?? 0
+    if (rank === 0) {
+      last.set(name, 1)
+      return { name, rank: 1 }
+    }
+    // A rank whose text another owner already bears ("Basse (2)" as a real name) is skipped, so no two labels collide.
+    do rank++
+    while (taken.has(name + rankSuffix(rank)))
+    last.set(name, rank)
+    taken.add(name + rankSuffix(rank))
+    return { name, rank }
+  })
 }
 
 // --- the value of a lane at a tick (the engine's rule, AM-2) -----------------------------------------
