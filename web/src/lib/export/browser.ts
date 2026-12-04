@@ -79,5 +79,7 @@ export const browserExportDeps: ExportDeps = {
     return new Worker(new URL('./export-worker.ts', import.meta.url), { type: 'module' })
   },
   engineModule: () => fetch(wasmUrl).then((response) => response.arrayBuffer()),
+  // Without the API (an older browser), the click is taken as still fresh: the dialog is tried.
+  hasGesture: () => (navigator as Navigator & { userActivation?: { isActive: boolean } }).userActivation?.isActive ?? true,
   now: () => performance.now(),
 }

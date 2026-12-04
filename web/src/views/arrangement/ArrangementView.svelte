@@ -61,7 +61,6 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
-  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -617,10 +616,15 @@
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
-  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  // The level panel's fields follow the time selection (#1087); the arrangement leaving gives them back to the loop and the song.
+  $effect(() => {
+    const sel = timeSel
+    untrack(() => stores.levelReadings.select(sel))
+  })
+  onDestroy(() => stores.levelReadings.release())
+  /** "Measure level" (#201): the bars of the level panel's fields (the time selection, else the loop, else the song, until typed over). */
   function measureLevel() {
-    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
-    void stores.levelReadings.measure(fromBar, toBar)
+    void stores.levelReadings.measureChosen()
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1328,10 +1332,7 @@
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'measure') {
-        // A held key measures once.
-        if (!event.repeat) measureLevel()
-      } else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
