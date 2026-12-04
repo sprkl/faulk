@@ -158,7 +158,8 @@ domain! {
     /// the owner, at the safety limit of lanes, or when a point is not valid. Undo:
     /// `automation.lane.delete`. On a lane of a choice or whole-number parameter (a division, a
     /// type, an octave count: a plain number moving by whole steps with a range of at most 15) a
-    /// call stores every point as `step` (`automation.points.add`); only an undo keeps the shapes.
+    /// call stores every point as `step`, with its value as the nearest option
+    /// (`automation.points.add`); only an undo keeps the shapes and values.
     "automation.lane.restore" (kind = "edit", undo = "inverse", destructive = false)
     LaneRestore {
         /// The track that owns the lane; absent for the master.
@@ -244,8 +245,9 @@ domain! {
     /// undo gives back the very points that were there; a point at a tick that already holds
     /// one replaces it. A tick in range, a finite value within the parameter's range (a
     /// device parameter's, -96 to +6 dB for a gain, -1 to 1 for a pan) are still required, and
-    /// the safety limits of points. On a lane of a choice or whole-number parameter the shapes
-    /// are stored as `step` (`automation.points.add`). Refused when
+    /// the safety limits of points. On a lane of a choice or whole-number parameter a call
+    /// stores the shapes as `step` and the values as the nearest option (`automation.points.add`),
+    /// and only an undo gives back the very shapes and values. Refused when
     /// a tick is in both lists or twice in one. Undo: `automation.points.restore` with the
     /// points it replaced and the ticks it added.
     "automation.points.restore" (kind = "edit", undo = "inverse", destructive = false)
