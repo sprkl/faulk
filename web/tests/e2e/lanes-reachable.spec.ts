@@ -81,6 +81,16 @@ test('the tracks stay in reach with lanes open: a selection scrolls its row in, 
     await expect(page.locator(`[data-testid=track-header][data-track="${tracks[i]!}"]`)).toHaveAttribute('aria-current', 'true')
     await expect.poll(() => inSight(page, tracks[i]!)).toBe(true)
   }
+
+  // Leaving the arrangement and coming back leaves the scroll where it was left, whatever the selection.
+  await core(page).run({ type: 'view.select_track', track: first })
+  await expect.poll(() => inSight(page, first)).toBe(true)
+  const stage = page.getByTestId('arr-stage')
+  await page.getByTestId('arr-vscrollbar').evaluate((e) => (e.scrollTop = 300))
+  await expect(stage).toHaveAttribute('data-scroll-y', '300')
+  await page.getByTestId('nav-mixer').click()
+  await page.getByTestId('nav-arrangement').click()
+  await expect(page.getByTestId('arr-stage')).toHaveAttribute('data-scroll-y', '300')
   expect(errors).toEqual([])
 })
 
@@ -146,5 +156,13 @@ test('Fold all automation lanes and Open them again, from the More menu, the key
   await lanes.first().getByTestId('arr-lane-delete').click()
   await expect(lanes).toHaveCount(1)
   await expect(page.getByTestId('arr-said')).toContainText('Undo brings it back')
+
+  // The lanes of folded tracks are not on screen: nothing to fold, and it says so; unfolding the tracks brings them back.
+  await page.keyboard.press('Alt+Shift+KeyL')
+  await expect(lanes).toHaveCount(0)
+  await page.keyboard.press('Alt+Shift+KeyA')
+  await expect(page.getByTestId('arr-said')).toContainText('No automation lane is open')
+  await page.keyboard.press('Alt+Shift+KeyL')
+  await expect(lanes).toHaveCount(1)
   expect(errors).toEqual([])
 })

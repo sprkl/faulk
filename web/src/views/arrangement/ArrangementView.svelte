@@ -307,7 +307,7 @@
   // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
-  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; closed?: string[]; mode?: Mode }>('arrangement')
+  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; closed?: string[]; revealed?: string; mode?: Mode }>('arrangement')
   /** The tool (#615), as the piano roll has: Draw makes a drag on the free ground of a MIDI track draw a clip, Select makes it draw a box. Grabbing a clip and a double click work the same in both. */
   type Mode = 'draw' | 'select'
   let mode = $state<Mode>(left?.mode === 'draw' ? 'draw' : 'select')
@@ -315,7 +315,7 @@
   /** No remembered view: the arrangement opens on 16 to 32 bars as soon as it knows its width (#473). */
   let openToFit = !validView(left?.view)
   let scrollY = $state(typeof left?.scrollY === 'number' && Number.isFinite(left.scrollY) ? left.scrollY : 0)
-  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], closed: [...closedLanes], mode }, layoutRev)
+  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], closed: [...closedLanes], revealed, mode }, layoutRev)
   onDestroy(keep)
   $effect(keep)
 
@@ -2317,16 +2317,16 @@
         {
           id: 'more-fold-lanes',
           label: t('automation.menu.foldAll'),
-          shortcut: open.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
-          disabled: open.size === 0,
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          disabled: shownOwners.length === 0,
           separator: true,
           run: foldLanesAll,
         },
         {
           id: 'more-open-lanes',
           label: t('automation.menu.openAll'),
-          shortcut: open.size === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
-          disabled: open.size > 0 || closedLanes.size === 0,
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          disabled: shownOwners.length > 0 || closedLanes.size === 0,
           run: openLanesAgain,
         },
         // Every track at once (#198).
@@ -2651,18 +2651,22 @@
   /** The lanes shown by the owners in `owners`, counted (the number the announcement gives). */
   const laneCount = (owners: Iterable<string>) =>
     [...owners].reduce((n, id) => n + Object.keys(allEntries.find((e) => e.id === id)?.track.automation ?? {}).length, 0)
+  /** The owners whose lanes are on screen: open, and not folded. */
+  const shownOwners = $derived([...open].filter((id) => !folded.has(id) && allEntries.some((e) => e.id === id)))
   /**
    * Folds every open automation lane (#1095), so that the tracks stay in reach whatever the number of lanes, or opens again
    * the ones that fold closed when none is open. Page state, like the chevron of a track: nothing is written to the project.
    */
   function foldLanesAll() {
-    if (open.size > 0) {
-      closedLanes = new Set([...open].filter((id) => allEntries.some((e) => e.id === id)))
-      const n = laneCount(open)
-      open = new Set()
+    if (shownOwners.length > 0) {
+      closedLanes = new Set(shownOwners)
+      const n = laneCount(shownOwners)
+      // The lanes of a folded track are not on screen: they stay open for its unfolding.
+      open = new Set([...open].filter((id) => folded.has(id)))
       autoPick = null
       announce(t('automation.saidFoldedAll', { n }))
-    } else openLanesAgain()
+    } else if (closedLanes.size > 0) openLanesAgain()
+    else announce(t('automation.saidNoneOpen'))
   }
   /** Opens again the lanes that "Fold all automation lanes" closed (the owners that are gone are let go). */
   function openLanesAgain() {
@@ -3460,7 +3464,8 @@
   // The track that takes the selection (a key, a click, the mixer, an agent) is brought into the window whatever the lanes open above
   // and below it (#1095): the view scrolls to its row, never past what it needs. Only a change of selection scrolls, so a wheel or
   // a lane that opens does not pull the view back.
-  let revealed: string | undefined
+  // The selection the view was last brought to is kept with the view's memory: coming back to the arrangement leaves the scroll where it was left.
+  let revealed: string | undefined = typeof left?.revealed === 'string' ? left.revealed : undefined
   $effect(() => {
     const id = project.selected?.id
     const room = stageH - RULER_HEIGHT
@@ -3495,7 +3500,7 @@
     scrollY = clampScrollY(element.scrollTop, layout.total, stageH)
   }
 
-  // A focus in the headers brings its row into view, up as well as down (the column cannot scroll up on its own: it is moved by an offset).
+  // A focus in the headers brings its row into view, up as well as down (the column scrolls by its own `scrollTop`, which `onHeadsScroll` turns into the view's scroll).
   function onHeadsFocus(event: FocusEvent) {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
@@ -4382,7 +4387,7 @@
     border-right: 1px solid var(--fk-line);
     background: var(--fk-surface);
   }
-  /* Moved by its offset, not a transform: a transform would hold the rows' fixed layers (the volume field) inside the column. */
+  /* Scrolled by the column's `scrollTop`, not a transform: a transform would hold the rows' fixed layers (the volume field) inside the column. */
   .slide {
     position: relative;
   }
