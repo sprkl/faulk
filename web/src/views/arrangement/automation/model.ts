@@ -12,6 +12,7 @@ import {
   valueAt as deviceValueAt,
   formatValue,
   isChoice,
+  isDiscrete,
   type DeviceDescriptor,
   type ParamDescriptor,
 } from '../../../lib/devices'
@@ -98,8 +99,21 @@ export interface Axis {
   log?: KnobLog
   /** The value a typed text means, with the bound it was limited to when the text went past the range (#421); null when unreadable. */
   parse: (text: string) => AxisEntry | null
+  /**
+   * A choice or whole-number parameter (#984, `isDiscrete`): no value lies between two options, so its lane only holds. Every
+   * transition is a step, whatever shape a point stores (the engine plays any curve as a step), and only the step is offered.
+   */
+  steps?: boolean
+  /** The named options of a choice parameter, in order, as the interface shows them; absent for any other. */
+  options?: readonly AxisOption[]
   /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
   shift: (value: number, amount: number) => AxisEntry
+}
+
+/** One option of a choice parameter: its value and its label in the language of the interface. */
+export interface AxisOption {
+  value: number
+  label: string
 }
 
 /** What a typed text means on an axis: the value (kept to the range and step) and, when the text went past the range, the bound reached. */
@@ -108,8 +122,22 @@ export interface AxisEntry {
   limit?: number
 }
 
+/** A label compared as the field does: case, accents and spaces around and inside left aside. */
+export const sameLabel = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
 function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels: Labels): Axis {
+  const options: AxisOption[] | undefined = isChoice(param)
+    ? param.values.map((key, i) => ({ value: param.min + i * (param.step || 1), label: labels.choice(descriptor, key) }))
+    : undefined
   return {
+    ...(options ? { options } : {}),
+    ...(isDiscrete(param) ? { steps: true } : {}),
     pos: (value) => devicePosition(param, value),
     at: (position) => deviceValueAt(param, position),
     clamp: (value) => snapDevice(param, value),
@@ -124,7 +152,12 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
       }
       return formatValue(param, value)
     },
-    parse: (text) => parseParamEntry(param, text),
+    // The label as shown ("1/16", "Triplet") first, then the number (its rank, or the value of a whole-number parameter).
+    parse: (text) => {
+      const wanted = sameLabel(text)
+      const named = options?.find((o) => sameLabel(o.label) === wanted)
+      return named ? { value: named.value } : parseParamEntry(param, text)
+    },
     shift: (value, amount) => shiftParam(param, value, amount),
   }
 }
@@ -187,6 +220,15 @@ export function axisOf(track: Pick<Track, 'devices'>, target: AutomationTarget, 
 export interface KnobLog {
   min: number
   max: number
+}
+
+/** Whether a lane's target is a choice or whole-number parameter of a track's device (#984): its lane only holds (`Axis.steps`). */
+export function stepsOf(track: Pick<Track, 'devices'>, target: AutomationTarget): boolean {
+  if ('mixer' in target) return false
+  const param = chainOf(track)
+    .find((e) => e.id === target.device.device)
+    ?.descriptor?.params.find((p) => p.key === target.device.param)
+  return param !== undefined && isDiscrete(param)
 }
 
 /** The logarithmic knob of a lane's target on a track, if its parameter has one (the engine's `Knob`, found the same way). */
@@ -296,14 +338,14 @@ export function laneName(
  * the earlier value held (`step`), or that line warped in time (`ease_in`, `ease_out`, `smooth`, #881: `segmentValue`). The
  * shape of a point is that of the transition that follows it.
  */
-export function valueAt(points: readonly LanePoint[], tick: number, target: AutomationTarget, log?: KnobLog): number | null {
+export function valueAt(points: readonly LanePoint[], tick: number, target: AutomationTarget, log?: KnobLog, steps = false): number | null {
   if (points.length === 0 || !Number.isFinite(tick)) return null
   const next = lowerBound(points, Math.floor(tick) + 1)
   // `next` is the first point after the tick; the one before it is the last point reached.
   if (next === 0) return points[0]!.value
   const a = points[next - 1]!
   const b = points[next]
-  if (!b || a.shape === 'step' || b.tick === a.tick) return a.value
+  if (!b || a.shape === 'step' || steps || b.tick === a.tick) return a.value
   return segmentValue(a, b, (tick - a.tick) / (b.tick - a.tick), target, log)
 }
 

@@ -289,10 +289,10 @@ fn a_value_is_rounded_to_the_step_of_its_parameter() {
     assert_eq!(
         values(&s, &f.track, &mute),
         [
-            (0, 1.0, Shape::Linear),
-            (1, 0.0, Shape::Linear),
-            (2, 1.0, Shape::Linear),
-            (3, 0.0, Shape::Linear)
+            (0, 1.0, Shape::Step),
+            (1, 0.0, Shape::Step),
+            (2, 1.0, Shape::Step),
+            (3, 0.0, Shape::Step)
         ]
     );
     // A continuous parameter is clamped to its range.
@@ -1886,4 +1886,150 @@ fn the_master_lanes_count_in_the_safety_limits_of_lanes() {
     let before = s.project.counts().lanes;
     go(&mut s, &master_create(gain_target()));
     assert_eq!(s.project.counts().lanes, before + 1);
+}
+
+// ---------------------------------------------------------------- choice and integer lanes (#984)
+
+/// A lane on `mute` (a 0 or 1 choice) of the test effect, and one on its continuous `gain`.
+fn mute_and_gain() -> (State, Context, TrackId, LaneId, LaneId) {
+    let f = fx();
+    let mut s = f.state.clone();
+    let mut ctx = more_context();
+    let mute = create(
+        &mut s,
+        &mut ctx,
+        &f.track,
+        device_target(&f.chain.b, "mute"),
+    );
+    let gain = create(
+        &mut s,
+        &mut ctx,
+        &f.track,
+        device_target(&f.chain.b, "gain"),
+    );
+    (s, ctx, f.track, mute, gain)
+}
+
+#[test]
+fn a_point_on_a_choice_or_integer_lane_is_a_step_whatever_the_shape_asked() {
+    let (mut s, mut ctx, track, mute, gain) = mute_and_gain();
+    for shape in [Shape::Linear, Shape::EaseIn, Shape::EaseOut, Shape::Smooth] {
+        let p = pt(0, 1.0, shape);
+        add(&mut s, &mut ctx, &mute, vec![p]);
+        assert_eq!(
+            values(&s, &track, &mute),
+            [(0, 1.0, Shape::Step)],
+            "{shape:?}"
+        );
+        // The same point asked again is no change, and an update to a curve stays a step.
+        let again = a(automation::Command::PointsAdd {
+            lane: mute.clone(),
+            points: vec![pt(0, 1.0, shape)],
+        });
+        let out = commands::run(&again, &mut s, &mut ctx).unwrap();
+        assert!(matches!(out.undo, Undo::None), "{shape:?}");
+        let upd = a(automation::Command::PointsUpdate {
+            lane: mute.clone(),
+            points: vec![pt(0, 1.0, shape)],
+        });
+        let out = commands::run(&upd, &mut s, &mut ctx).unwrap();
+        assert!(matches!(out.undo, Undo::None), "{shape:?}");
+        assert_eq!(values(&s, &track, &mute), [(0, 1.0, Shape::Step)]);
+        commands::run(
+            &a(automation::Command::PointsRemove {
+                lane: mute.clone(),
+                ticks: vec![Tick(0)],
+            }),
+            &mut s,
+            &mut ctx,
+        )
+        .unwrap();
+    }
+    // A public restore follows the rule too; a continuous lane keeps every shape.
+    commands::run(
+        &a(automation::Command::PointsRestore {
+            lane: mute.clone(),
+            points: vec![pt(0, 0.0, Shape::Linear), pt(5, 1.0, Shape::Smooth)],
+            remove: vec![],
+            exact: false,
+        }),
+        &mut s,
+        &mut ctx,
+    )
+    .unwrap();
+    assert_eq!(
+        values(&s, &track, &mute),
+        [(0, 0.0, Shape::Step), (5, 1.0, Shape::Step)]
+    );
+    add(
+        &mut s,
+        &mut ctx,
+        &gain,
+        vec![pt(0, 0.5, Shape::Smooth), pt(9, 1.5, Shape::Linear)],
+    );
+    assert_eq!(
+        values(&s, &track, &gain),
+        [(0, 0.5, Shape::Smooth), (9, 1.5, Shape::Linear)]
+    );
+}
+
+#[test]
+fn a_curve_a_file_left_on_a_choice_lane_is_undone_exactly_and_added_again_as_a_step() {
+    let (mut s, _ctx, track, mute, _) = mute_and_gain();
+    // A project written before the rule: a linear point on a choice lane.
+    s.project
+        .tracks
+        .get_mut(&track)
+        .unwrap()
+        .automation
+        .get_mut(&mute)
+        .unwrap()
+        .points
+        .insert(
+            Tick(0),
+            AutomationPoint {
+                value: 1.0,
+                shape: Shape::Linear,
+            },
+        );
+    // Removing it and undoing gives the linear point back, as it was.
+    let remove = a(automation::Command::PointsRemove {
+        lane: mute.clone(),
+        ticks: vec![Tick(0)],
+    });
+    let out = go(&mut s, &remove);
+    assert!(values(&s, &track, &mute).is_empty());
+    let Undo::Inverse(inverse) = out.undo else {
+        panic!("an inverse")
+    };
+    go(&mut s, &inverse);
+    assert_eq!(values(&s, &track, &mute), [(0, 1.0, Shape::Linear)]);
+    // Adding the same point again is the step it reads as: nothing changes.
+    let out = go(&mut s, &add_cmd(&mute, vec![pt(0, 1.0, Shape::Linear)]));
+    assert!(matches!(out.undo, Undo::None));
+}
+
+#[test]
+fn which_parameters_are_choices_or_integers_is_the_engine_rule() {
+    // The list the interface mirrors (`web/src/lib/devices.test.ts`): a change here is a change
+    // of what a lane of the parameter can hold.
+    let mut found = Vec::new();
+    for b in commands::device::registry() {
+        let d = b.descriptor;
+        for p in d.params {
+            if p.is_discrete() && p.values.is_empty() {
+                found.push(format!("{}.{}", d.kind, p.key));
+            }
+        }
+    }
+    found.sort();
+    assert_eq!(
+        found,
+        [
+            "faulk.cascade.octaves",
+            "faulk.cascade.repeats",
+            "faulk.scatter.interval"
+        ],
+        "integers without names"
+    );
 }

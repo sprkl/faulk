@@ -153,6 +153,7 @@
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
   import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
+  import { refusedValue } from './automation/hint'
   import { SHAPE_NAMES } from './automation/shapes'
   import { shiftAmount } from '../../lib/value-entry'
   import {
@@ -1899,7 +1900,7 @@
       return
     }
     // The new point takes the curve of the segment it lands in (`shapeAt`), as one added at the keyboard does.
-    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick) })])))
+    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick, ref.info.axis.steps) })])))
       announce(t('automation.saidAdded', { value: ref.info.axis.format(fresh.value), at: atText(fresh.tick) }))
     autoPick = { lane: g.lane, ticks: new Set([fresh.tick]) }
   }
@@ -1915,6 +1916,9 @@
     else inGroup([removePoints(g.lane, plan.remove), addPoints(g.lane, plan.add)])
     autoPick = { lane: g.lane, ticks: new Set(next.map((p) => p.tick)) }
   }
+
+  /** The curves a lane offers: a choice or whole-number parameter only holds (#984), so only the step. */
+  const shapesOf = (lane: string | undefined): readonly Shape[] => (lane !== undefined && laneRefs.get(lane)?.info.axis.steps ? ['step'] : SHAPES)
 
   /** Sets the curve of the selected points. */
   function setCurve(shape: Shape) {
@@ -1956,7 +1960,12 @@
     ui.openMenu(
       event,
       [
-        ...SHAPES.map((shape) => ({ id: `point-${shape}`, label: t(SHAPE_NAMES[shape].menu), testid: `point-menu-${shape}`, run: () => setCurve(shape) })),
+        ...shapesOf(row.lane).map((shape) => ({
+          id: `point-${shape}`,
+          label: t(SHAPE_NAMES[shape].menu),
+          testid: `point-menu-${shape}`,
+          run: () => setCurve(shape),
+        })),
         { id: 'point-delete', label: t('automation.menuDelete'), testid: 'point-menu-delete', separator: true, run: removePicked },
       ],
       t('automation.menu'),
@@ -2090,7 +2099,7 @@
       const value = axis.clamp(parsed!.value)
       limit = parsed!.limit
       // The curve of the segment it lands in: a point inside a held step keeps the hold after it.
-      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick) }]))) {
+      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick, axis.steps) }]))) {
         announce(t('automation.saidAdded', { value: axis.format(value), at }))
         editedTick = e.tick
       }
@@ -2132,7 +2141,7 @@
     return {
       initial,
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
-      howTo: e.fresh ? undefined : t('automation.pointInvalid', { example }),
+      howTo: refusedValue(axis, t, example, !e.fresh),
     }
   })
 
@@ -2321,7 +2330,7 @@
           disabled: entries.length === 0,
           run: () => ui.openMenuAt(box.left, box.bottom + 2, allHeightItems(stores), t('tracks.heightAll')),
         },
-        ...SHAPES.map((shape, i) => ({
+        ...shapesOf(autoSel?.lane).map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
           disabled: !autoSel,
@@ -3106,7 +3115,7 @@
   function laneValue(lane: string, at: number): number | null {
     const ref = laneRefs.get(lane)
     if (!ref) return null
-    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log)
+    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)
     return value === null ? paramValue(ref.trackId, ref.info) : ref.info.axis.clamp(value)
   }
   /** The keys of a point and of a ramp as written on the user's keyboard (they work by position). */
@@ -3187,13 +3196,15 @@
     if (!r || !ref) return
     const axis = ref.info.axis
     const value = axis.clamp(entry.value)
+    // A lane of a choice or whole number only holds: its ramp is a step, and the dialog's curve is not kept (#984).
+    if (axis.steps) shape = 'step'
     const plan = rampPlan(pointsOf(ref.info.lane), { tick: r.head, value: r.from }, { tick: at, value }, shape)
     if (!plan || !run(restorePoints(r.lane, plan.points, plan.remove))) {
       r.back?.focus()
       return
     }
     // The curve is kept for the next ramp, and the playhead goes to the end point: the next segment starts from there (#918).
-    rampShape = shape
+    if (!axis.steps) rampShape = shape
     // Not while it plays: playback would jump away from what is heard.
     if (!running) placeHead(at)
     const said = [
@@ -3269,6 +3280,7 @@
     }
     if (action.kind === 'curve') {
       // C and Shift+C: the next or the previous curve of the list (#881), one `points.update`.
+      if (axis.steps) return announce(t('automation.saidStepsOnly'))
       const shape = nextShape(point.shape, action.direction)
       if (run(updatePoints(lane, [asPoint({ ...point, shape })]))) announce(t('automation.saidCurve', { shape: t(SHAPE_NAMES[shape].word), at: atText(at) }))
       return
@@ -3686,7 +3698,8 @@
           {:else if row.kind === 'lane'}
             {@const ref = laneRefs.get(row.lane ?? '')}
             {#if ref}
-              {@const live = shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log)}
+              {@const live =
+                shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)}
               {@const count = pointsOf(ref.info.lane).length}
               <!-- The group relays the keys of its buttons: I (Insert), R and Right (#769). -->
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->

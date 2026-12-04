@@ -32,6 +32,12 @@
 //!   `ease_out` (fast, then slow) and `smooth` (an S: slow at both ends) follow that same line
 //!   warped in time: at progress `t` of the segment (0 at the point, 1 at the next) they are
 //!   where the line is at `t²`, `t (2 − t)` and `t² (3 − 2t)`.
+//! - A parameter that is a choice or a whole number over a few options (a division, a type, an
+//!   octave count: `engine::device::ParamDescriptor::is_discrete`) has no value between two
+//!   options: its lane only holds. `automation.points.add`, `.update` and `.restore` (and
+//!   `automation.lane.restore`) store every point of such a lane as `step`, whatever shape was
+//!   asked, and the engine plays any curve already stored (an older project) as a step (#984).
+//!   Only an undo gives the shapes back as they were.
 //! - A value is in the parameter's unit and is rounded to its declared step: a device
 //!   parameter is clamped to its range and rounded to its step (as `device.set_param`
 //!   does); a gain point is in dB, -96 to +6, rounded to 0.01 dB (-96 is the lane's silence:
@@ -169,7 +175,10 @@ domain! {
         exact: bool,
     } => {};
 
-    /// Add points to a lane, in one batch (one history entry, all or nothing). Each point
+    /// Add points to a lane, in one batch (one history entry, all or nothing). On a parameter
+    /// that is a choice or a whole number over a few options (a division, a type, an octave
+    /// count) a point is always stored as `step`, whatever `shape` is given: no value lies
+    /// between two options, the lane holds each value until the next point. Each point
     /// is `{tick, value, shape}`: `tick` 0 to 2^40, `value` in the parameter's unit (rounded
     /// to its step; a device parameter is clamped to its range, a gain outside -96..+6 dB or
     /// a pan outside -1..1 is refused), `shape` `linear` (default), `step`, `ease_in` (slow then
@@ -202,7 +211,8 @@ domain! {
     };
 
     /// Change the value or the shape of points of a lane, in one batch (one history entry,
-    /// all or nothing). Each point names the tick of an existing point and gives its new
+    /// all or nothing). On a lane of a choice or whole-number parameter every point stays a
+    /// `step` (`automation.points.add`). Each point names the tick of an existing point and gives its new
     /// `value` (the same rules as `automation.points.add`) and `shape` (`linear`, `step`,
     /// `ease_in`, `ease_out` or `smooth`: to change only the shape, give the value the point
     /// has, as `automation.lane.points` reads it); the position does
@@ -231,7 +241,8 @@ domain! {
     /// undo gives back the very points that were there; a point at a tick that already holds
     /// one replaces it. A tick in range, a finite value within the parameter's range (a
     /// device parameter's, -96 to +6 dB for a gain, -1 to 1 for a pan) are still required, and
-    /// the safety limits of points. Refused when
+    /// the safety limits of points. On a lane of a choice or whole-number parameter the shapes
+    /// are stored as `step` (`automation.points.add`). Refused when
     /// a tick is in both lists or twice in one. Undo: `automation.points.restore` with the
     /// points it replaced and the ticks it added.
     "automation.points.restore" (kind = "edit", undo = "inverse", destructive = false)
@@ -458,6 +469,16 @@ impl Rule {
                 format!("this parameter is {min} to {max}, not {value}"),
             )),
             _ => Ok(value),
+        }
+    }
+
+    /// The shape a point stores for `shape` (#984): a choice or integer parameter has no value
+    /// between two options, so a point on its lane is always a `step`, whatever curve was
+    /// asked; any other lane keeps the shape asked for.
+    fn shape(self, shape: Shape) -> Shape {
+        match self {
+            Self::Param(Some(descriptor)) if descriptor.is_discrete() => Shape::Step,
+            _ => shape,
         }
     }
 
@@ -752,8 +773,16 @@ fn lane_restore(
     if points_in(state).saturating_add(snapshot.points.len()) > caps.points {
         return Err(limit("automation points", caps.points));
     }
+    // A call keeps the rule of a choice or integer lane (#984); only an inverse, which gives
+    // back what the lane held, keeps the shapes as they were.
+    let mut restored = snapshot.clone();
+    if !exact {
+        for point in restored.points.values_mut() {
+            point.shape = rule.shape(point.shape);
+        }
+    }
     if let Some(lanes) = state.project.lanes_mut(owner.as_ref()) {
-        lanes.insert(lane_id.clone(), snapshot.clone());
+        lanes.insert(lane_id.clone(), restored);
     }
     // The snapshot is data from outside: the whole project must stay valid with it (ticks
     // in range, finite values, a gain or a pan in its range). A refusal takes the lane back
@@ -785,8 +814,11 @@ fn passes_rule(
     target: &AutomationTarget,
     points: &BTreeMap<Tick, AutomationPoint>,
 ) -> bool {
-    rule_of(state, owner, target)
-        .is_ok_and(|rule| points.values().all(|p| rule.verbatim(p.value).is_ok()))
+    rule_of(state, owner, target).is_ok_and(|rule| {
+        points
+            .values()
+            .all(|p| rule.verbatim(p.value).is_ok() && rule.shape(p.shape) == p.shape)
+    })
 }
 
 /// The rule of a target for an inverse that writes back what was there (#1038): a device
@@ -813,7 +845,11 @@ fn exact_rule_of(
 fn restore_of(state: &State, lane: &LaneId, points: Vec<Point>, remove: Vec<Tick>) -> Command {
     let plain = owner_of_lane(state, lane)
         .and_then(|owner| rule_of_lane(state, &owner, lane))
-        .is_ok_and(|rule| points.iter().all(|p| rule.verbatim(p.value).is_ok()));
+        .is_ok_and(|rule| {
+            points
+                .iter()
+                .all(|p| rule.verbatim(p.value).is_ok() && rule.shape(p.shape) == p.shape)
+        });
     Command::PointsRestore {
         lane: lane.clone(),
         points,
@@ -905,7 +941,7 @@ fn staged(
         let value = rule.value(p.value)?;
         let point = AutomationPoint {
             value,
-            shape: p.shape,
+            shape: rule.shape(p.shape),
         };
         if out.insert(p.tick, point).is_some() {
             return Err(invalid(
@@ -966,7 +1002,9 @@ fn points_add(
     let mut fresh = BTreeMap::new();
     for (tick, point) in batch {
         match lane.points.get(&tick) {
-            Some(held) if *held == point => {}
+            // A point a legacy file left as a curve on a choice or integer lane is the step it
+            // reads as (#984): adding that step again is no change.
+            Some(held) if held.value == point.value && rule.shape(held.shape) == point.shape => {}
             Some(_) => {
                 return Err(invalid(
                     "points",
@@ -1117,7 +1155,9 @@ fn points_restore(
         check_tick(p.tick)?;
         let point = AutomationPoint {
             value: rule.verbatim(p.value)?,
-            shape: p.shape,
+            // A call keeps the rule of a choice or integer lane (#984); only an inverse, which
+            // writes back what the lane held, keeps the shape as it was.
+            shape: if exact { p.shape } else { rule.shape(p.shape) },
         };
         if put.insert(p.tick, point).is_some() {
             return Err(invalid(
