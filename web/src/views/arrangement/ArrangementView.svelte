@@ -19,7 +19,7 @@
     splitPlacement,
   } from '../../lib/arrangement-commands'
   import { addPoints, createLane, createMasterLane, deleteLane, removePoints, restorePoints, updatePoints } from '../../lib/automation-commands'
-  import type { Command, Shape } from '../../lib/generated/protocol'
+  import type { Command, Point, Shape } from '../../lib/generated/protocol'
   import { keepsBrowserMenu, type MenuItem } from '../../lib/context-menu'
   import { DRAG_SLOP_PX, fineKey } from '../../lib/continuous'
   import { chordText, positionKey, withShortcut } from '../../lib/shortcuts'
@@ -154,6 +154,7 @@
   import RampDialog from './automation/RampDialog.svelte'
   import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
   import { SHAPE_NAMES } from './automation/shapes'
+  import { shiftAmount } from '../../lib/value-entry'
   import {
     lanesOf,
     laneName,
@@ -362,6 +363,8 @@
     initial?: string
     exact?: number
     back?: HTMLElement | null
+    /** Several selected points (#1075): the field takes them all, a shift moves each one; absent, the point at `tick` alone. */
+    ticks?: readonly number[]
   } | null>(null)
   /** The point added or changed by the field that just closed: it takes the keyboard when the field was opened from the keyboard. */
   let editedTick: number | null = null
@@ -2048,41 +2051,90 @@
       }
     }
     limitNote = null
-    autoPick = { lane: row.lane, ticks: new Set([hit.tick]) }
-    editing = { lane: row.lane, tick: hit.tick, x: tickToX(hit.tick, shown), y: yOfPos(ref.info.axis.pos(hit.value), geoOf(row)) }
+    // A point of the selection: the field takes the whole selection (#1075); any other point is the selection.
+    const group = autoPick?.lane === row.lane && autoPick.ticks.has(hit.tick) && autoPick.ticks.size > 1 ? [...autoPick.ticks].sort((a, b) => a - b) : undefined
+    if (!group) autoPick = { lane: row.lane, ticks: new Set([hit.tick]) }
+    editing = {
+      lane: row.lane,
+      tick: hit.tick,
+      x: tickToX(hit.tick, shown),
+      y: yOfPos(ref.info.axis.pos(hit.value), geoOf(row)),
+      ...(group ? { ticks: group } : {}),
+    }
     return true
   }
 
   /**
-   * What the field of a typed value does with its text: one `automation.points.update`, or nothing when the value is the same. A
-   * fresh field adds its point (`automation.points.add`), or updates the point found on its tick meanwhile: one history entry.
+   * What the field of a typed value does with its text: one `automation.points.update` for the point, or for every selected point
+   * (one history entry, #1075), or nothing when the value is the same. A text that starts with a sign and has no unit is a shift of
+   * each point's value (`shiftAmount`: "+1.5", "-3"), any other a value for each point. A fresh field adds its point
+   * (`automation.points.add`), or updates the point found on its tick meanwhile: one history entry; it has no value to shift, so
+   * its text is always a value.
    */
   function commitValue(text: string): boolean {
     const e = editing
     const ref = e ? laneRefs.get(e.lane) : undefined
-    const point = ref && e ? pointAtTick(pointsOf(ref.info.lane), e.tick) : null
-    if (!e || !ref || (!point && !e.fresh)) return true
+    if (!e || !ref) return true
+    const axis = ref.info.axis
+    const all = pointsOf(ref.info.lane)
+    const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
+    if (group.length === 0 && !e.fresh) return true
+    const amount = e.fresh ? undefined : shiftAmount(text)
     // A fresh field applied as it opened keeps the lane's exact value (the text is rounded for display).
-    const parsed = e.fresh && text === e.initial && e.exact !== undefined ? { value: e.exact } : ref.info.axis.parse(text)
-    if (parsed === null) return false
-    const value = ref.info.axis.clamp(parsed.value)
-    const said = { value: ref.info.axis.format(value), at: atText(e.tick) }
-    if (!point) {
+    const parsed: AxisEntry | null =
+      amount !== undefined ? null : e.fresh && text === e.initial && e.exact !== undefined ? { value: e.exact } : axis.parse(text)
+    if (amount === undefined && parsed === null) return false
+    const at = atText(e.tick)
+    let limit: number | undefined
+    if (group.length === 0) {
+      const value = axis.clamp(parsed!.value)
+      limit = parsed!.limit
       // The curve of the segment it lands in: a point inside a held step keeps the hold after it.
-      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(pointsOf(ref.info.lane), e.tick) }]))) {
-        announce(t('automation.saidAdded', said))
+      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick) }]))) {
+        announce(t('automation.saidAdded', { value: axis.format(value), at }))
         editedTick = e.tick
       }
       autoPick = { lane: e.lane, ticks: new Set([e.tick]) }
-    } else if (value !== point.value) {
-      if (run(updatePoints(e.lane, [asPoint({ ...point, value })]))) announce(t('automation.saidSet', said))
+    } else {
+      const results = group.map((p) => ({ p, r: parsed ?? axis.shift(p.value, amount!) }))
+      const changed: Point[] = []
+      for (const { p, r } of results) {
+        const value = axis.clamp(r.value)
+        if (value !== p.value) changed.push(asPoint({ ...p, value }))
+        limit ??= r.limit
+      }
+      if (changed.length > 0 && run(updatePoints(e.lane, changed))) {
+        const value = axis.format(axis.clamp(results[0]!.r.value))
+        if (group.length === 1) announce(t('automation.saidSet', { value, at }))
+        else if (amount !== undefined) announce(t('automation.saidShiftedMany', { n: changed.length, by: text.trim() }))
+        else announce(t('automation.saidSetMany', { n: changed.length, value }))
+      }
       editedTick = e.tick
-    } else editedTick = e.tick
+    }
     // A text past the range is brought back to the bound, and the editor says so once the field has closed (#421, as #410 for the controls).
     limitNote = null
-    if (parsed.limit !== undefined) sayLimited(ref.info.axis.format(ref.info.axis.clamp(parsed.limit)), e.x, e.y)
+    if (limit !== undefined) sayLimited(axis.format(axis.clamp(limit)), e.x, e.y)
     return true
   }
+
+  /** What the open field of a point shows and says: its text, its name, and how to write what it takes (#1075). */
+  const pointField = $derived.by(() => {
+    const e = editing
+    const ref = e ? laneRefs.get(e.lane) : undefined
+    if (!e || !ref) return null
+    const axis = ref.info.axis
+    const all = pointsOf(ref.info.lane)
+    const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
+    // Several points that differ open an empty field: Enter on it changes nothing, the text is a shift or a value for all of them.
+    const shared = group.length > 0 && group.every((p) => p.value === group[0]!.value) ? group[0]!.value : null
+    const initial = e.fresh ? (e.initial ?? '') : shared !== null ? axis.format(shared) : ''
+    const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
+    return {
+      initial,
+      label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
+      howTo: e.fresh ? undefined : t('automation.pointInvalid', { example }),
+    }
+  })
 
   /** The note an entry limited to the range leaves where the field was, for about two seconds. */
   let limitNote = $state.raw<{ text: string; x: number; y: number } | null>(null)
@@ -2460,6 +2512,27 @@
       if (event.repeat && rulerDelete) return event.preventDefault()
       if (autoSel) removePicked()
       else removeSelected()
+    } else if (
+      event.key === 'Enter' &&
+      autoSel &&
+      !mod &&
+      !event.altKey &&
+      !event.shiftKey &&
+      !event.repeat &&
+      (event.target as HTMLElement).dataset?.testid === 'timegrid'
+    ) {
+      // Enter on the selected points types their value, or a shift for all of them (#1075).
+      const first = autoSel.points[0]!
+      const row = laneRow(autoSel.lane)
+      if (!row) return
+      limitNote = null
+      editing = {
+        lane: autoSel.lane,
+        tick: first.tick,
+        x: tickToX(first.tick, shown),
+        y: yOfPos(autoSel.ref.info.axis.pos(first.value), geoOf(row)),
+        ...(autoSel.points.length > 1 ? { ticks: autoSel.points.map((p) => p.tick) } : {}),
+      }
     } else if (event.key === 'Escape') {
       if (gesture) cancel()
       else {
@@ -3994,13 +4067,9 @@
         {#if editAnchor}
           <ValueField
             anchor={editAnchor}
-            initial={(() => {
-              if (editing.fresh) return editing.initial ?? ''
-              const ref = laneRefs.get(editing.lane)
-              const point = ref ? pointAtTick(pointsOf(ref.info.lane), editing.tick) : null
-              return ref && point ? ref.info.axis.format(point.value) : ''
-            })()}
-            label={t('automation.pointField')}
+            initial={pointField?.initial ?? ''}
+            label={pointField?.label ?? ''}
+            howTo={pointField?.howTo}
             fresh={editing.fresh === true}
             commit={commitValue}
             onclose={(refocus) => {

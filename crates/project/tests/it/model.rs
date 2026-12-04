@@ -446,6 +446,13 @@ fn the_session_is_kept_apart_from_the_project() {
     assert!(text(&snapped).contains(r#""snap":{"arrangement":"auto","piano_roll":"off"}"#));
     snapped.snap.piano_roll = project::SnapSetting::Auto;
     assert!(!text(&snapped).contains("\"snap\""));
+    // The export name is not written while there is none (#1078).
+    assert!(!text(&SessionState::default()).contains("export_name"));
+    let named = SessionState {
+        export_name: Some("Mix 2".into()),
+        ..SessionState::default()
+    };
+    assert!(text(&named).contains(r#""export_name":"Mix 2""#));
     // A session saved before arming existed still loads, with nothing armed.
     let old = r#"{"selected_track":null,"solo":[],"midi_input":null}"#;
     assert_eq!(

@@ -2,7 +2,18 @@ import { describe, expect, it } from 'vitest'
 import { DEVICES } from './generated/protocol'
 import { formatValue, type ParamDescriptor } from './devices'
 import { formatGain, formatPan } from './project/tracks'
-import { baseUnit, parseGain, parseGainEntry, parsePan, parsePanEntry, parseParam, parseParamEntry, parseQuantity } from './value-entry'
+import {
+  baseUnit,
+  parseGain,
+  parseGainEntry,
+  parsePan,
+  parsePanEntry,
+  parseParam,
+  parseParamEntry,
+  parseQuantity,
+  shiftAmount,
+  shiftParam,
+} from './value-entry'
 
 const param = (over: Record<string, unknown>) =>
   ({
@@ -212,5 +223,40 @@ describe('degrees and octaves (#686)', () => {
     expect(parseParam(degrees, '3 ms')).toBeNull()
     expect(parseParam(depth, '2 st')).toBeNull()
     expect(parseParamEntry(depth, '9 oct')).toEqual({ value: 5, limit: 5 })
+  })
+})
+
+describe('a shift (#1075)', () => {
+  it('is a signed number with no unit, in the base unit', () => {
+    expect(shiftAmount('+1.5')).toBe(1.5)
+    expect(shiftAmount('-3')).toBe(-3)
+    expect(shiftAmount('−0,5')).toBe(-0.5)
+    expect(shiftAmount(' +2 ')).toBe(2)
+    expect(shiftAmount('+.5')).toBe(0.5)
+  })
+  it('leaves a value as typed alone: a unit, no sign, or no number', () => {
+    for (const text of ['-6 dB', '+3 %', '1.5', '-inf', 'L30', '+', '-', '+abc', '--3', '']) expect(shiftAmount(text), text).toBeUndefined()
+    // A sign with a number that is none: refused by the value reader too.
+    expect(shiftAmount('+1.2.3')).toBeUndefined()
+    expect(parseParam(level, '+1.2.3')).toBeNull()
+  })
+  it('moves a gain by decibels, a frequency by hertz, a time by milliseconds, a level by percent points', () => {
+    const half = shiftParam(gain, 0.5, 6)
+    expect(20 * Math.log10(half.value)).toBeCloseTo(20 * Math.log10(0.5) + 6, 1)
+    expect(shiftParam(hertz, 1000, -250)).toEqual({ value: 750 })
+    expect(shiftParam(seconds, 0.1, 50).value).toBeCloseTo(0.15, 6)
+    expect(shiftParam(level, 0.5, 10).value).toBeCloseTo(0.6, 6)
+    expect(shiftParam(steps, 0, 2)).toEqual({ value: 2 })
+  })
+  it('keeps to the bounds and says the bound reached', () => {
+    expect(shiftParam(hertz, 11900, 500)).toEqual({ value: 12000, limit: 12000 })
+    expect(shiftParam(level, 0.95, 10)).toEqual({ value: 1, limit: 1 })
+    expect(shiftParam(steps, -11, -5)).toEqual({ value: -12, limit: -12 })
+  })
+  it('moves a choice by whole steps and leaves a silence silent', () => {
+    const mode = param({ unit: 'none', min: 0, max: 3, step: 1, values: ['a', 'b', 'c', 'd'] })
+    expect(shiftParam(mode, 1, 2)).toEqual({ value: 3 })
+    expect(shiftParam(mode, 3, 1)).toEqual({ value: 3, limit: 3 })
+    expect(shiftParam(gain, 0, 6)).toEqual({ value: 0 })
   })
 })

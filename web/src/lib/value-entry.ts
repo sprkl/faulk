@@ -7,7 +7,7 @@
  * `formatGain`, `formatPan`), so a reader must take back what the control shows.
  */
 
-import { snap, type ParamDescriptor } from './devices'
+import { isChoice, snap, type ParamDescriptor } from './devices'
 import { MAX_GAIN_DB, MIN_GAIN_DB } from './project/tracks'
 
 /** A number and the unit written after it ('' when none), lower case. */
@@ -137,9 +137,40 @@ export function parseParamEntry(p: ParamDescriptor, text: string): ParamEntry | 
         result = value
       }
   }
-  result = tidy(result)
+  return bounded(p, tidy(result))
+}
+
+/**
+ * The amount of a text that asks for a shift (#1075): a number written with a sign and no unit ("+1.5", "-3", "−0,5"), in the
+ * base unit of the parameter (`baseUnit`). A signed number with a unit ("-6 dB", "+3 %") is a value as typed, and so is any text
+ * without a sign; `undefined` for those. "+" or "-" followed by anything but a number is no shift (the value reader refuses it).
+ */
+export function shiftAmount(text: string): number | undefined {
+  const t = normalise(text)
+  if (!/^[+-]\s*(?:\d|\.\d)/.test(t)) return undefined
+  const q = parseQuantity(t)
+  return q && q.unit === '' ? q.value : undefined
+}
+
+/** A value brought to the bounds and the step of a parameter, with the bound it was limited to (`parseParamEntry`'s last step). */
+function bounded(p: ParamDescriptor, result: number): ParamEntry {
   const bound = result < p.min ? p.min : result > p.max ? p.max : undefined
   return bound === undefined ? { value: snap(p, result) } : { value: snap(p, bound), limit: bound }
+}
+
+/**
+ * `from` moved by `amount` of the parameter's base unit (`baseUnit`; whole steps for a choice), kept to the bounds and the step.
+ * A gain moves in decibels from where it is: a silence stays silent, there is no decibel to start from.
+ */
+export function shiftParam(p: ParamDescriptor, from: number, amount: number): ParamEntry {
+  const unit: string = p.unit
+  let result: number
+  if (isChoice(p)) result = from + amount * (p.step || 1)
+  else if (unit === 'gain') result = from > 0 ? Math.pow(10, (20 * Math.log10(from) + amount) / 20) : from
+  else if (unit === 'seconds') result = from + amount / 1000
+  else if (baseUnit(p) === '%' && unit !== 'percent') result = from + amount / 100
+  else result = from + amount
+  return bounded(p, tidy(result))
 }
 
 /** The gain a text means, in dB rounded to 0.1, `null` for silence (also what the bottom of the range stands for); `undefined` when unreadable. */

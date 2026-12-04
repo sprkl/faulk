@@ -138,6 +138,22 @@ describe('the axes', () => {
     expect(axis.format(2)).toBe('square')
     expect(axis.clamp(1.4)).toBe(1)
   })
+  it('shift a value by an amount of their unit and say the bound they stopped at (#1075)', () => {
+    const vol = axisOf(track, volume, labels)!
+    expect(vol.shift(-6, 1.5)).toEqual({ value: -4.5 })
+    expect(vol.shift(-6, -3)).toEqual({ value: -9 })
+    expect(vol.shift(4, 5)).toEqual({ value: 6, limit: 6 })
+    expect(vol.shift(-95, -5)).toEqual({ value: -96, limit: -96 })
+    const pn = axisOf(track, pan, labels)!
+    expect(pn.shift(0.2, -30)).toEqual({ value: -0.1 })
+    expect(pn.shift(0.9, 20)).toEqual({ value: 1, limit: 1 })
+    expect(Object.is(pn.shift(0.1, -10).value, -0)).toBe(false)
+    const attack = axisOf(track, { device: { device: 'D1', param: 'attack' } }, labels)!
+    expect(attack.shift(0.25, 50).value).toBeCloseTo(0.3, 6)
+    expect(attack.shift(0.25, 99000)).toEqual({ value: 30, limit: 30 })
+    const wave = axisOf(track, { device: { device: 'D1', param: 'waveform' } }, labels)!
+    expect(wave.shift(1, 1)).toEqual({ value: 2 })
+  })
   it('have none for a device without a descriptor', () => {
     expect(axisOf(synthTrack(), { device: { device: 'GONE', param: 'x' } }, labels)).toBeNull()
   })

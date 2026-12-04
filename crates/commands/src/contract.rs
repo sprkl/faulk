@@ -401,6 +401,8 @@ pub enum ProjectEvent {
         view: crate::view::SnapView,
         snap: project::SnapSetting,
     },
+    /// The export dialog's remembered file name changed (session state).
+    ExportNameChanged { name: Option<String> },
     /// A control change (CC) came in on the live input: `controller` 0 to 127, `value`
     /// 0 to 127, channels merged. For the automation (AM-5); it changes no state.
     ControlChange { controller: u8, value: u8 },
@@ -549,6 +551,7 @@ impl ProjectEvent {
                 | ProjectEvent::TrackSelected { .. }
                 | ProjectEvent::TrackFolded { .. }
                 | ProjectEvent::SnapChanged { .. }
+                | ProjectEvent::ExportNameChanged { .. }
                 | ProjectEvent::MidiInputSelected { .. }
                 | ProjectEvent::ControlChange { .. }
                 | ProjectEvent::PresetChanged {

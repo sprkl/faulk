@@ -29,12 +29,15 @@
   })
   const megabytes = $derived(result ? (result.bytes / 1e6).toFixed(1) : '')
 
-  let first = $state<HTMLInputElement | null>(null)
+  let nameField = $state<HTMLInputElement | null>(null)
   let primary = $state<HTMLButtonElement | null>(null)
   $effect(() => {
     if (!exporter.open) return
-    if (exporter.phase === 'options') first?.focus()
-    else if (exporter.phase === 'done' || exporter.phase === 'failed') primary?.focus()
+    // The name field arrives selected, to be replaced in one keystroke (#1078).
+    if (exporter.phase === 'options') {
+      nameField?.focus()
+      nameField?.select()
+    } else if (exporter.phase === 'done' || exporter.phase === 'failed') primary?.focus()
   })
 
   function onKeyDown(event: KeyboardEvent) {
@@ -66,13 +69,13 @@
       {#if exporter.phase === 'options'}
         <label class="name">
           <span>{t('export.fileName')}</span>
-          <input type="text" maxlength="100" bind:value={exporter.choices.fileName} data-testid="export-file-name" />
+          <input type="text" maxlength="100" bind:this={nameField} bind:value={exporter.choices.fileName} data-testid="export-file-name" />
           <span class="ext">.wav</span>
         </label>
         <fieldset>
           <legend>{t('export.range')}</legend>
           <label>
-            <input bind:this={first} type="radio" name="export-range" value="song" bind:group={exporter.choices.region} data-testid="export-song" />
+            <input type="radio" name="export-range" value="song" bind:group={exporter.choices.region} data-testid="export-song" />
             {t('export.range.song')}
           </label>
           <label class:off={!exporter.hasLoop}>

@@ -468,6 +468,7 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'End',
         'Enter',
         'Enter',
+        'Enter',
         'Escape',
         'Escape',
         'Escape',

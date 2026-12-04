@@ -19,6 +19,7 @@ import {
   isMixerLevels,
   isNewProject,
   isSaveCommand,
+  isSetExportName,
   isStoredProjectCommand,
   listStored as listStoredCommand,
   measureAudio as measureAudioCommand,
@@ -614,6 +615,7 @@ export class Dispatcher {
     },
     job: (request) => this.core?.exportJob(request) ?? null,
     projectName: () => this.project.view?.project.name ?? '',
+    exportName: () => this.project.view?.session.export_name ?? null,
     hasContent: () => Object.values(this.project.view?.project.tracks ?? {}).some((track) => Object.keys(track?.placements ?? {}).length > 0),
     hasLoop: () => (this.project.view?.project.transport.loop_region ?? null) !== null,
     folder: async () => (await this.storage?.folderHandle()) ?? null,
@@ -1239,8 +1241,8 @@ export class Dispatcher {
       return STARTED
     }
     // No engine (audio not started, or stopped after a refused stream): nothing to keep in step.
-    // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194).
-    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command))) {
+    // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194); the export's name neither (#1078).
+    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command))) {
       return {
         status: 'unavailable',
         reason: core ? 'the page plays no engine: start audio in the page' : 'the page has no project yet: start audio in the page',

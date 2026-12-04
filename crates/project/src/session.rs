@@ -45,6 +45,18 @@ pub struct SessionState {
         deserialize_with = "lenient_snap"
     )]
     pub snap: SnapSettings,
+    /// The file name the export dialog last used for this project (#1078), without `.wav`:
+    /// the dialog proposes it again. The screen's, so never in the project nor the history.
+    /// Not written when there is none, so that a build from before it reads the file; with a
+    /// name, that build uses the default session, as for every field added. Read leniently:
+    /// a value that is not a valid name (a later build's, a hand edit) is no name, and the
+    /// rest of the session stays.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_export_name"
+    )]
+    pub export_name: Option<String>,
     /// The settings of MIDI recording (RE-2): they belong to the machine (its latency), not
     /// to the music. A session saved before recording existed has the defaults.
     #[serde(default)]
@@ -119,6 +131,27 @@ fn lenient_snap<'de, D: serde::Deserializer<'de>>(d: D) -> Result<SnapSettings, 
         },
         piano_roll: one("piano_roll"),
     })
+}
+
+/// The longest remembered export file name, in characters.
+pub const MAX_EXPORT_NAME_CHARS: usize = 100;
+
+/// Whether `name` can be the remembered export file name: not empty, no longer than
+/// [`MAX_EXPORT_NAME_CHARS`], no control character (the page cleans what else a file system
+/// refuses before it asks).
+pub fn is_export_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.chars().count() <= MAX_EXPORT_NAME_CHARS
+        && !name.chars().any(char::is_control)
+}
+
+/// The export name read from a session file: one that does not read, or is not a name, is none.
+fn lenient_export_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value
+        .as_str()
+        .filter(|name| is_export_name(name))
+        .map(str::to_owned))
 }
 
 /// The settings of MIDI recording, in the session.
