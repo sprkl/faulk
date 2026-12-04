@@ -7,7 +7,7 @@
    */
   import { untrack } from 'svelte'
   import { useStores } from '../../lib/stores'
-  import { measureShortcut } from '../../lib/keyboard'
+  import { isTextTarget, measureShortcut } from '../../lib/keyboard'
   import { formatDb, formatDelta, type LevelReading } from '../../lib/measure/level-readings.svelte'
 
   const { ui, project, levelReadings: readings } = useStores()
@@ -16,7 +16,10 @@
   // A project opened or started: the readings were of another song.
   $effect(() => {
     void project.openedRev
-    untrack(() => readings.clear())
+    untrack(() => {
+      readings.clear()
+      readings.edited = null
+    })
   })
 
   const bars = (from: number, to: number) => (from === to ? t('measure.bar', { from }) : t('measure.bars', { from, to }))
@@ -40,6 +43,8 @@
   /** Alt+Shift+M, in every view and wherever the focus is (a field included): measures the bars of the fields, once per press (#1087). */
   function onWindowKeyDown(event: KeyboardEvent) {
     if (!measureShortcut(event)) return
+    // A text field of the page keeps its key (Option+Shift+M types a character on some layouts); the panel's own fields do not.
+    if (isTextTarget(event.target) && !(event.target as Element).closest?.('[data-testid="level-panel"]')) return
     event.preventDefault()
     if (event.repeat || document.querySelector('[aria-modal="true"]')) return
     void readings.measureChosen()

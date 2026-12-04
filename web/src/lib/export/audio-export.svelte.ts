@@ -159,10 +159,10 @@ export const LIMITER_PUSHED_DB = 1
  */
 export const MAX_REPORTED_REDUCTION_DB = 60
 
-/** `waiting`: an analysis or a measure renders; the export starts when it is done (#1087). */
 /** How often an export that waits for a measure looks whether it is done (ms). */
 export const WAIT_POLL_MS = 200
 
+/** `waiting`: an analysis or a measure renders; the export starts when it is done (#1087). */
 export type ExportPhase = 'options' | 'waiting' | 'picking' | 'rendering' | 'done' | 'failed'
 
 /** A file name for the project: nothing a file system refuses. */

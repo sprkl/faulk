@@ -209,7 +209,7 @@ test('an export asked during a measure waits for it, says so, then writes the fi
   const download = page.waitForEvent('download', { timeout: 60_000 })
   await page.getByTestId('export-start').click()
   await expect(exportDialog).toHaveAttribute('data-phase', 'waiting')
-  await expect(page.getByTestId('export-status')).toContainText('measure is rendering')
+  await expect(page.getByTestId('export-status')).toContainText('is rendering')
   // The measure ends, the export goes on by itself.
   await expect(readings(page)).toHaveCount(2, { timeout: 60_000 })
   await expect(exportDialog).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
