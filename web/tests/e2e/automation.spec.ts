@@ -1047,9 +1047,11 @@ test('automation: two tracks of the same name get lanes that differ by rank (#10
   await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse (2) › Volume')
   await expect(heads.nth(1).locator('.lane-name')).toHaveAttribute('title', 'Basse (2) › Volume')
   await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse (2)')
-  // Renaming one of them removes the rank.
+  // Renaming one of them removes the rank, on screen too.
   await run(page, { type: 'track.rename', track: first, name: 'Contrebasse' })
   await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse › Volume')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse')
+  await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Contrebasse')
   expect(seen.errors).toEqual([])
 })
 

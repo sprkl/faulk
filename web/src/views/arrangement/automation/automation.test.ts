@@ -84,7 +84,7 @@ describe('the name of a lane (#1072)', () => {
   const [mixerLane, deviceLane] = lanesOf(track, labels)
 
   it('starts with the track: the mixer lane drops its "Mixer" group, a device lane keeps the device', () => {
-    expect(laneName('Appel', mixerLane!)).toEqual({ owner: 'Appel', group: null, label: 'Volume', full: 'Appel › Volume' })
+    expect(laneName('Appel', mixerLane!)).toEqual({ owner: 'Appel', rank: '', group: null, label: 'Volume', full: 'Appel › Volume' })
     expect(laneName('Basse', deviceLane!)).toMatchObject({ owner: 'Basse', group: 'Oscillator', full: 'Basse › Oscillator › gain' })
   })
   it('tells apart the same parameter on two tracks, and says Master for the master', () => {
@@ -98,16 +98,19 @@ describe('the name of a lane (#1072)', () => {
 
 describe('the owner names of lanes (#1080)', () => {
   it('leaves distinct names alone and ranks homonyms in the order given, the first keeping its name', () => {
-    expect(ownerNames(['Basse', 'Appel', 'Master'])).toEqual(['Basse', 'Appel', 'Master'])
-    expect(ownerNames(['Basse', 'Appel', 'Basse', 'Basse'])).toEqual(['Basse', 'Appel', 'Basse (2)', 'Basse (3)'])
+    expect(ownerNames(['Basse', 'Appel', 'Master']).map((o) => o.rank)).toEqual([1, 1, 1])
+    expect(ownerNames(['Basse', 'Appel', 'Basse', 'Basse']).map((o) => o.rank)).toEqual([1, 1, 2, 3])
+  })
+  it('skips a rank that another track already bears as its real name', () => {
+    expect(ownerNames(['Basse', 'Basse', 'Basse (2)']).map((o) => o.rank)).toEqual([1, 3, 1])
   })
   it('makes the lane names of two homonymous tracks differ, and a rename removes the rank', () => {
     const track = synthTrack({ L1: laneOf(volume, { 0: [0, 'linear'] }) })
     const [lane] = lanesOf(track, labels)
     const [a, b] = ownerNames(['Basse', 'Basse'])
-    expect(laneName(a!, lane!).full).toBe('Basse › Volume')
-    expect(laneName(b!, lane!).full).toBe('Basse (2) › Volume')
-    expect(ownerNames(['Basse', 'Contrebasse'])[1]).toBe('Contrebasse')
+    expect(laneName(a!.name, lane!, a!.rank).full).toBe('Basse › Volume')
+    expect(laneName(b!.name, lane!, b!.rank)).toMatchObject({ owner: 'Basse', rank: ' (2)', full: 'Basse (2) › Volume' })
+    expect(ownerNames(['Basse', 'Contrebasse'])[1]).toEqual({ name: 'Contrebasse', rank: 1 })
   })
 })
 
