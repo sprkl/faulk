@@ -265,3 +265,42 @@ for (const lang of ['en', 'fr'] as const) {
     expect(seen.errors).toEqual([])
   })
 }
+
+// #1088: on a parameter that never goes negative (an attack time), a number with a sign and no unit stays a shift, in milliseconds.
+test('automation: on an attack time a signed number shifts the point, one undo gives it back (#1088)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const seen = watch(page)
+  await open(page, 'en')
+  test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
+  const toggle = page.getByTestId('arr-automation-toggle').first()
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+  await page.getByTestId('arr-add-lane').first().selectOption({ label: 'Attack' })
+  await expect(page.getByTestId('arr-lane')).toHaveCount(1)
+  await run(page, { type: 'automation.points.add', lane: await laneId(page), points: [{ tick: BAR, value: 0.25, shape: 'step' }] })
+  await expect(page.getByTestId('arr-lane').first()).toHaveAttribute('data-points', '1')
+  const at = async () => (await values(page))[0]!
+
+  await point(page, BAR).focus()
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('250 ms')
+  await field(page).fill('+50')
+  await field(page).press('Enter')
+  await expect(field(page)).toHaveCount(0)
+  expect(await at()).toBeCloseTo(0.3, 6)
+  await expect(page.getByTestId('arr-said')).toHaveText(/^Point set to 300 ms/)
+  await page.keyboard.press('Control+z')
+  expect(await at()).toBeCloseTo(0.25, 6)
+
+  await point(page, BAR).focus()
+  await page.keyboard.press('Enter')
+  await field(page).fill('-100')
+  await field(page).press('Enter')
+  expect(await at()).toBeCloseTo(0.15, 6)
+  // A number with no sign is a value, in milliseconds.
+  await point(page, BAR).focus()
+  await page.keyboard.press('Enter')
+  await field(page).fill('120')
+  await field(page).press('Enter')
+  expect(await at()).toBeCloseTo(0.12, 6)
+  expect(seen.errors).toEqual([])
+})
