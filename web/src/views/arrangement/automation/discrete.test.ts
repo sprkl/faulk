@@ -110,7 +110,7 @@ describe('a choice whose labels are numbers', () => {
       const say = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars)
       const message = refusedValue(axis, say, '4', true)
       expect(message).toContain('4, 6, 8, 12')
-      expect(message).not.toMatch(/0 (to|à) 3/)
+      expect(message).not.toMatch(/\b0 (to|à) 3\b/)
     }
   })
 })
