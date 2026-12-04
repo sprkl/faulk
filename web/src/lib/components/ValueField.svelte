@@ -46,7 +46,7 @@
      * a wider field, until the next keystroke.
      */
     howTo?: string
-    /** What to know before typing (#1088), as the field's tooltip and description; the error says it again when the text is unreadable. */
+    /** What to know before typing (#1088), shown under the field and tied to it with `aria-describedby`; the error says it again when the text is unreadable. */
     hint?: string
   } = $props()
 
@@ -60,12 +60,13 @@
   let messageTimer: ReturnType<typeof setTimeout> | undefined
   let input: HTMLInputElement | undefined = $state()
   let done = false
+  const hintId = `value-hint-${Math.random().toString(36).slice(2)}`
 
   // The field is placed once, under the control as it is when the field opens.
   // svelte-ignore state_referenced_locally
   const rect = anchor.getBoundingClientRect()
   // svelte-ignore state_referenced_locally
-  const WIDTH = howTo ? 200 : 104
+  const WIDTH = howTo || hint ? 200 : 104
   const left = Math.max(4, Math.min(rect.left + rect.width / 2 - WIDTH / 2, window.innerWidth - WIDTH - 4))
   const top = Math.max(4, Math.min(rect.bottom + 4, window.innerHeight - 64))
 
@@ -140,7 +141,7 @@
     spellcheck="false"
     aria-label={ui.t('controls.field', { name: label })}
     aria-invalid={invalid}
-    title={hint}
+    aria-describedby={hint ? hintId : undefined}
     data-testid="value-input"
     oninput={() => {
       invalid = false
@@ -149,6 +150,9 @@
     onkeydown={onKeyDown}
     onblur={onBlur}
   />
+  {#if hint}
+    <p class="hint" id={hintId} data-testid="value-hint">{hint}</p>
+  {/if}
   {#if invalid && message}
     <p class="error" role="alert" data-testid="value-error">{howTo ?? ui.t('controls.invalid')}</p>
   {/if}
@@ -172,6 +176,11 @@
   }
   input[aria-invalid='true'] {
     outline: 2px solid var(--fk-danger);
+  }
+  .hint {
+    margin: var(--fk-space-1) 0 0;
+    font-size: 11px;
+    opacity: 0.75;
   }
   .error {
     margin: var(--fk-space-1) 0 0;

@@ -3276,10 +3276,24 @@
       return
     }
     if (action.kind === 'value') {
+      // On a point of the selection the step moves every selected point (#1088), one `points.update`, one undo.
+      const sel = autoSel && autoSel.lane === lane && autoSel.points.some((p) => p.tick === at) ? autoSel.points : [point]
+      const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
-      const said = t('automation.saidSet', { value: axis.format(value), at: atText(at) })
-      if (value === point.value) return announce(said)
-      if (run(updatePoints(lane, [asPoint({ ...point, value })]))) announce(said)
+      const said =
+        sel.length > 1
+          ? t('automation.saidSetMany', { n: sel.length, value: axis.format(value) })
+          : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+      if (moved.length === 0) return announce(said)
+      if (
+        run(
+          updatePoints(
+            lane,
+            moved.map((m) => asPoint({ ...m.p, value: m.value })),
+          ),
+        )
+      )
+        announce(said)
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).

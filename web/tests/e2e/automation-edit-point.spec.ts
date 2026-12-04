@@ -244,7 +244,8 @@ for (const lang of ['en', 'fr'] as const) {
     await point(page, BAR).focus()
     await page.keyboard.press('Enter')
     // The field says before any error that the arrows shift.
-    await expect(field(page)).toHaveAttribute('title', TEXT[lang].hint)
+    await expect(page.getByTestId('value-hint')).toHaveText(TEXT[lang].hint)
+    await expect(field(page)).toHaveAccessibleDescription(TEXT[lang].hint)
     await field(page).fill('-9')
     await field(page).press('Enter')
     await expect(field(page)).toHaveCount(0)
@@ -262,6 +263,21 @@ for (const lang of ['en', 'fr'] as const) {
     expect(down).toBeLessThan(-9)
     await page.keyboard.press('Shift+ArrowDown')
     expect((await values(page))[1]!).toBeLessThan(down - 1)
+
+    // Up on a point of a selection moves every selected point, one undo (#1088).
+    await run(page, { type: 'automation.points.update', lane: await laneId(page), points: [{ tick: BAR, value: -12, shape: 'step' }] })
+    const before = await values(page)
+    const laneBox = (await page.getByTestId('arr-lane').first().boundingBox())!
+    await page.mouse.move(laneBox.x + laneBox.width / 2, laneBox.y + laneBox.height / 2)
+    await stage(page).getByTestId('timegrid').focus()
+    await page.keyboard.press('Control+a')
+    await point(page, BAR).focus()
+    await page.keyboard.press('ArrowUp')
+    const after = await values(page)
+    expect(after.length).toBe(4)
+    for (const i of [0, 1, 2, 3]) expect(after[i]!).toBeGreaterThan(before[i]!)
+    await page.keyboard.press('Control+z')
+    expect(await values(page)).toEqual(before)
     expect(seen.errors).toEqual([])
   })
 }
