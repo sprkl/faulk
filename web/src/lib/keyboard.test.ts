@@ -22,7 +22,7 @@ import {
   spaceTogglesTransport,
   trackFocusOrigin,
 } from './keyboard'
-import { arrangementShortcut, isPlainButton, isTapChord, layoutShortcut, tapShortcut } from './keyboard'
+import { arrangementShortcut, isPlainButton, isTapChord, layoutShortcut, measureShortcut, tapShortcut } from './keyboard'
 
 describe('the tap tempo key (#195)', () => {
   const alt = { code: 'KeyT', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null }
@@ -531,7 +531,7 @@ describe('playing and shortcuts never meet (UI-3)', () => {
       'views/shell/CommandPalette.svelte': ['ArrowDown', 'ArrowUp', 'Enter'], // the search field drives the result list (#108)
       'views/shell/EngineDialog.svelte': ['Enter'], // the recording offset's field (#470)
       'views/shell/ExportDialog.svelte': ['Escape'],
-      'views/shell/LevelPanel.svelte': ['Escape'], // closes the level panel (#201)
+      'views/shell/LevelPanel.svelte': ['Enter', 'Escape'], // Escape closes the level panel (#201); Enter in a bar field measures (#1087)
       'views/shell/ProjectMenu.svelte': ['Enter', 'Enter', 'Escape', 'Escape', 'F2'], // the name's field (#627): Enter and Escape; F2 on the name
       'views/shell/Shell.svelte': [],
       'views/tracks/TrackInspector.svelte': ['Enter', 'Enter', 'Escape', 'Escape', 'F2'],
@@ -714,11 +714,14 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyL', { ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('KeyL', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
   })
-  it('reads Alt+Shift+M as "Measure level" (#201), and Alt+M not (the bottom panel)', () => {
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true }))).toBe('measure')
-    expect(arrangementShortcut(key('KeyM'))).toBeNull()
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true, ctrlKey: true }))).toBeNull()
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
+  it('reads Alt+Shift+M as "Measure level" in every view (#201, #1087), and Alt+M not (the bottom panel)', () => {
+    expect(measureShortcut(key('KeyM', { shiftKey: true }))).toBe(true)
+    expect(measureShortcut(key('KeyM'))).toBe(false)
+    expect(measureShortcut(key('KeyM', { shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(measureShortcut(key('KeyM', { shiftKey: true, altKey: false }))).toBe(false)
+    expect(measureShortcut(key('KeyL', { shiftKey: true }))).toBe(false)
+    // The arrangement's keys no longer own it: the level panel does.
+    expect(arrangementShortcut(key('KeyM', { shiftKey: true }))).toBeNull()
   })
 })
 

@@ -110,3 +110,112 @@ test('measures the selected bars, then again with a track muted: the panel compa
   console.log(`measure-level: full ${full.toFixed(2)} dBFS RMS, synth muted ${without.toFixed(2)} dBFS RMS, delta ${delta}`)
   expect(errors).toEqual([])
 })
+
+// #1087: the range is chosen with the keyboard, the key works from the mixer, and an export asked during a measure waits for it.
+
+/** A song of two tracks (a synth line and a drum kick) in bars 2 and 3, the engine started. */
+async function twoTrackSong(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
+  await engineUp(page, 'Web')
+  await skipWithoutDevHooks(page)
+  await page.getByTestId('add-track').click()
+  await page.getByTestId('add-track-menu').getByRole('menuitem', { name: 'Drums', exact: true }).click()
+  await expect(page.getByTestId('track-header')).toHaveCount(2)
+  await expect.poll(async () => Number(await stage(page).getByTestId('timegrid').getAttribute('data-px-per-tick'))).toBeGreaterThan(0)
+  for (const bar of [1, 2]) {
+    await run(page, { type: 'clip.notes.add', clip: await clipAt(page, 0, bar), notes: notes(60) })
+    await run(page, { type: 'clip.notes.add', clip: await clipAt(page, 1, bar), notes: notes(36) })
+  }
+}
+
+test('measures a range typed with the keyboard, and the fields follow the song until they are typed over', async ({ page }) => {
+  const { errors } = watch(page)
+  await twoTrackSong(page)
+  // Nothing selected, no loop: the fields start from the whole song (bars 1 to 3).
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  await expect(readings(page).first()).toContainText('Bars 1–3')
+  await expect(page.getByTestId('level-from')).toHaveValue('1')
+  await expect(page.getByTestId('level-to')).toHaveValue('3')
+  // Typed: bars 3 to 3, measured by Enter in the field.
+  await page.getByTestId('level-from').fill('3')
+  await page.getByTestId('level-to').fill('3')
+  await page.getByTestId('level-to').press('Enter')
+  await expect(readings(page)).toHaveCount(2, { timeout: 30_000 })
+  await expect(readings(page).first()).toContainText('Bar 3')
+  expect(await rmsOf(page, 0)).toBeGreaterThan(-60)
+  // Alt+Shift+M from the field measures the typed bars again.
+  await page.getByTestId('level-from').focus()
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(3, { timeout: 30_000 })
+  await expect(readings(page).first()).toContainText('Bar 3')
+  // Bars that are not a range are said, and nothing is measured.
+  await page.getByTestId('level-from').fill('5')
+  await page.getByTestId('level-to').fill('2')
+  await expect(page.getByTestId('level-measure')).toBeDisabled()
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(page.getByTestId('level-status')).toContainText('whole bars')
+  await expect(readings(page)).toHaveCount(3)
+  // A time selection on the ruler takes the fields back.
+  await selectTime(page, 1, 2)
+  await expect(page.getByTestId('level-from')).toHaveValue('2')
+  await expect(page.getByTestId('level-to')).toHaveValue('2')
+  expect(errors).toEqual([])
+})
+
+test('Alt+Shift+M measures from the mixer, with the bars typed before and the tracks as muted there', async ({ page }) => {
+  const { errors } = watch(page)
+  await twoTrackSong(page)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  await page.getByTestId('level-from').fill('2')
+  await page.getByTestId('level-to').fill('3')
+  await page.getByTestId('nav-mixer').click()
+  await expect(page.getByTestId('mixer-name').first()).toBeVisible()
+  await expect(page.getByTestId('arrangement')).toHaveCount(0)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(2, { timeout: 30_000 })
+  await expect(readings(page).first()).toContainText('Bars 2–3')
+  await expect(page.getByTestId('level-from')).toHaveValue('2')
+  expect(errors).toEqual([])
+})
+
+test('an export asked during a measure waits for it, says so, then writes the file', async ({ page }) => {
+  const { errors } = watch(page)
+  // No save dialog (a download): the click that started the export is not needed again once the measure is done.
+  await page.addInitScript(() => Object.defineProperty(window, 'showSaveFilePicker', { value: undefined, configurable: true }))
+  await twoTrackSong(page)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  // A long range, so that the measure still runs when the export is asked.
+  await page.getByTestId('level-from').fill('1')
+  await page.getByTestId('level-to').fill('40')
+  await page.getByTestId('level-measure').click()
+  await expect(page.getByTestId('level-cancel')).toBeVisible()
+  await page.getByTestId('project-menu').click()
+  await page.getByTestId('menu-export').click()
+  const exportDialog = page.getByTestId('export-dialog')
+  await expect(exportDialog).toBeVisible()
+  await page.evaluate(() => {
+    const w = window as unknown as { __phases: string[] }
+    w.__phases = []
+    const dialog = document.querySelector('[data-testid="export-dialog"]')!
+    const note = () => w.__phases.push(dialog.getAttribute('data-phase') ?? '')
+    new MutationObserver(note).observe(dialog, { attributes: true, attributeFilter: ['data-phase'] })
+    note()
+  })
+  const download = page.waitForEvent('download', { timeout: 60_000 })
+  await page.getByTestId('export-start').click()
+  await expect(exportDialog).toHaveAttribute('data-phase', 'waiting')
+  await expect(page.getByTestId('export-status')).toContainText('measure is rendering')
+  // The measure ends, the export goes on by itself.
+  await expect(readings(page)).toHaveCount(2, { timeout: 60_000 })
+  await expect(exportDialog).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+  expect((await download).suggestedFilename()).toMatch(/\.wav$/)
+  const phases = await page.evaluate(() => (window as unknown as { __phases: string[] }).__phases)
+  expect(phases).toContain('waiting')
+  expect(phases).not.toContain('failed')
+  expect(errors).toEqual([])
+})

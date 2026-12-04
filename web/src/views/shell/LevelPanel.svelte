@@ -7,6 +7,7 @@
    */
   import { untrack } from 'svelte'
   import { useStores } from '../../lib/stores'
+  import { measureShortcut } from '../../lib/keyboard'
   import { formatDb, formatDelta, type LevelReading } from '../../lib/measure/level-readings.svelte'
 
   const { ui, project, levelReadings: readings } = useStores()
@@ -36,6 +37,20 @@
   /** The bars "Measure again" measures: the newest reading's. */
   const again = $derived(readings.readings[0] ?? null)
 
+  /** Alt+Shift+M, in every view and wherever the focus is (a field included): measures the bars of the fields, once per press (#1087). */
+  function onWindowKeyDown(event: KeyboardEvent) {
+    if (!measureShortcut(event)) return
+    event.preventDefault()
+    if (event.repeat || document.querySelector('[aria-modal="true"]')) return
+    void readings.measureChosen()
+  }
+
+  function onFieldKeyDown(event: KeyboardEvent) {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    void readings.measureChosen()
+  }
+
   function onKeyDown(event: KeyboardEvent) {
     if (event.key !== 'Escape') return
     event.preventDefault()
@@ -44,6 +59,8 @@
     document.getElementById('fk-main')?.focus()
   }
 </script>
+
+<svelte:window onkeydown={onWindowKeyDown} />
 
 {#if readings.open}
   <!-- Escape closes the panel from any of its controls. -->
@@ -54,6 +71,40 @@
       <button class="icon" aria-label={t('measure.close')} title={t('measure.close')} onclick={() => readings.close()} data-testid="level-close">✕</button>
     </header>
     <p class="hint">{t('measure.hint')}</p>
+    <fieldset class="range-fields" disabled={!!readings.running}>
+      <legend class="sr">{t('measure.range')}</legend>
+      <label>
+        {t('measure.from')}
+        <input
+          type="number"
+          inputmode="numeric"
+          min="1"
+          step="1"
+          value={readings.fromText}
+          oninput={(e) => readings.setFrom(e.currentTarget.value)}
+          onkeydown={onFieldKeyDown}
+          aria-invalid={readings.chosen === null}
+          data-testid="level-from"
+        />
+      </label>
+      <label>
+        {t('measure.to')}
+        <input
+          type="number"
+          inputmode="numeric"
+          min="1"
+          step="1"
+          value={readings.toText}
+          oninput={(e) => readings.setTo(e.currentTarget.value)}
+          onkeydown={onFieldKeyDown}
+          aria-invalid={readings.chosen === null}
+          data-testid="level-to"
+        />
+      </label>
+      <button class="primary" disabled={readings.chosen === null} onclick={() => void readings.measureChosen()} data-testid="level-measure"
+        >{t('measure.start')}</button
+      >
+    </fieldset>
     <p class="status" class:warn={readings.failure && !readings.running} role="status" data-testid="level-status">{said}</p>
     {#if readings.readings.length > 0}
       <table data-testid="level-readings">
@@ -138,6 +189,35 @@
   }
   .unit {
     text-align: right;
+  }
+  .range-fields {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--fk-space-2);
+    margin: var(--fk-space-2) 0 0;
+    padding: 0;
+    border: 0;
+  }
+  .range-fields label {
+    display: flex;
+    align-items: center;
+    gap: var(--fk-space-1);
+    font-size: 12px;
+  }
+  .range-fields input {
+    width: 4.5em;
+    height: 28px;
+    padding: 0 var(--fk-space-2);
+    border: 1px solid var(--fk-line);
+    border-radius: var(--fk-radius-pill);
+    background: transparent;
+    color: var(--fk-text);
+    font: inherit;
+    font-family: var(--fk-font-mono);
+  }
+  .range-fields input[aria-invalid='true'] {
+    border-color: var(--fk-accent);
   }
   .status:empty {
     display: none;

@@ -146,10 +146,16 @@
         <p class="note">{t('export.note')}</p>
         {#if exporter.inFolder}<p class="note" data-testid="export-folder-note">{t('export.inFolder')}</p>
         {:else if !exporter.canChoose}<p class="note" data-testid="export-download-note">{t('export.noChoice')}</p>{/if}
+        {#if exporter.notice}<p class="warn" role="status" data-testid="export-notice">{t(exporter.notice)}</p>{/if}
         {#if !exporter.hasContent}<p class="warn" role="status" data-testid="export-empty">{t('export.empty')}</p>{/if}
         <div class="actions">
           <button onclick={() => exporter.close()} data-testid="export-cancel">{t('export.cancel')}</button>
           <button class="primary" disabled={!exporter.canStart} onclick={() => exporter.start()} data-testid="export-start">{t('export.start')}</button>
+        </div>
+      {:else if exporter.phase === 'waiting'}
+        <p role="status" data-testid="export-status">{t('export.waiting')}</p>
+        <div class="actions">
+          <button onclick={() => exporter.cancel()} data-testid="export-abort">{t('export.cancel')}</button>
         </div>
       {:else if exporter.phase === 'picking'}
         <p role="status" data-testid="export-status">{t('export.picking')}</p>

@@ -77,6 +77,8 @@ export interface ExportDeps {
   engineModule(): Promise<ArrayBuffer>
   /** Whether the browser can write where the user chooses (else the file is downloaded). */
   readonly canChoose: boolean
+  /** Whether the page still has the user's click to ask for a file (the browser keeps it a few seconds). */
+  hasGesture(): boolean
   now(): number
 }
 
@@ -157,7 +159,11 @@ export const LIMITER_PUSHED_DB = 1
  */
 export const MAX_REPORTED_REDUCTION_DB = 60
 
-export type ExportPhase = 'options' | 'picking' | 'rendering' | 'done' | 'failed'
+/** `waiting`: an analysis or a measure renders; the export starts when it is done (#1087). */
+/** How often an export that waits for a measure looks whether it is done (ms). */
+export const WAIT_POLL_MS = 200
+
+export type ExportPhase = 'options' | 'waiting' | 'picking' | 'rendering' | 'done' | 'failed'
 
 /** A file name for the project: nothing a file system refuses. */
 export function fileNameOf(project: string): string {
@@ -190,6 +196,8 @@ export class AudioExport {
   tail = $state(false)
   result = $state.raw<ExportResult | null>(null)
   error = $state<MessageKey | null>(null)
+  /** Said in the options (not a failure): what happened to the click on Export, and what to do (#1087). */
+  notice = $state<MessageKey | null>(null)
 
   /** The Export button ran the command and waits for it to come back as an effect (see `request`). */
   private confirming = false
@@ -198,6 +206,7 @@ export class AudioExport {
   private writing: Promise<void> = Promise.resolve()
   /** Counts runs, so a late message of a cancelled one never reaches the next. */
   private run = 0
+  private waitTimer: ReturnType<typeof setTimeout> | undefined
   /** The helper's export under way (#319): its port, its number, and the end of its listening. */
   private helper: { port: HelperExportPort; id: number; unlisten: () => void } | null = null
 
@@ -225,7 +234,7 @@ export class AudioExport {
   }
 
   get busy(): boolean {
-    return this.phase === 'picking' || this.phase === 'rendering'
+    return this.phase === 'waiting' || this.phase === 'picking' || this.phase === 'rendering'
   }
 
   /** The bars of the dialog make a range (whole numbers, from 1, the last one not before the first). */
@@ -257,6 +266,7 @@ export class AudioExport {
     this.phase = 'options'
     this.result = null
     this.error = null
+    this.notice = null
     this.open = true
   }
 
@@ -298,6 +308,7 @@ export class AudioExport {
   }
 
   private stop() {
+    clearTimeout(this.waitTimer)
     // Whatever the stopped run still says changes nothing.
     this.run++
     this.worker?.terminate()
@@ -329,10 +340,37 @@ export class AudioExport {
    */
   start() {
     if (this.busy) return
+    this.notice = null
     if (this.host.analysisRunning()) {
-      this.fail('export.failed', 'an analysis is rendering: try again when it is done')
+      // Two renders at once would double the memory: this one begins when the measure is done (#1087).
+      const run = ++this.run
+      this.phase = 'waiting'
+      this.waitForRender(run)
       return
     }
+    this.launch()
+  }
+
+  /** Polls until no analysis renders, then goes on with the click's export (unless it was cancelled meanwhile). */
+  private waitForRender(run: number) {
+    this.waitTimer = setTimeout(() => {
+      if (run !== this.run || this.phase !== 'waiting') return
+      if (this.host.analysisRunning()) return this.waitForRender(run)
+      // The browser opens the file dialog only right after a click: a long wait has used it up, so the user clicks again.
+      if (this.deps.canChoose && !this.helperWrites() && !this.deps.hasGesture()) {
+        this.phase = 'options'
+        this.notice = 'export.afterWait'
+        return
+      }
+      this.launch()
+    }, WAIT_POLL_MS)
+  }
+
+  private helperWrites(): boolean {
+    return this.host.helperExport() !== null
+  }
+
+  private launch() {
     this.confirming = true
     this.host.run(exportAudio(this.request_()))
     // The project refused it: nothing came back. Why, the core says again.
