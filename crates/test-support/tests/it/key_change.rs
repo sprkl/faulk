@@ -160,6 +160,16 @@ fn a_key_change_under_a_moving_lane_lands_on_its_frame_whatever_the_block_size()
     );
 }
 
+/// After the loop's wrap, the first note of the second pass plays in C major again.
+fn c_major_after_the_wrap(r: &Render, block: usize) {
+    let again = 4.1..4.9;
+    assert!(
+        level_at(r, again.clone(), key_change::IN_C)
+            > 10.0 * level_at(r, again, key_change::PLAYED),
+        "bar 1 in C major after the wrap, block {block}"
+    );
+}
+
 /// A loop over both bars wraps from D major back into C major inside a block: the first note of
 /// the second pass plays in C major again (#1107).
 #[test]
@@ -169,13 +179,19 @@ fn a_loop_wrap_back_into_the_first_key_lands_on_its_frame_whatever_the_block_siz
             lane: false,
             looped: true,
         },
-        |r, block| {
-            let again = 4.1..4.9;
-            assert!(
-                level_at(r, again.clone(), key_change::IN_C)
-                    > 10.0 * level_at(r, again, key_change::PLAYED),
-                "bar 1 in C major after the wrap, block {block}"
-            );
+        c_major_after_the_wrap,
+    );
+}
+
+/// Both at once: the wrap falls inside a piece of the moving lane, the key change on one of its
+/// control frames (#1107).
+#[test]
+fn a_loop_wrap_under_a_moving_lane_lands_on_its_frame_whatever_the_block_size() {
+    assert_follows_the_key(
+        key_change::Cuts {
+            lane: true,
+            looped: true,
         },
+        c_major_after_the_wrap,
     );
 }
