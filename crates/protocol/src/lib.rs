@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 70;
+pub const PROTOCOL_VERSION: u32 = 71;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,9 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 71 (#1094, provisional: the lead reassigns in merge order): the new command `arrangement.paste`
+// (copied placements put at a tick, on their own tracks or on tracks that keep their gap). A helper of
+// version 70 would refuse it. No message changes.
 // Version 70 (#1078, provisional: the lead reassigns in merge order): the live command `view.set_export_name`
 // (the file name the export dialog proposes again), the event `export_name_changed` and the session's optional
 // `export_name` (not written when there is none). A helper of version 69 would not offer the command. No

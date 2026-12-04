@@ -53,6 +53,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipResize': 'Move the end of the selected clips earlier or later, by the snap step (a bar with the snap off)',
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
+    'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
+    'shortcut.clipPaste':
+      'Paste the copied clips, as independent clips: at the free cursor when it has the keyboard, else at the playhead on the selected track',
+    'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
     'shortcut.clipDuplicateLinked': 'Copy the selected clips right after them, linked: editing one changes every copy',
     'shortcut.clipRepeat': 'Repeat the selected clip, linked, end to end up to the end of a bar',
     'shortcut.clipLengthen': 'Lengthen the selected clips to the end of a bar, in one go',
@@ -172,6 +176,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipResize': 'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est coupé)',
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
+    'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
+    'shortcut.clipPaste':
+      'Coller les clips copiés, en clips indépendants : au curseur libre quand il a le clavier, sinon à la tête de lecture sur la piste sélectionnée',
+    'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',
     'shortcut.clipDuplicateLinked': 'Copier les clips sélectionnés juste après eux, en lié : modifier un clip change toutes les copies',
     'shortcut.clipRepeat': 'Répéter le clip sélectionné, en lié, bout à bout jusqu’à la fin d’une mesure',
     'shortcut.clipLengthen': 'Allonger les clips sélectionnés jusqu’à la fin d’une mesure, en un geste',
