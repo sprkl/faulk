@@ -2011,7 +2011,7 @@ fn a_curve_a_file_left_on_a_choice_lane_is_undone_exactly_and_added_again_as_a_s
 
 #[test]
 fn which_parameters_are_choices_or_integers_is_the_engine_rule() {
-    // The list the interface mirrors (`web/src/lib/devices.test.ts`): a change here is a change
+    // The list the interface mirrors (`web/src/views/arrangement/automation/discrete.test.ts`): a change here is a change
     // of what a lane of the parameter can hold.
     let mut found = Vec::new();
     for b in commands::device::registry() {
@@ -2032,4 +2032,59 @@ fn which_parameters_are_choices_or_integers_is_the_engine_rule() {
         ],
         "integers without names"
     );
+}
+
+#[test]
+fn a_public_restore_on_a_choice_lane_stores_an_option_and_an_undo_keeps_the_very_value() {
+    let (mut s, _ctx, track, mute, gain) = mute_and_gain();
+    // A call: 0.4 and 1.4 are no option of a 0 or 1 choice, they become 0 and 1; a continuous lane keeps its values.
+    let restore = |lane: &LaneId, points| {
+        a(automation::Command::PointsRestore {
+            lane: lane.clone(),
+            points,
+            remove: vec![],
+            exact: false,
+        })
+    };
+    go(
+        &mut s,
+        &restore(
+            &mute,
+            vec![pt(0, 0.4, Shape::Linear), pt(9, 1.0, Shape::Step)],
+        ),
+    );
+    assert_eq!(
+        values(&s, &track, &mute),
+        [(0, 0.0, Shape::Step), (9, 1.0, Shape::Step)]
+    );
+    go(&mut s, &restore(&gain, vec![pt(0, 0.4, Shape::Linear)]));
+    assert_eq!(values(&s, &track, &gain), [(0, 0.4, Shape::Linear)]);
+    // A file left an off-step value and a curve: removing the point and undoing gives them back exactly.
+    s.project
+        .tracks
+        .get_mut(&track)
+        .unwrap()
+        .automation
+        .get_mut(&mute)
+        .unwrap()
+        .points
+        .insert(
+            Tick(20),
+            AutomationPoint {
+                value: 0.5,
+                shape: Shape::Linear,
+            },
+        );
+    let out = go(
+        &mut s,
+        &a(automation::Command::PointsRemove {
+            lane: mute.clone(),
+            ticks: vec![Tick(20)],
+        }),
+    );
+    let Undo::Inverse(inverse) = out.undo else {
+        panic!("an inverse")
+    };
+    go(&mut s, &inverse);
+    assert_eq!(values(&s, &track, &mute)[2], (20, 0.5, Shape::Linear));
 }

@@ -157,7 +157,7 @@ domain! {
     /// `master` are given, when the track does not exist, when the target is not valid for
     /// the owner, at the safety limit of lanes, or when a point is not valid. Undo:
     /// `automation.lane.delete`. On a lane of a choice or whole-number parameter (a division, a
-    /// type, an octave count: a plain number moving by whole steps over at most 15 options) a
+    /// type, an octave count: a plain number moving by whole steps with a range of at most 15) a
     /// call stores every point as `step` (`automation.points.add`); only an undo keeps the shapes.
     "automation.lane.restore" (kind = "edit", undo = "inverse", destructive = false)
     LaneRestore {
@@ -179,7 +179,7 @@ domain! {
 
     /// Add points to a lane, in one batch (one history entry, all or nothing). On a parameter
     /// that is a choice or a whole number over a few options (a division, a type, an octave
-    /// count: a plain number moving by whole steps over at most 15 options; a velocity or a
+    /// count: a plain number moving by whole steps with a range of at most 15; a velocity or a
     /// percentage is not one) a point is always stored as `step`, whatever `shape` is given: no value lies
     /// between two options, the lane holds each value until the next point. Each point
     /// is `{tick, value, shape}`: `tick` 0 to 2^40, `value` in the parameter's unit (rounded
@@ -485,6 +485,18 @@ impl Rule {
         }
     }
 
+    /// The value a call that restores points stores (#984): on a choice or whole-number lane
+    /// an option, so that the lane never holds a value no option names; any other lane keeps
+    /// the value as it is. An inverse keeps the very value (`exact`).
+    fn held(self, value: f64) -> f64 {
+        match self {
+            Self::Param(Some(descriptor)) if descriptor.is_discrete() => {
+                descriptor.sanitize_f64(value).unwrap_or(value) + 0.0
+            }
+            _ => value,
+        }
+    }
+
     /// The value a point stores for `value`: bounded and rounded to the parameter's step.
     fn value(self, value: f64) -> Result<f64, CommandError> {
         if !value.is_finite() {
@@ -782,6 +794,7 @@ fn lane_restore(
     if !exact {
         for point in restored.points.values_mut() {
             point.shape = rule.shape(point.shape);
+            point.value = rule.held(point.value);
         }
     }
     if let Some(lanes) = state.project.lanes_mut(owner.as_ref()) {
@@ -818,9 +831,11 @@ fn passes_rule(
     points: &BTreeMap<Tick, AutomationPoint>,
 ) -> bool {
     rule_of(state, owner, target).is_ok_and(|rule| {
-        points
-            .values()
-            .all(|p| rule.verbatim(p.value).is_ok() && rule.shape(p.shape) == p.shape)
+        points.values().all(|p| {
+            rule.verbatim(p.value).is_ok()
+                && rule.shape(p.shape) == p.shape
+                && rule.held(p.value) == p.value
+        })
     })
 }
 
@@ -849,9 +864,11 @@ fn restore_of(state: &State, lane: &LaneId, points: Vec<Point>, remove: Vec<Tick
     let plain = owner_of_lane(state, lane)
         .and_then(|owner| rule_of_lane(state, &owner, lane))
         .is_ok_and(|rule| {
-            points
-                .iter()
-                .all(|p| rule.verbatim(p.value).is_ok() && rule.shape(p.shape) == p.shape)
+            points.iter().all(|p| {
+                rule.verbatim(p.value).is_ok()
+                    && rule.shape(p.shape) == p.shape
+                    && rule.held(p.value) == p.value
+            })
         });
     Command::PointsRestore {
         lane: lane.clone(),
@@ -1157,7 +1174,10 @@ fn points_restore(
     for p in points {
         check_tick(p.tick)?;
         let point = AutomationPoint {
-            value: rule.verbatim(p.value)?,
+            value: {
+                let value = rule.verbatim(p.value)?;
+                if exact { value } else { rule.held(value) }
+            },
             // A call keeps the rule of a choice or integer lane (#984); only an inverse, which
             // writes back what the lane held, keeps the shape as it was.
             shape: if exact { p.shape } else { rule.shape(p.shape) },
