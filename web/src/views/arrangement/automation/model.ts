@@ -106,6 +106,8 @@ export interface Axis {
   steps?: boolean
   /** The named options of a choice parameter, in order, as the interface shows them; absent for any other. */
   options?: readonly AxisOption[]
+  /** The labels of the options are numbers (a count of stages): a typed number is a label only, never a rank (#984). */
+  numbered?: boolean
   /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
   shift: (value: number, amount: number) => AxisEntry
 }
@@ -135,8 +137,11 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
   const options: AxisOption[] | undefined = isChoice(param)
     ? param.values.map((key, i) => ({ value: param.min + i * (param.step || 1), label: labels.choice(descriptor, key) }))
     : undefined
+  // Options named by numbers ("4", "6", "8", "12"): a typed number can only be one of them, or it would be a rank that reads as another label.
+  const numbered = options?.some((o) => /^\d+(?:[.,]\d+)?$/.test(o.label.trim())) === true
   return {
     ...(options ? { options } : {}),
+    ...(numbered ? { numbered: true } : {}),
     ...(isDiscrete(param) ? { steps: true } : {}),
     pos: (value) => devicePosition(param, value),
     at: (position) => deviceValueAt(param, position),
@@ -156,7 +161,8 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
     parse: (text) => {
       const wanted = sameLabel(text)
       const named = options?.find((o) => sameLabel(o.label) === wanted)
-      return named ? { value: named.value } : parseParamEntry(param, text)
+      if (named) return { value: named.value }
+      return numbered ? null : parseParamEntry(param, text)
     },
     shift: (value, amount) => shiftParam(param, value, amount),
   }
@@ -222,13 +228,24 @@ export interface KnobLog {
   max: number
 }
 
-/** Whether a lane's target is a choice or whole-number parameter of a track's device (#984): its lane only holds (`Axis.steps`). */
-export function stepsOf(track: Pick<Track, 'devices'>, target: AutomationTarget): boolean {
-  if ('mixer' in target) return false
+/** The choice or whole-number parameter a lane's target is on a track's device (#984): its lane only holds (`Axis.steps`); undefined for any other. */
+export function discreteOf(track: Pick<Track, 'devices'>, target: AutomationTarget): ParamDescriptor | undefined {
+  if ('mixer' in target) return undefined
   const param = chainOf(track)
     .find((e) => e.id === target.device.device)
     ?.descriptor?.params.find((p) => p.key === target.device.param)
-  return param !== undefined && isDiscrete(param)
+  return param !== undefined && isDiscrete(param) ? param : undefined
+}
+
+/** Whether a lane's target is a choice or whole-number parameter (`discreteOf`). */
+export const stepsOf = (track: Pick<Track, 'devices'>, target: AutomationTarget): boolean => discreteOf(track, target) !== undefined
+
+/**
+ * What the lane's value at a tick is as a control shows it: on a choice or whole-number lane an option, whatever a point holds (a
+ * value off the step that a file brought is rounded as the commands round, so the group always has a checked button, #984).
+ */
+export function shownValue(param: ParamDescriptor | undefined, value: number): number {
+  return param ? snapDevice(param, value) : value
 }
 
 /** The logarithmic knob of a lane's target on a track, if its parameter has one (the engine's `Knob`, found the same way). */

@@ -12,6 +12,9 @@ type Say = (key: MessageKey, vars?: Record<string, string | number>) => string
 /** The message of a refused value; `shift` says whether a shift ("+1.5") is also read, which the ramp's field does not. */
 export function refusedValue(axis: Axis, say: Say, example: string, shift: boolean): string {
   const options = axis.options
+  if (options && options.length > 0 && axis.numbered) {
+    return say(shift ? 'automation.invalidNumberedShift' : 'automation.invalidNumbered', { list: options.map((o) => o.label).join(', ') })
+  }
   if (options && options.length > 0) {
     return say(shift ? 'automation.invalidChoiceShift' : 'automation.invalidChoice', {
       list: options.map((o) => o.label).join(', '),

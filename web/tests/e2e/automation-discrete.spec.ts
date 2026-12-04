@@ -125,6 +125,18 @@ for (const lang of ['en', 'fr'] as const) {
       [2 * BAR, 2, 'step'],
     ])
 
+    // The playhead between the two points of each lane: the device panel shows an option (one button of the group checked, the
+    // octave count whole), never a value in between.
+    await goTo(page, 2)
+    const bottom = page.getByTestId('bottom-panel')
+    if ((await bottom.getAttribute('data-panel')) !== 'devices')
+      await page
+        .getByTestId('nav-devices')
+        .click({ timeout: 5000 })
+        .catch(() => {})
+    const group = page.getByTestId('param-rate').getByRole('radio', { checked: true })
+    await expect(group).toHaveCount(1)
+    await expect(page.getByTestId('param-octaves').getByRole('slider')).toHaveAttribute('aria-valuetext', '1')
     // The ramp dialog offers only the step on these lanes.
     const octaveHead = page.getByTestId('arr-lane').filter({ hasNotText: text.rate }).first()
     await octaveHead.getByTestId('arr-lane-point').focus()

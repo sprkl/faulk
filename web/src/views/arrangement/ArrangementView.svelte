@@ -3726,7 +3726,9 @@
                   ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
-                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value">{live === null ? '' : ref.info.axis.format(live)}</span>
+                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value"
+                  >{live === null ? '' : ref.info.axis.format(ref.info.axis.steps ? ref.info.axis.clamp(live) : live)}</span
+                >
                 <button
                   class="lane-tool"
                   aria-label={t('automation.addPointFor', { title: ref.name.full })}

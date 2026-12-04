@@ -5,7 +5,7 @@ import { DEVICES } from '../../../lib/generated/protocol'
 import { deviceText, isChoice, isDiscrete, labelKey } from '../../../lib/devices'
 import { refusedValue } from './hint'
 import { nextShape, shapeAt } from './keys'
-import { axisOf, stepsOf, valueAt, type Labels, type LanePoint } from './model'
+import { axisOf, discreteOf, shownValue, stepsOf, valueAt, type Labels, type LanePoint } from './model'
 import { translate } from '../../../lib/i18n'
 
 const labelsIn = (lang: Lang): Labels => ({
@@ -71,6 +71,47 @@ describe('a lane of a choice or whole number', () => {
     expect(shapeAt(pts([0, 1, 'linear']), 500, true)).toBe('step')
     expect(shapeAt(pts([0, 1, 'linear']), 500)).toBe('linear')
     expect(nextShape('step', 1, true)).toBe('step')
+  })
+})
+
+describe('the value the panel shows for a lane of a choice or whole number', () => {
+  it('is an option, even when a file brought a value off the step', () => {
+    const octaves = discreteOf(cascade(), on('octaves'))
+    expect(octaves).toBeDefined()
+    expect(shownValue(octaves, 1.52)).toBe(2)
+    expect(shownValue(octaves, 1.4)).toBe(1)
+    expect(shownValue(octaves, 9)).toBe(4)
+    expect(shownValue(discreteOf(cascade(), on('rate')), 3.5)).toBe(4)
+    // A continuous lane is shown as it is.
+    expect(discreteOf(cascade(), on('gate'))).toBeUndefined()
+    expect(shownValue(undefined, 1.52)).toBe(1.52)
+  })
+})
+
+describe('a choice whose labels are numbers', () => {
+  const ripple = (lang: Lang) =>
+    axisOf(
+      {
+        devices: { R1: { role: 'effect', source: { builtin: { id: 'faulk.ripple', version: 1 } }, order: 'a0', enabled: true, params: {} } },
+      } as unknown as Pick<Track, 'devices'>,
+      { device: { device: 'R1', param: 'stages' } },
+      labelsIn(lang),
+    )!
+
+  it('reads a typed number as a label only, never as a rank', () => {
+    for (const lang of ['en', 'fr'] as const) {
+      const axis = ripple(lang)
+      expect(axis.numbered).toBe(true)
+      expect(axis.parse('4')).toEqual({ value: 0 })
+      expect(axis.parse('12')).toEqual({ value: 3 })
+      // 2 is a rank of the third option, and no label: refused.
+      expect(axis.parse('2')).toBeNull()
+      expect(axis.parse('0')).toBeNull()
+      const say = (key: Parameters<typeof translate>[1], vars?: Record<string, string | number>) => translate(lang, key, vars)
+      const message = refusedValue(axis, say, '4', true)
+      expect(message).toContain('4, 6, 8, 12')
+      expect(message).not.toMatch(/0 (to|à) 3/)
+    }
   })
 })
 
