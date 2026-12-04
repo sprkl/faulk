@@ -28,6 +28,28 @@ describe('pageTo', () => {
   })
 })
 
+describe('pageTo with a loop', () => {
+  // Window 1000 to 6000 (5000 ticks wide).
+  it('lands on the start of a loop that fits the window, with the head in it', () => {
+    const loop = { start: 7000, end: 10000 }
+    const next = pageTo(view, 9000, W, TOTAL, loop)!
+    expect(next.scrollTick).toBeCloseTo(7000 - 5000 * PAGE_LEAD)
+    // The whole loop is then in sight: the head's wrap to the start turns nothing back.
+    expect(pageTo(next, 7000, W, TOTAL, loop)).toBeNull()
+    expect(pageTo(next, 9999, W, TOTAL, loop)).toBeNull()
+  })
+
+  it('follows the head when the loop is wider than the window, or when the head is outside the loop', () => {
+    expect(pageTo(view, 9000, W, TOTAL, { start: 7000, end: 14000 })!.scrollTick).toBeCloseTo(9000 - 5000 * PAGE_LEAD)
+    expect(pageTo(view, 9000, W, TOTAL, { start: 12000, end: 14000 })!.scrollTick).toBeCloseTo(9000 - 5000 * PAGE_LEAD)
+    expect(pageTo(view, 9000, W, TOTAL, { start: 3, end: 3 })!.scrollTick).toBeCloseTo(9000 - 5000 * PAGE_LEAD)
+  })
+
+  it('leaves the view alone while the head is in the window, loop or not', () => {
+    expect(pageTo(view, 3000, W, TOTAL, { start: 7000, end: 10000 })).toBeNull()
+  })
+})
+
 describe('sideOf', () => {
   it('says which edge the position is past', () => {
     expect(sideOf(view, 999, W)).toBe('before')

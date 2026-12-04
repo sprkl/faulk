@@ -66,6 +66,11 @@ test('piano roll: follow the play position through a clip longer than the view, 
   await expect(page.getByTestId('roll-offscreen')).toHaveAttribute('data-side', /before|after/, { timeout: 20_000 })
   // Past the window: the mark says so on one edge (the loop of the clip is off: the head runs to the clip's end and stops there).
   expect(await scroll()).toBe(held)
+  // Another tab and back, while the transport runs: the roll built again keeps what the hand left.
+  await page.getByTestId('panel-devices').click()
+  await page.getByTestId('panel-piano-roll').click()
+  await expect(roll(page)).toHaveAttribute('data-follow', 'false')
+  expect(await scroll()).toBe(held)
 
   // Follow: the following is back, the mark is gone and the head is in the window.
   await page.getByTestId('roll-follow').click()

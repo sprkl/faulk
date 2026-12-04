@@ -13,11 +13,21 @@ export const PAGE_LEAD = 0.05
  * The view that turns the page onto `tick`: it lands near the left edge. `null` while `tick` is in the window (or when
  * there is nothing to show: no position, a stage without a width), so a caller leaves its view alone.
  */
-export function pageTo(view: View, tick: number | null, widthPx: number, totalTicks: number): View | null {
+export function pageTo(view: View, tick: number | null, widthPx: number, totalTicks: number, loop: Looped | null = null): View | null {
   if (tick === null || !Number.isFinite(tick) || widthPx <= 0) return null
   const [from, to] = visibleRange(view, widthPx)
   if (tick >= from && tick <= to) return null
-  return clampView({ pxPerTick: view.pxPerTick, scrollTick: tick - (widthPx / view.pxPerTick) * PAGE_LEAD }, widthPx, totalTicks)
+  // A loop that fits the window, with the head in it: the page lands on the loop's start, so that the whole loop is in
+  // sight and the head's wrap at each pass does not turn the page back and forth.
+  const window = widthPx / view.pxPerTick
+  const target = loop && loop.end > loop.start && tick >= loop.start && tick < loop.end && loop.end - loop.start <= window * (1 - PAGE_LEAD) ? loop.start : tick
+  return clampView({ pxPerTick: view.pxPerTick, scrollTick: target - window * PAGE_LEAD }, widthPx, totalTicks)
+}
+
+/** A loop region, in the view's ticks. */
+export interface Looped {
+  start: number
+  end: number
 }
 
 /** Which edge a position outside the window lies past: `before` the left edge, `after` the right one; `null` in the window or without one. */

@@ -373,26 +373,30 @@
   // --- following the play position (#1093): the arrangement's rule (`timegrid/follow.ts`), in the clip's own ticks ---
   /** Whether the view follows the playhead. A hand scroll ends it; Follow or the next Play restores it. */
   // Kept with the view: the panel is torn down when another tab is shown, and a scroll left by hand must come back as it was.
-  let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) ?? true)
+  let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) !== false)
   $effect(() => ui.remember('piano-roll-follow', follow))
+  /** The page turn onto the playhead; a loop of the clip that fits the window is shown whole, from its start. */
+  const turnPage = () => pageTo(shown, playhead, stageW, totalBars * bar, edited?.looping ?? null)
   $effect(() => {
     void playhead
     // A resize turns the page only while the transport runs, or until the stage has its first width.
     if (running || untrack(() => stageW) === 0) void stageW
-    // Not under a pointer gesture: the page would turn beneath the hand; the effect runs again when the gesture ends.
-    if (!follow || gesture) return
+    // Not under a pointer gesture: the page would not turn beneath the hand. The next move of the head turns it.
+    if (!follow || untrack(() => gesture)) return
     untrack(() => {
-      const next = pageTo(shown, playhead, stageW, totalBars * bar)
+      const next = turnPage()
       if (next) view = next
     })
   })
-  // A new Play follows again.
+  // A new Play follows again (not a roll built while the transport already runs: it keeps what the hand left).
+  let wasRunning = untrack(() => running)
   $effect(() => {
-    if (running) untrack(() => (follow = true))
+    if (running && !wasRunning) untrack(() => (follow = true))
+    wasRunning = running
   })
   function followAgain() {
     follow = true
-    const next = pageTo(shown, playhead, stageW, totalBars * bar)
+    const next = turnPage()
     if (next) view = next
   }
   /** Which edge the playhead is past while the view does not follow it: the marker's side. */
