@@ -3824,7 +3824,9 @@
                   title={t('automation.deleteLane', { title: ref.name.full })}
                   data-testid="arr-lane-delete"
                   onclick={() => {
-                    if (run(deleteLane(row.lane!))) announce(t('automation.saidLaneDeleted', { title: ref.name.full, n: count }))
+                    // Read before the command: the lane is gone from the page once it ran.
+                    const said = t('automation.saidLaneDeleted', { title: ref.name.full, n: count })
+                    if (run(deleteLane(row.lane!))) announce(said)
                   }}
                 >
                   <svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"
