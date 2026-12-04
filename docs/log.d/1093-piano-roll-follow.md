@@ -1,0 +1,2 @@
+2026-12-05
+* **Update** (#1093): the piano roll follows the play position inside the edited clip, by the arrangement's rule (a button "Follow", a hand scroll stops it, Play and the button start it again; the clip's loop brings the view back at each pass). Without following, a mark on the edge says the head is out of sight and on which side. The rule is shared in `web/src/lib/components/timegrid/follow.ts` (page turn, edge side, what counts as a hand scroll), which the arrangement now uses too. The state is the view's own (like the zoom), not the project's: no command.
