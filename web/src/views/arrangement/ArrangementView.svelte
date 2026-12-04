@@ -1976,7 +1976,7 @@
 
   /**
    * The right click on a clip (#524): the clip joins the selection when it is not part of it, and its actions open. On the
-   * free part of a MIDI track's row: creating a clip there. On the ruler, `rulerContext`; on the master or an audio track nothing opens.
+   * free part of a track's row: creating a clip there (MIDI track) and pasting the copied clips (any track, #1094). On the ruler, `rulerContext`.
    */
   function clipContext(event: MouseEvent, where: Row, x: number, y: number) {
     autoPick = null
@@ -2202,7 +2202,7 @@
   }
 
   /** Whether the free cursor has the keyboard on a track's row: a paste then goes where it stands. */
-  const cursorHasKeyboard = () => onCursor && cursorPos !== null && cursorPos.row >= 0
+  const cursorHasKeyboard = () => (document.activeElement as HTMLElement | null)?.dataset?.testid === 'arr-cursor' && cursorPos !== null && cursorPos.row >= 0
 
   /**
    * Ctrl+V (Ctrl+Shift+V linked): the copied clips at the free cursor when it has the keyboard, else at the playhead on the

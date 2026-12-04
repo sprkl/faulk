@@ -161,6 +161,11 @@ test('Ctrl+V pastes at the free cursor, on its track and its bar, when the curso
   await expect(said).toHaveText(/^Pasted: 1 clip at bar 2/)
   await expect.poll(() => layout(page)).toBe('0@0 1@3840')
 
+  // The cursor lost the keyboard (a click on a track's header): the paste goes to the playhead on that track, bar 1 where the clip is.
+  await selectTrack(page, 0)
+  await page.keyboard.press('Control+v')
+  await expect(said).toHaveText(/^Not pasted: the place is taken by “.+” at bar 1/)
+
   // The menu of an empty part pastes there: track 3, bar 3.
   const stage = page.getByTestId('arr-stage')
   const box = (await stage.boundingBox())!

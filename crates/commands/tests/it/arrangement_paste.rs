@@ -271,6 +271,17 @@ fn a_taken_place_is_refused_and_names_the_clip_in_the_way() {
 }
 
 #[test]
+fn an_unknown_target_track_is_refused() {
+    let f = fx();
+    let unknown = TrackId::generate(&mut ::project::IdGenerator::new(1, 9));
+    let error = refused(
+        &f.state,
+        paste(&[&f.a], 20_000, Some(&unknown), false, IfOccupied::Refuse),
+    );
+    assert!(matches!(error, CommandError::NotFound { .. }), "{error:?}");
+}
+
+#[test]
 fn skip_is_refused() {
     let f = fx();
     let error = refused(
