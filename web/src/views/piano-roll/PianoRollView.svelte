@@ -372,12 +372,15 @@
 
   // --- following the play position (#1093): the arrangement's rule (`timegrid/follow.ts`), in the clip's own ticks ---
   /** Whether the view follows the playhead. A hand scroll ends it; Follow or the next Play restores it. */
-  let follow = $state(true)
+  // Kept with the view: the panel is torn down when another tab is shown, and a scroll left by hand must come back as it was.
+  let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) ?? true)
+  $effect(() => ui.remember('piano-roll-follow', follow))
   $effect(() => {
     void playhead
     // A resize turns the page only while the transport runs, or until the stage has its first width.
     if (running || untrack(() => stageW) === 0) void stageW
-    if (!follow) return
+    // Not under a pointer gesture: the page would turn beneath the hand; the effect runs again when the gesture ends.
+    if (!follow || gesture) return
     untrack(() => {
       const next = pageTo(shown, playhead, stageW, totalBars * bar)
       if (next) view = next
