@@ -19,7 +19,7 @@ import {
 import { chainOf, type ChainEntry } from '../../../lib/project/chain'
 import { exactDbAt, gainAt, positionOf as faderPosition } from '../../../lib/project/fader'
 import { MAX_GAIN_DB, MIN_GAIN_DB, formatGain, formatPan } from '../../../lib/project/tracks'
-import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam } from '../../../lib/value-entry'
+import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam, takesNegative } from '../../../lib/value-entry'
 
 /** A point of a lane, with its tick: what the editor works on. */
 export interface LanePoint {
@@ -110,6 +110,11 @@ export interface Axis {
   numbered?: boolean
   /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
   shift: (value: number, amount: number) => AxisEntry
+  /**
+   * Whether the parameter can take a negative value (#1088): a volume, a pan, a semitone offset. A text typed on a point of such a lane is
+   * always a value ("-9" is -9 dB); the shift is made with the arrow keys. On the others a signed number with no unit is a shift.
+   */
+  signed: boolean
 }
 
 /** One option of a choice parameter: its value and its label in the language of the interface. */
@@ -165,10 +170,12 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
       return numbered ? null : parseParamEntry(param, text)
     },
     shift: (value, amount) => shiftParam(param, value, amount),
+    signed: takesNegative(param),
   }
 }
 
 const gainAxis = (): Axis => ({
+  signed: true,
   shift: (db, amount) => {
     const moved = db + amount
     const value = Math.round(Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, moved)) * 100) / 100
@@ -194,6 +201,7 @@ const gainAxis = (): Axis => ({
 })
 
 const panAxis = (): Axis => ({
+  signed: true,
   shift: (pan, amount) => {
     const percent = Math.round(pan * 100) + amount
     const value = Math.round(Math.max(-100, Math.min(100, percent))) / 100 + 0
@@ -342,9 +350,42 @@ export function lanesOf(track: Pick<Track, 'devices' | 'automation'>, labels: La
 export function laneName(
   owner: string,
   info: Pick<LaneInfo, 'lane' | 'group' | 'label'>,
-): { owner: string; group: string | null; label: string; full: string } {
+  rank = 1,
+): { owner: string; rank: string; group: string | null; label: string; full: string } {
   const group = 'mixer' in info.lane.target ? null : info.group
-  return { owner, group, label: info.label, full: [owner, group, info.label].filter((part): part is string => part !== null).join(' › ') }
+  const suffix = rankSuffix(rank)
+  return {
+    owner,
+    rank: suffix,
+    group,
+    label: info.label,
+    full: [owner + suffix, group, info.label].filter((part): part is string => part !== null).join(' › '),
+  }
+}
+
+/** " (2)" for the second owner of a name, "" for the first (#1080). */
+const rankSuffix = (rank: number): string => (rank > 1 ? ` (${rank})` : '')
+
+/**
+ * The names that tell lanes' owners apart (#1080): the names in arrangement order, where an owner that shares its name with an
+ * earlier one takes its rank among them ("Basse", "Basse (2)"). The first keeps its name; the track's own name is untouched.
+ */
+export function ownerNames(names: readonly string[]): { name: string; rank: number }[] {
+  const taken = new Set(names)
+  const last = new Map<string, number>()
+  return names.map((name) => {
+    let rank = last.get(name) ?? 0
+    if (rank === 0) {
+      last.set(name, 1)
+      return { name, rank: 1 }
+    }
+    // A rank whose text another owner already bears ("Basse (2)" as a real name) is skipped, so no two labels collide.
+    do rank++
+    while (taken.has(name + rankSuffix(rank)))
+    last.set(name, rank)
+    taken.add(name + rankSuffix(rank))
+    return { name, rank }
+  })
 }
 
 // --- the value of a lane at a tick (the engine's rule, AM-2) -----------------------------------------

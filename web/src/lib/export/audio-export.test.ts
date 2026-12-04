@@ -12,6 +12,7 @@ import {
   HELPER_SILENCE_MS,
   LIMITER_PUSHED_DB,
   MAX_REPORTED_REDUCTION_DB,
+  WAIT_POLL_MS,
   type ExportDeps,
   type ExportHost,
   type ExportSink,
@@ -84,6 +85,7 @@ function setup(
     refuse?: boolean
     canChoose?: boolean
     analysing?: boolean
+    gesture?: boolean
     exportName?: string | null
     helper?: FakeHelper | null
   } = {},
@@ -91,6 +93,7 @@ function setup(
   const sink = new FakeSink()
   const worker = new FakeWorker()
   let clock = 1000
+  const state = { analysing: overrides.analysing ?? false }
   // The dispatcher runs the command and, when the project accepts it, tells the controller (an effect).
   const commands: Command[] = []
   const host: ExportHost = {
@@ -107,7 +110,7 @@ function setup(
     songBars: () => 4,
     folder: async () => null,
     mediaFolder: () => null,
-    analysisRunning: () => overrides.analysing ?? false,
+    analysisRunning: () => state.analysing,
     mediaNames: (hashes) => hashes.map((hash) => (hash === 'ab12' ? 'drums.wav' : hash)),
     helperExport: () => overrides.helper ?? null,
     projectId: () => '01J0000000000000000000000A',
@@ -117,10 +120,11 @@ function setup(
     spawn: () => worker,
     engineModule: () => overrides.module ?? Promise.resolve(new ArrayBuffer(8)),
     canChoose: overrides.canChoose ?? true,
+    hasGesture: () => overrides.gesture ?? true,
     now: () => (clock += 250),
   }
   const exporter: AudioExport = new AudioExport(host, deps)
-  return { exporter, host, deps, sink, worker, commands }
+  return { exporter, host, deps, sink, worker, commands, state }
 }
 
 const chunk = (rendered: number, bytes: number[], tail = false): FromExport => ({
@@ -167,13 +171,79 @@ class FakeHelper implements HelperExportPort {
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('the export dialog', () => {
-  it("does not start while an agent's analysis renders (#665)", () => {
-    const { exporter, host, worker } = setup({ analysing: true })
-    exporter.show()
-    exporter.start()
-    expect(exporter.phase).toBe('failed')
-    expect(host.run).not.toHaveBeenCalled()
-    expect(worker.started).toBeNull()
+  it('waits for the analysis that renders, says so, then exports by itself (#665, #1087)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { exporter, host, worker, state } = setup({ analysing: true })
+      exporter.show()
+      exporter.start()
+      expect(exporter.phase).toBe('waiting')
+      expect(exporter.busy).toBe(true)
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 5)
+      expect(exporter.phase).toBe('waiting')
+      expect(host.run).not.toHaveBeenCalled()
+      state.analysing = false
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
+      expect(host.run).toHaveBeenCalled()
+      expect(exporter.phase).toBe('rendering')
+      await vi.advanceTimersByTimeAsync(10)
+      expect(worker.started).not.toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('cancelling while it waits stops the wait: nothing starts when the measure ends', async () => {
+    vi.useFakeTimers()
+    try {
+      const { exporter, host, state } = setup({ analysing: true })
+      exporter.show()
+      exporter.start()
+      exporter.close()
+      expect(exporter.phase).toBe('options')
+      expect(exporter.open).toBe(false)
+      state.analysing = false
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS * 3)
+      expect(host.run).not.toHaveBeenCalled()
+      expect(exporter.phase).toBe('options')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('asks for a new click when the wait used up the one the file dialog needs, and says why', async () => {
+    vi.useFakeTimers()
+    try {
+      const { exporter, host, deps, state } = setup({ analysing: true, gesture: false })
+      exporter.show()
+      exporter.start()
+      state.analysing = false
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
+      expect(exporter.phase).toBe('options')
+      expect(exporter.notice).toBe('export.afterWait')
+      expect(host.run).not.toHaveBeenCalled()
+      expect(deps.pick).not.toHaveBeenCalled()
+      // The next click goes through, and the notice is gone.
+      exporter.start()
+      expect(exporter.notice).toBeNull()
+      expect(host.run).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('goes on after the wait without a click when the browser has no file dialog (a download)', async () => {
+    vi.useFakeTimers()
+    try {
+      const { exporter, host, state } = setup({ analysing: true, gesture: false, canChoose: false })
+      exporter.show()
+      exporter.start()
+      state.analysing = false
+      await vi.advanceTimersByTimeAsync(WAIT_POLL_MS)
+      expect(host.run).toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('opens with the defaults, or with what a command asked for', () => {

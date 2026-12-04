@@ -32,6 +32,11 @@ export const measure = defineFeature(
     'measure.nothing': 'Nothing to measure: no clip plays in this range.',
     'measure.unavailable': 'Not measured: start audio first.',
     'measure.failed': 'The measure did not finish. Try again, or select fewer bars.',
+    'measure.range': 'Bars to measure',
+    'measure.from': 'From bar',
+    'measure.to': 'to bar',
+    'measure.start': 'Measure',
+    'measure.badBars': 'Not measured: type whole bars, the last one not before the first.',
   },
   {
     'measure.menu': 'Mesurer le niveau',
@@ -63,5 +68,10 @@ export const measure = defineFeature(
     'measure.nothing': 'Rien à mesurer : aucun clip ne joue sur cette plage.',
     'measure.unavailable': 'Pas mesuré : démarre d’abord l’audio.',
     'measure.failed': 'La mesure n’a pas abouti. Réessaie, ou sélectionne moins de mesures.',
+    'measure.range': 'Mesures à mesurer',
+    'measure.from': 'De la mesure',
+    'measure.to': 'à la mesure',
+    'measure.start': 'Mesurer',
+    'measure.badBars': 'Pas mesuré : tape des mesures entières, la dernière pas avant la première.',
   },
 )

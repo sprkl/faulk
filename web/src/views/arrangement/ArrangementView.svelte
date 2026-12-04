@@ -61,7 +61,6 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
-  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -159,6 +158,7 @@
   import {
     lanesOf,
     laneName,
+    ownerNames,
     lowerBound,
     optionsOf,
     pointAtTick,
@@ -431,14 +431,19 @@
     // A new map each time the lanes change: the derived value is what is reactive.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const refs = new Map<string, { trackId: string; info: LaneInfo; color: string; name: ReturnType<typeof laneName> }>()
-    for (const e of allEntries) {
+    const owners = ownerNames(
+      allEntries.map((e) => {
+        const real = entries.find((x) => x.id === e.id)
+        return e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      }),
+    )
+    for (const [i, e] of allEntries.entries()) {
       const color =
         e.id === MASTER
           ? MASTER_COLOR
           : trackColor('color' in e.track ? (e.track.color as string | null | undefined) : null, 'index' in e ? (e.index as number) : 0)
-      const real = entries.find((x) => x.id === e.id)
-      const owner = e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
-      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner, info) })
+      const owner = owners[i]!
+      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner.name, info, owner.rank) })
     }
     return refs
   })
@@ -612,10 +617,15 @@
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
-  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  // The level panel's fields follow the time selection (#1087); the arrangement leaving gives them back to the loop and the song.
+  $effect(() => {
+    const sel = timeSel
+    untrack(() => stores.levelReadings.select(sel))
+  })
+  onDestroy(() => stores.levelReadings.release())
+  /** "Measure level" (#201): the bars of the level panel's fields (the time selection, else the loop, else the song, until typed over). */
   function measureLevel() {
-    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
-    void stores.levelReadings.measure(fromBar, toBar)
+    void stores.levelReadings.measureChosen()
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1323,10 +1333,7 @@
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'measure') {
-        // A held key measures once.
-        if (!event.repeat) measureLevel()
-      } else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
@@ -2075,8 +2082,9 @@
 
   /**
    * What the field of a typed value does with its text: one `automation.points.update` for the point, or for every selected point
-   * (one history entry, #1075), or nothing when the value is the same. A text that starts with a sign and has no unit is a shift of
-   * each point's value (`shiftAmount`: "+1.5", "-3"), any other a value for each point. A fresh field adds its point
+   * (one history entry, #1075), or nothing when the value is the same. On a parameter that never goes negative (a hertz, a percent), a
+   * text that starts with a sign and has no unit is a shift of each point's value (`shiftAmount`: "+1.5", "-3"); on one that can
+   * (`axis.signed`: a volume, a pan) and for any other text, it is a value for each point (#1088; the arrow keys shift). A fresh field adds its point
    * (`automation.points.add`), or updates the point found on its tick meanwhile: one history entry; it has no value to shift, so
    * its text is always a value.
    */
@@ -2088,7 +2096,7 @@
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
     if (group.length === 0 && !e.fresh) return true
-    const amount = e.fresh ? undefined : shiftAmount(text)
+    const amount = e.fresh || axis.signed ? undefined : shiftAmount(text)
     // A fresh field applied as it opened keeps the lane's exact value (the text is rounded for display).
     const parsed: AxisEntry | null =
       amount !== undefined ? null : e.fresh && text === e.initial && e.exact !== undefined ? { value: e.exact } : axis.parse(text)
@@ -2134,14 +2142,18 @@
     const axis = ref.info.axis
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
-    // Several points that differ open an empty field: Enter on it changes nothing, the text is a shift or a value for all of them.
+    // Several points that differ open an empty field: Enter on it changes nothing, the text is a value for all of them (a shift too, on a parameter that never goes negative).
     const shared = group.length > 0 && group.every((p) => p.value === group[0]!.value) ? group[0]!.value : null
     const initial = e.fresh ? (e.initial ?? '') : shared !== null ? axis.format(shared) : ''
     const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
     return {
       initial,
+      hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
-      howTo: refusedValue(axis, t, example, !e.fresh),
+      howTo:
+        axis.signed && !axis.options && !axis.steps && !e.fresh
+          ? t('automation.pointInvalidSigned', { example })
+          : refusedValue(axis, t, example, !e.fresh && !axis.signed),
     }
   })
 
@@ -3286,10 +3298,24 @@
       return
     }
     if (action.kind === 'value') {
+      // On a point of the selection the step moves every selected point (#1088), one `points.update`, one undo.
+      const sel = autoSel && autoSel.lane === lane && autoSel.points.some((p) => p.tick === at) ? autoSel.points : [point]
+      const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
-      const said = t('automation.saidSet', { value: axis.format(value), at: atText(at) })
-      if (value === point.value) return announce(said)
-      if (run(updatePoints(lane, [asPoint({ ...point, value })]))) announce(said)
+      const said =
+        sel.length > 1
+          ? t('automation.saidSetMany', { n: sel.length, value: axis.format(value) })
+          : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+      if (moved.length === 0) return announce(said)
+      if (
+        run(
+          updatePoints(
+            lane,
+            moved.map((m) => asPoint({ ...m.p, value: m.value })),
+          ),
+        )
+      )
+        announce(said)
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
@@ -3720,9 +3746,8 @@
                 <span class="swatch"></span>
                 <span class="lane-name" title={ref.name.full}
                   ><span class="group" data-testid="arr-lane-owner"
-                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev"
-                        >{ref.name.group}</span
-                      >{/if}</span
+                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.rank}<span class="rank">{ref.name.rank}</span
+                      >{/if}{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev">{ref.name.group}</span>{/if}</span
                   ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
@@ -4086,6 +4111,7 @@
             initial={pointField?.initial ?? ''}
             label={pointField?.label ?? ''}
             howTo={pointField?.howTo}
+            hint={pointField?.hint}
             fresh={editing.fresh === true}
             commit={commitValue}
             onclose={(refocus) => {
@@ -4707,6 +4733,10 @@
   }
   .lane-name .owner {
     flex: 0 1 auto;
+  }
+  /* The rank among same-named tracks (#1080) stays visible while the name is cut. */
+  .lane-name .rank {
+    flex: none;
   }
   .lane-name .dev {
     flex: 0 0 auto;
