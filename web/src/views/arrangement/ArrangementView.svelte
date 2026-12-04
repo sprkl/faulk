@@ -3332,7 +3332,8 @@
     labels[i] ??= t('automation.pointCell', {
       value: info.axis.format(p.value),
       at: atText(p.tick),
-      curve: t(SHAPE_NAMES[p.shape].word),
+      // A lane of a choice or whole number plays every point as a step, whatever curve an older project stored (#984).
+      curve: t(SHAPE_NAMES[info.axis.steps ? 'step' : p.shape].word),
       i: i + 1,
       n: points.length,
     })

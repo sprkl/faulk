@@ -156,7 +156,9 @@ domain! {
     /// Refused when the identifier is already in use, when both or neither of `track` and
     /// `master` are given, when the track does not exist, when the target is not valid for
     /// the owner, at the safety limit of lanes, or when a point is not valid. Undo:
-    /// `automation.lane.delete`.
+    /// `automation.lane.delete`. On a lane of a choice or whole-number parameter (a division, a
+    /// type, an octave count: a plain number moving by whole steps over at most 15 options) a
+    /// call stores every point as `step` (`automation.points.add`); only an undo keeps the shapes.
     "automation.lane.restore" (kind = "edit", undo = "inverse", destructive = false)
     LaneRestore {
         /// The track that owns the lane; absent for the master.
@@ -177,7 +179,8 @@ domain! {
 
     /// Add points to a lane, in one batch (one history entry, all or nothing). On a parameter
     /// that is a choice or a whole number over a few options (a division, a type, an octave
-    /// count) a point is always stored as `step`, whatever `shape` is given: no value lies
+    /// count: a plain number moving by whole steps over at most 15 options; a velocity or a
+    /// percentage is not one) a point is always stored as `step`, whatever `shape` is given: no value lies
     /// between two options, the lane holds each value until the next point. Each point
     /// is `{tick, value, shape}`: `tick` 0 to 2^40, `value` in the parameter's unit (rounded
     /// to its step; a device parameter is clamped to its range, a gain outside -96..+6 dB or
