@@ -2598,7 +2598,11 @@
   function toggleOpen(id: string) {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const next = new Set(open)
-    if (!next.delete(id)) next.add(id)
+    if (!next.delete(id)) {
+      next.add(id)
+      // Opened by hand: "Open again" no longer owns it.
+      if (closedLanes.has(id)) closedLanes = new Set([...closedLanes].filter((x) => x !== id))
+    }
     open = next
     // The lanes of a folded track are out of reach: their points are no longer selected.
     if (autoPick && !next.has(laneRefs.get(autoPick.lane)?.trackId ?? '')) autoPick = null
@@ -2666,7 +2670,7 @@
       closedLanes = new Set(shownOwners)
       const n = laneCount(shownOwners)
       // The lanes of a folded track are not on screen: they stay open for its unfolding.
-      open = new Set([...open].filter((id) => folded.has(id)))
+      open = new Set([...open].filter((id) => folded.has(id) || lanesIn(id) === 0))
       autoPick = null
       announce(t('automation.saidFoldedAll', { n }))
     } else if (closedLanes.size > 0) openLanesAgain()
@@ -2675,10 +2679,12 @@
   /** Opens again the lanes that "Fold all automation lanes" closed (the owners that are gone are let go). */
   function openLanesAgain() {
     const back = [...closedLanes].filter((id) => allEntries.some((e) => e.id === id))
+    // What is said is what appears: a folded track keeps its lanes hidden.
+    const seen = back.filter((id) => !folded.has(id))
     if (back.length === 0) return announce(t('automation.saidNoneToOpen'))
     open = new Set([...open, ...back])
     closedLanes = new Set()
-    announce(t('automation.saidOpenedAll', { n: laneCount(back) }))
+    announce(t('automation.saidOpenedAll', { n: laneCount(seen) }))
   }
   function stepHeightOf(direction: 1 | -1) {
     const entry = project.selected
@@ -3469,6 +3475,20 @@
   // and below it (#1095): the view scrolls to its row, never past what it needs. Only a change of selection scrolls, so a wheel or
   // a lane that opens does not pull the view back.
   // The selection the view was last brought to is kept with the view's memory: coming back to the arrangement leaves the scroll where it was left.
+  // A selection made by a press in the stage is not brought into view: the gesture it starts reads the rows at the scroll it began with.
+  let pressing = false
+  $effect(() => {
+    const down = (event: PointerEvent) => (pressing = event.target instanceof Node && !!stage?.contains(event.target))
+    const up = () => (pressing = false)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  })
   let revealed: string | undefined = typeof left?.revealed === 'string' ? left.revealed : undefined
   $effect(() => {
     const id = project.selected?.id
@@ -3476,7 +3496,7 @@
     // Not measured yet: the next run, when the stage has its height, does it.
     if (id === revealed || room <= 0) return
     revealed = id
-    if (!id) return
+    if (!id || pressing) return
     untrack(() => {
       const row = layout.rows.find((r) => r.kind === 'track' && r.trackId === id)
       if (!row) return

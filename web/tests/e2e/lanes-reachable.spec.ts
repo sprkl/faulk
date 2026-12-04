@@ -82,6 +82,20 @@ test('the tracks stay in reach with lanes open: a selection scrolls its row in, 
     await expect.poll(() => inSight(page, tracks[i]!)).toBe(true)
   }
 
+  // A press on a clip whose row is half out of the window selects its track and leaves the view where it is (the gesture reads the rows at that scroll).
+  await core(page).run({ type: 'view.select_track', track: first })
+  await expect.poll(() => inSight(page, first)).toBe(true)
+  const half = tracks[2]!
+  const rowTop = await page.locator(`[data-testid=track-header][data-track="${half}"]`).evaluate((e) => (e as HTMLElement).offsetTop)
+  const bar = page.getByTestId('arr-vscrollbar')
+  await bar.evaluate((e, y) => (e.scrollTop = y), rowTop + 30)
+  await expect(page.getByTestId('arr-stage')).toHaveAttribute('data-scroll-y', String(rowTop + 30))
+  const header = (await page.locator(`[data-testid=track-header][data-track="${half}"]`).boundingBox())!
+  const cell = (await page.locator(`[data-block]`).nth(2).boundingBox())!
+  await page.mouse.click(cell.x + 20, header.y + header.height - 6)
+  await expect(page.locator(`[data-testid=track-header][data-track="${half}"]`)).toHaveAttribute('aria-current', 'true')
+  await expect(page.getByTestId('arr-stage')).toHaveAttribute('data-scroll-y', String(rowTop + 30))
+
   // Leaving the arrangement and coming back leaves the scroll where it was left, whatever the selection.
   await core(page).run({ type: 'view.select_track', track: first })
   await expect.poll(() => inSight(page, first)).toBe(true)
