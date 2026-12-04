@@ -158,6 +158,7 @@
   import {
     lanesOf,
     laneName,
+    ownerNames,
     lowerBound,
     optionsOf,
     pointAtTick,
@@ -430,14 +431,19 @@
     // A new map each time the lanes change: the derived value is what is reactive.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const refs = new Map<string, { trackId: string; info: LaneInfo; color: string; name: ReturnType<typeof laneName> }>()
-    for (const e of allEntries) {
+    const owners = ownerNames(
+      allEntries.map((e) => {
+        const real = entries.find((x) => x.id === e.id)
+        return e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      }),
+    )
+    for (const [i, e] of allEntries.entries()) {
       const color =
         e.id === MASTER
           ? MASTER_COLOR
           : trackColor('color' in e.track ? (e.track.color as string | null | undefined) : null, 'index' in e ? (e.index as number) : 0)
-      const real = entries.find((x) => x.id === e.id)
-      const owner = e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
-      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner, info) })
+      const owner = owners[i]!
+      for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner.name, info, owner.rank) })
     }
     return refs
   })
@@ -3706,9 +3712,8 @@
                 <span class="swatch"></span>
                 <span class="lane-name" title={ref.name.full}
                   ><span class="group" data-testid="arr-lane-owner"
-                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev"
-                        >{ref.name.group}</span
-                      >{/if}</span
+                    ><span class="owner">{ref.name.owner}</span>{#if ref.name.rank}<span class="rank">{ref.name.rank}</span
+                      >{/if}{#if ref.name.group !== null}<span class="sep" aria-hidden="true"> › </span><span class="dev">{ref.name.group}</span>{/if}</span
                   ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
@@ -4691,6 +4696,10 @@
   }
   .lane-name .owner {
     flex: 0 1 auto;
+  }
+  /* The rank among same-named tracks (#1080) stays visible while the name is cut. */
+  .lane-name .rank {
+    flex: none;
   }
   .lane-name .dev {
     flex: 0 0 auto;
