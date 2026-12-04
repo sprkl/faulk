@@ -173,6 +173,12 @@ describe('the axes', () => {
     const wave = axisOf(track, { device: { device: 'D1', param: 'waveform' } }, labels)!
     expect(wave.shift(1, 1)).toEqual({ value: 2 })
   })
+  it('say whether a text on a point is always a value: a volume, a pan or a signed parameter, not a hertz or a time (#1088)', () => {
+    expect(axisOf(track, volume, labels)!.signed).toBe(true)
+    expect(axisOf(track, pan, labels)!.signed).toBe(true)
+    expect(axisOf(track, { device: { device: 'D1', param: 'attack' } }, labels)!.signed).toBe(false)
+    expect(axisOf(track, { device: { device: 'D1', param: 'waveform' } }, labels)!.signed).toBe(false)
+  })
   it('have none for a device without a descriptor', () => {
     expect(axisOf(synthTrack(), { device: { device: 'GONE', param: 'x' } }, labels)).toBeNull()
   })

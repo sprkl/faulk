@@ -18,7 +18,7 @@ import {
 import { chainOf, type ChainEntry } from '../../../lib/project/chain'
 import { exactDbAt, gainAt, positionOf as faderPosition } from '../../../lib/project/fader'
 import { MAX_GAIN_DB, MIN_GAIN_DB, formatGain, formatPan } from '../../../lib/project/tracks'
-import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam } from '../../../lib/value-entry'
+import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam, takesNegative } from '../../../lib/value-entry'
 
 /** A point of a lane, with its tick: what the editor works on. */
 export interface LanePoint {
@@ -100,6 +100,11 @@ export interface Axis {
   parse: (text: string) => AxisEntry | null
   /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
   shift: (value: number, amount: number) => AxisEntry
+  /**
+   * Whether the parameter can take a negative value (#1088): a volume, a pan, a semitone offset. A text typed on a point of such a lane is
+   * always a value ("-9" is -9 dB); the shift is made with the arrow keys. On the others a signed number with no unit is a shift.
+   */
+  signed: boolean
 }
 
 /** What a typed text means on an axis: the value (kept to the range and step) and, when the text went past the range, the bound reached. */
@@ -126,10 +131,12 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
     },
     parse: (text) => parseParamEntry(param, text),
     shift: (value, amount) => shiftParam(param, value, amount),
+    signed: takesNegative(param),
   }
 }
 
 const gainAxis = (): Axis => ({
+  signed: true,
   shift: (db, amount) => {
     const moved = db + amount
     const value = Math.round(Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, moved)) * 100) / 100
@@ -155,6 +162,7 @@ const gainAxis = (): Axis => ({
 })
 
 const panAxis = (): Axis => ({
+  signed: true,
   shift: (pan, amount) => {
     const percent = Math.round(pan * 100) + amount
     const value = Math.round(Math.max(-100, Math.min(100, percent))) / 100 + 0

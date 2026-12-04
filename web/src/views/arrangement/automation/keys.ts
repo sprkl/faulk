@@ -53,7 +53,7 @@ export type PointAction =
 
 /**
  * The key on a point: Left and Right go to the previous and the next point, Home and End to the first and the last, Enter types
- * its value, Delete or Backspace removes it, Alt+Up and Down change its value by a step (a big one with Shift), Alt+Left and Right
+ * its value, Delete or Backspace removes it, Up and Down change its value by a step (a big one with Shift; Alt+Up and Down do the same, #1088), Alt+Left and Right
  * move it by the snap step, C gives it the next curve and Shift+C the previous one (#881), I (Insert) and R as on the lane's
  * head, Escape goes back to the head. Ctrl or Cmd belongs to the page.
  */
@@ -67,6 +67,7 @@ export function pointKey(event: Keys): PointAction | null {
     if (!event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) return { kind: 'move', direction: event.key === 'ArrowRight' ? 1 : -1 }
     return null
   }
+  if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return { kind: 'value', direction: event.key === 'ArrowUp' ? 1 : -1, big: event.shiftKey }
   if (event.shiftKey) return null
   switch (event.key) {
     case 'ArrowLeft':
