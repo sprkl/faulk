@@ -1,12 +1,14 @@
 //! Key changes (#953) through the command layer and the engine: Lattice puts a clip's notes on
 //! the key in force where they play, from the very first note of the bar the change starts, the
 //! same natively and in WASM; a project opened with key changes follows them from the first
-//! block, played live at the playhead too.
+//! block, played live at the playhead too; a key change crossed under a moving automation lane
+//! or across a loop's wrap, where the track's blocks are cut, lands on its frame whatever the
+//! block size (#1107).
 
 use commands::testing::{context, fixture};
 use commands::{Command, Output, arrangement, clip, device, live, project as p, transport};
 use project::{DeviceId, Note, ScaleKind, Tick, TrackId};
-use test_support::{Render, Session, parity};
+use test_support::{Render, Session, key_change, parity, parity_with_block};
 
 fn set(s: &mut Session, fx: &DeviceId, param: &str, value: f64) {
     s.run(Command::Device(device::Command::SetParam {
@@ -116,4 +118,64 @@ fn a_project_opened_with_key_changes_follows_them_for_a_live_note() {
     r.assert_clean();
     let w = 0.05..0.35;
     assert!(level_at(&r, w.clone(), 61) > 10.0 * level_at(&r, w, 60));
+}
+
+/// The blocks the cut renders are made of: the AudioWorklet's 128 frames, where the key change
+/// (96 000) and the loop's wrap (192 000) fall on a block's first frame, and 97 and 333, where
+/// they fall inside a block, after a cut of the track's blocks (#1107).
+const BLOCKS: [usize; 3] = [128, 97, 333];
+
+/// The song of `test_support::key_change` at each block size, on both targets: the first note
+/// in C major (C4), the one on the downbeat of the change in D major (C#4), whatever the cuts.
+fn assert_follows_the_key(cuts: key_change::Cuts, check: impl Fn(&Render, usize)) {
+    let scenario = key_change::song(cuts);
+    for block in BLOCKS {
+        let r = parity_with_block(&scenario, block);
+        r.assert_clean();
+        let (first, second) = (0.1..0.9, 2.1..2.9);
+        assert!(
+            level_at(&r, first.clone(), key_change::IN_C)
+                > 10.0 * level_at(&r, first, key_change::PLAYED),
+            "bar 1 in C major, block {block}"
+        );
+        assert!(
+            level_at(&r, second.clone(), key_change::PLAYED)
+                > 10.0 * level_at(&r, second, key_change::IN_C),
+            "bar 2 in D major from its downbeat, block {block}"
+        );
+        check(&r, block);
+    }
+}
+
+/// A gain lane that moves over the whole song cuts the track's blocks at every control frame,
+/// the key change's frame among them: the note on it still plays in the new key (#1107).
+#[test]
+fn a_key_change_under_a_moving_lane_lands_on_its_frame_whatever_the_block_size() {
+    assert_follows_the_key(
+        key_change::Cuts {
+            lane: true,
+            looped: false,
+        },
+        |_, _| {},
+    );
+}
+
+/// A loop over both bars wraps from D major back into C major inside a block: the first note of
+/// the second pass plays in C major again (#1107).
+#[test]
+fn a_loop_wrap_back_into_the_first_key_lands_on_its_frame_whatever_the_block_size() {
+    assert_follows_the_key(
+        key_change::Cuts {
+            lane: false,
+            looped: true,
+        },
+        |r, block| {
+            let again = 4.1..4.9;
+            assert!(
+                level_at(r, again.clone(), key_change::IN_C)
+                    > 10.0 * level_at(r, again, key_change::PLAYED),
+                "bar 1 in C major after the wrap, block {block}"
+            );
+        },
+    );
 }
