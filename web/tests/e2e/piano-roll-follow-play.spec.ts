@@ -76,6 +76,8 @@ test('piano roll: follow the play position through a clip longer than the view, 
   await page.getByTestId('roll-follow').click()
   await expect(roll(page)).toHaveAttribute('data-follow', 'true')
   await expect(page.getByTestId('roll-offscreen')).toHaveCount(0)
+  // The button turned the page: the head was out of the window held by the hand, so the scroll moved.
+  await expect.poll(scroll).not.toBe(held)
 
   // Stop, scroll by hand, Play: the next Play follows again.
   await transport(page, 'Stop').click()
