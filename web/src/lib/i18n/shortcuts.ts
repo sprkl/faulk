@@ -74,7 +74,8 @@ export const shortcuts = defineFeature(
     'shortcut.laneRamp': 'On an automation lane or one of its points: a ramp from the playhead to a position and a value, in the curve you choose',
     'shortcut.lanePoints': 'On an automation lane’s head: go into its points',
     'shortcut.pointStep': 'On an automation point: the previous or next point, the first or last',
-    'shortcut.pointEdit': 'On automation points (selected ones too): type a value, or a shift such as +1.5 or -3',
+    'shortcut.pointEdit':
+      'On automation points (selected ones too): type a value (a signed number is a value on a volume or a pan; shift with ↑ and ↓), or on a frequency, a time or a percentage a shift such as +1.5 or -3',
     'shortcut.pointNudge': 'On an automation point: its value one step up or down (Shift: ten), or one snap step earlier or later',
     'shortcut.pointRemove': 'On an automation point: remove it',
     'shortcut.pointCurve': 'On an automation point: the next curve (linear, step, slow then fast, fast then slow, S-curve), Shift for the previous one',
@@ -195,7 +196,8 @@ export const shortcuts = defineFeature(
       'Sur un couloir d’automation ou l’un de ses points : une rampe de la tête de lecture à une position et une valeur, dans la courbe choisie',
     'shortcut.lanePoints': 'Sur l’en-tête d’un couloir d’automation : entrer dans ses points',
     'shortcut.pointStep': 'Sur un point d’automation : le point précédent ou suivant, le premier ou le dernier',
-    'shortcut.pointEdit': 'Sur des points d’automation (sélectionnés aussi) : taper une valeur, ou un décalage comme +1,5 ou -3',
+    'shortcut.pointEdit':
+      'Sur des points d’automation (sélectionnés aussi) : taper une valeur (un nombre signé est une valeur sur un volume ou un panoramique ; décaler avec ↑ et ↓), ou, sur une fréquence, un temps ou un pourcentage, un décalage comme +1,5 ou -3',
     'shortcut.pointNudge': 'Sur un point d’automation : sa valeur d’un pas vers le haut ou le bas (Maj : dix), ou d’un pas d’aimantation plus tôt ou plus tard',
     'shortcut.pointRemove': 'Sur un point d’automation : le retirer',
     'shortcut.pointCurve':

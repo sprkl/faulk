@@ -197,6 +197,10 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         label: 'shortcut.pointNudge',
         scope: 'timeline.point',
         chords: [
+          ['↑'],
+          ['↓'],
+          ['Shift', '↑'],
+          ['Shift', '↓'],
           ['Alt', '↑'],
           ['Alt', '↓'],
           ['Alt', 'Shift', '↑'],

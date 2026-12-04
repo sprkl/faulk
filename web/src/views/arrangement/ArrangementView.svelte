@@ -2080,8 +2080,9 @@
 
   /**
    * What the field of a typed value does with its text: one `automation.points.update` for the point, or for every selected point
-   * (one history entry, #1075), or nothing when the value is the same. A text that starts with a sign and has no unit is a shift of
-   * each point's value (`shiftAmount`: "+1.5", "-3"), any other a value for each point. A fresh field adds its point
+   * (one history entry, #1075), or nothing when the value is the same. On a parameter that never goes negative (a hertz, a percent), a
+   * text that starts with a sign and has no unit is a shift of each point's value (`shiftAmount`: "+1.5", "-3"); on one that can
+   * (`axis.signed`: a volume, a pan) and for any other text, it is a value for each point (#1088; the arrow keys shift). A fresh field adds its point
    * (`automation.points.add`), or updates the point found on its tick meanwhile: one history entry; it has no value to shift, so
    * its text is always a value.
    */
@@ -2093,7 +2094,7 @@
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
     if (group.length === 0 && !e.fresh) return true
-    const amount = e.fresh ? undefined : shiftAmount(text)
+    const amount = e.fresh || axis.signed ? undefined : shiftAmount(text)
     // A fresh field applied as it opened keeps the lane's exact value (the text is rounded for display).
     const parsed: AxisEntry | null =
       amount !== undefined ? null : e.fresh && text === e.initial && e.exact !== undefined ? { value: e.exact } : axis.parse(text)
@@ -2139,14 +2140,15 @@
     const axis = ref.info.axis
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
-    // Several points that differ open an empty field: Enter on it changes nothing, the text is a shift or a value for all of them.
+    // Several points that differ open an empty field: Enter on it changes nothing, the text is a value for all of them (a shift too, on a parameter that never goes negative).
     const shared = group.length > 0 && group.every((p) => p.value === group[0]!.value) ? group[0]!.value : null
     const initial = e.fresh ? (e.initial ?? '') : shared !== null ? axis.format(shared) : ''
     const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
     return {
       initial,
+      hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
-      howTo: e.fresh ? undefined : t('automation.pointInvalid', { example }),
+      howTo: e.fresh ? undefined : t(axis.signed ? 'automation.pointInvalidSigned' : 'automation.pointInvalid', { example }),
     }
   })
 
@@ -3344,10 +3346,24 @@
       return
     }
     if (action.kind === 'value') {
+      // On a point of the selection the step moves every selected point (#1088), one `points.update`, one undo.
+      const sel = autoSel && autoSel.lane === lane && autoSel.points.some((p) => p.tick === at) ? autoSel.points : [point]
+      const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
-      const said = t('automation.saidSet', { value: axis.format(value), at: atText(at) })
-      if (value === point.value) return announce(said)
-      if (run(updatePoints(lane, [asPoint({ ...point, value })]))) announce(said)
+      const said =
+        sel.length > 1
+          ? t('automation.saidSetMany', { n: sel.length, value: axis.format(value) })
+          : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+      if (moved.length === 0) return announce(said)
+      if (
+        run(
+          updatePoints(
+            lane,
+            moved.map((m) => asPoint({ ...m.p, value: m.value })),
+          ),
+        )
+      )
+        announce(said)
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
@@ -4190,6 +4206,7 @@
             initial={pointField?.initial ?? ''}
             label={pointField?.label ?? ''}
             howTo={pointField?.howTo}
+            hint={pointField?.hint}
             fresh={editing.fresh === true}
             commit={commitValue}
             onclose={(refocus) => {
