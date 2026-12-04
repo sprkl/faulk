@@ -158,6 +158,7 @@
   import {
     lanesOf,
     laneName,
+    ownerNames,
     lowerBound,
     optionsOf,
     pointAtTick,
@@ -430,13 +431,18 @@
     // A new map each time the lanes change: the derived value is what is reactive.
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const refs = new Map<string, { trackId: string; info: LaneInfo; color: string; name: ReturnType<typeof laneName> }>()
-    for (const e of allEntries) {
+    const owners = ownerNames(
+      allEntries.map((e) => {
+        const real = entries.find((x) => x.id === e.id)
+        return e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      }),
+    )
+    for (const [i, e] of allEntries.entries()) {
       const color =
         e.id === MASTER
           ? MASTER_COLOR
           : trackColor('color' in e.track ? (e.track.color as string | null | undefined) : null, 'index' in e ? (e.index as number) : 0)
-      const real = entries.find((x) => x.id === e.id)
-      const owner = e.id === MASTER || !real ? t('mixer.master') : trackLabel(real, t)
+      const owner = owners[i]!
       for (const info of shownLanes.get(e.id) ?? []) refs.set(info.id, { trackId: e.id, info, color, name: laneName(owner, info) })
     }
     return refs

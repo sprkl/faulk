@@ -288,6 +288,19 @@ export function laneName(
   return { owner, group, label: info.label, full: [owner, group, info.label].filter((part): part is string => part !== null).join(' › ') }
 }
 
+/**
+ * The names that tell lanes' owners apart (#1080): the names in arrangement order, where an owner that shares its name with an
+ * earlier one takes its rank among them ("Basse", "Basse (2)"). The first keeps its name; the track's own name is untouched.
+ */
+export function ownerNames(names: readonly string[]): string[] {
+  const seen = new Map<string, number>()
+  return names.map((name) => {
+    const rank = (seen.get(name) ?? 0) + 1
+    seen.set(name, rank)
+    return rank === 1 ? name : `${name} (${rank})`
+  })
+}
+
 // --- the value of a lane at a tick (the engine's rule, AM-2) -----------------------------------------
 
 /**

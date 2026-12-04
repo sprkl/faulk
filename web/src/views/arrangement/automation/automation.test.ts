@@ -10,6 +10,7 @@ import {
   axisOf,
   knobOf,
   laneName,
+  ownerNames,
   lanesOf,
   optionsOf,
   pointAtTick,
@@ -92,6 +93,21 @@ describe('the name of a lane (#1072)', () => {
   })
   it('keeps the device part as given', () => {
     expect(laneName('Appel', { ...deviceLane!, group: 'Filter', label: 'Cutoff' }).full).toBe('Appel › Filter › Cutoff')
+  })
+})
+
+describe('the owner names of lanes (#1080)', () => {
+  it('leaves distinct names alone and ranks homonyms in the order given, the first keeping its name', () => {
+    expect(ownerNames(['Basse', 'Appel', 'Master'])).toEqual(['Basse', 'Appel', 'Master'])
+    expect(ownerNames(['Basse', 'Appel', 'Basse', 'Basse'])).toEqual(['Basse', 'Appel', 'Basse (2)', 'Basse (3)'])
+  })
+  it('makes the lane names of two homonymous tracks differ, and a rename removes the rank', () => {
+    const track = synthTrack({ L1: laneOf(volume, { 0: [0, 'linear'] }) })
+    const [lane] = lanesOf(track, labels)
+    const [a, b] = ownerNames(['Basse', 'Basse'])
+    expect(laneName(a!, lane!).full).toBe('Basse › Volume')
+    expect(laneName(b!, lane!).full).toBe('Basse (2) › Volume')
+    expect(ownerNames(['Basse', 'Contrebasse'])[1]).toBe('Contrebasse')
   })
 })
 
