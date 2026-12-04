@@ -87,7 +87,7 @@
 use serde::Serialize;
 
 use crate::msg::{DeviceKind, MsgError, ParamId, limits};
-use crate::time::{Tempo, TimeSignature};
+use crate::time::{Meter, MeterPoint, Tempo, TimeSignature};
 
 /// Largest fine tuning a note carries, in cents (one octave each way); beyond, clamped.
 pub const MAX_TUNE_CENTS: f32 = 1200.0;
@@ -371,10 +371,17 @@ impl EventBuffer {
 
 /// The transport as a device sees it at the first frame of a block.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Transport {
+pub struct Transport<'a> {
     pub playing: bool,
     pub tempo: Tempo,
+    /// The project's starting signature, from tick 0 (the one in force before the first of
+    /// `signature_changes`).
     pub signature: TimeSignature,
+    /// The project's time-signature changes (#990), in tick order: what a device whose
+    /// divisions count bars reads, through [`Transport::meter`], to follow the signature in
+    /// force and restart its grid at each change (#997). Borrowed from the engine's table for
+    /// the block: a lookup by tick, so the answer never depends on how blocks are cut.
+    pub signature_changes: &'a [MeterPoint],
     /// Position of the block's first frame, in ticks (fractional: 960 per quarter note).
     pub position_ticks: f64,
     /// The project's scale (`ControlMsg::SetScale`, #690): what a MIDI effect that works "in
@@ -384,7 +391,12 @@ pub struct Transport {
     pub scale_switches: ScaleSwitches,
 }
 
-impl Transport {
+impl<'a> Transport<'a> {
+    /// The meter of the project: the starting signature and its changes (#997).
+    pub fn meter(&self) -> Meter<'a> {
+        Meter::new(self.signature, self.signature_changes)
+    }
+
     /// The scale in force at `frame` of the block: the key of the project at the tick the
     /// frame plays (key changes, #953).
     pub fn scale_at(&self, frame: usize) -> PitchSet {
@@ -441,12 +453,13 @@ impl ScaleSwitches {
     }
 }
 
-impl Default for Transport {
+impl Default for Transport<'_> {
     fn default() -> Self {
         Self {
             playing: false,
             tempo: Tempo::default(),
             signature: TimeSignature::default(),
+            signature_changes: &[],
             position_ticks: 0.0,
             scale: PitchSet::EMPTY,
             scale_switches: ScaleSwitches::NONE,
@@ -515,11 +528,11 @@ impl MidiOutput {
 
 /// What a device knows of the block it renders.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct BlockCtx {
+pub struct BlockCtx<'a> {
     pub sample_rate: f32,
     /// Frames of the block: the length of both channels of [`AudioIo`].
     pub frames: u32,
-    pub transport: Transport,
+    pub transport: Transport<'a>,
 }
 
 /// The buffers of one block.

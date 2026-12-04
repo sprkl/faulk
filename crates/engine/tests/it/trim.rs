@@ -13,7 +13,7 @@ use engine::devices::trim::{
     TRIGGER, Trim,
 };
 use engine::msg::ParamId;
-use engine::time::{Tempo, TimeSignature};
+use engine::time::{MeterPoint, Tempo, Tick, TimeSignature};
 
 const SR: f32 = 48_000.0;
 
@@ -48,7 +48,7 @@ fn off(v: u32, key: u8) -> Event {
     }
 }
 
-fn transport(bpm: f64, sig: (u8, u8), playing: bool) -> Transport {
+fn transport(bpm: f64, sig: (u8, u8), playing: bool) -> Transport<'static> {
     Transport {
         playing,
         tempo: Tempo::new(bpm).unwrap(),
@@ -59,7 +59,7 @@ fn transport(bpm: f64, sig: (u8, u8), playing: bool) -> Transport {
 }
 
 /// The transport of a block at `frame` with the clock running from frame 0 at `bpm`.
-fn running(bpm: f64, sig: (u8, u8), frame: u64) -> Transport {
+fn running(bpm: f64, sig: (u8, u8), frame: u64) -> Transport<'static> {
     Transport {
         position_ticks: frame as f64 * bpm * 16.0 / f64::from(SR),
         ..transport(bpm, sig, true)
@@ -75,7 +75,7 @@ fn render_with(
     rate: f32,
     total: u64,
     size: usize,
-    clock: &dyn Fn(u64) -> Transport,
+    clock: &dyn Fn(u64) -> Transport<'static>,
     input: &[(u64, Event)],
 ) -> Vec<(u64, Event)> {
     let bounds = DESCRIPTOR.midi_output.unwrap();
@@ -272,6 +272,62 @@ fn tempo_lengths_in_ticks_become_frames_at_the_tempo_and_the_signature() {
             one_length(&params, bpm, sig, 60),
             frames,
             "division {division} feel {feel} gate {gate} at {bpm} BPM in {sig:?}"
+        );
+    }
+}
+
+#[test]
+fn a_length_in_bars_counts_in_the_signature_in_force_at_the_note() {
+    use trim::{DIV_1_4, DIV_1_BAR, DIV_2_BARS};
+    // 4/4, then 6/8 from tick 7680, then 4/4 from 13440 (#997); 120 BPM at 48 kHz: 25 frames
+    // a tick. A note on a change's tick gets the new signature; one a tick before, the old.
+    let changes: &'static [MeterPoint] = Box::leak(Box::new([
+        MeterPoint {
+            tick: Tick(7680),
+            signature: TimeSignature::new(6, 8).unwrap(),
+        },
+        MeterPoint {
+            tick: Tick(13440),
+            signature: TimeSignature::COMMON,
+        },
+    ]));
+    let clock = move |frame: u64| Transport {
+        signature_changes: changes,
+        ..running(120.0, (4, 4), frame)
+    };
+    let starts = [7679 * 25, 7680 * 25, 13439 * 25, 13440 * 25];
+    let input: Vec<(u64, Event)> = starts
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &at)| {
+            let (v, key) = (i as u32 + 1, 60 + i as u8);
+            [(at, on(v, key)), (at + 10, off(v, key))]
+        })
+        .collect();
+    let cases: [(u32, [u64; 4]); 3] = [
+        (DIV_1_BAR, [3840, 2880, 2880, 3840]),
+        (DIV_2_BARS, [7680, 5760, 5760, 7680]),
+        // A note value is the same in every signature.
+        (DIV_1_4, [960; 4]),
+    ];
+    for (division, ticks) in cases {
+        let mut streams = Vec::new();
+        for size in [1usize, 37, 128, 1000, 2048] {
+            let mut t = trim_with(SR, &[(DIVISION, division as f32)]);
+            let stream = render_with(&mut t, SR, 22_000 * 25, size, &clock, &input);
+            let n = notes(&stream);
+            let found: Vec<(u64, u64)> = n.iter().map(|n| (n.0, n.1 - n.0)).collect();
+            let expected: Vec<(u64, u64)> = starts
+                .iter()
+                .zip(ticks)
+                .map(|(&s, t)| (s, t * 25))
+                .collect();
+            assert_eq!(found, expected, "division {division}, blocks of {size}");
+            streams.push(stream);
+        }
+        assert!(
+            streams.windows(2).all(|w| w[0] == w[1]),
+            "division {division}"
         );
     }
 }

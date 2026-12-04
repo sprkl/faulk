@@ -16,7 +16,7 @@ use engine::devices::filter::{
 };
 use engine::dsp::lfo::{self, DIVISION_KEYS, SHAPE_KEYS, Shape};
 use engine::msg::ParamId;
-use engine::time::{Tempo, TimeSignature};
+use engine::time::{MeterPoint, Tempo, Tick, TimeSignature};
 
 const SR: f32 = 48_000.0;
 /// Ticks per frame at 120 BPM and 48 kHz.
@@ -47,7 +47,7 @@ fn param(id: u32, value: f32) -> Event {
     }
 }
 
-fn transport(playing: bool, bpm: f64, position: f64) -> Transport {
+fn transport(playing: bool, bpm: f64, position: f64) -> Transport<'static> {
     Transport {
         playing,
         tempo: Tempo::new(bpm).unwrap(),
@@ -65,7 +65,7 @@ fn render(
     input: (&[f32], &[f32]),
     size: usize,
     events: &[(usize, Event)],
-    at: &dyn Fn(usize) -> Transport,
+    at: &dyn Fn(usize) -> Transport<'static>,
     mut trace: Option<&mut Vec<[f32; 2]>>,
 ) -> (Vec<f32>, Vec<f32>) {
     let mut unused = EventBuffer::try_with_capacity(1).unwrap();
@@ -104,7 +104,7 @@ fn render(
 }
 
 /// Playing from tick 0 at 120 BPM, positions as the host gives them.
-fn playing(frame: usize) -> Transport {
+fn playing(frame: usize) -> Transport<'static> {
     transport(true, 120.0, frame as f64 * TPF)
 }
 
@@ -276,6 +276,124 @@ fn the_synced_lfo_sits_on_the_transport_position_through_loops_seeks_and_tempo_c
         .max_by(|a, b| m[*a].total_cmp(&m[*b]))
         .unwrap();
     assert_eq!(second - first, beat90);
+}
+
+/// 4/4, then 6/8 from tick 7680 (bar 3), then 4/4 again from 7680 + 2 x 2880 = 13440 (#997).
+fn meter_changes() -> &'static [MeterPoint] {
+    Box::leak(Box::new([
+        MeterPoint {
+            tick: Tick(7680),
+            signature: TimeSignature::new(6, 8).unwrap(),
+        },
+        MeterPoint {
+            tick: Tick(13440),
+            signature: TimeSignature::COMMON,
+        },
+    ]))
+}
+
+/// Playing from tick 0 at 120 BPM through `changes`.
+fn playing_through(changes: &'static [MeterPoint]) -> impl Fn(usize) -> Transport<'static> {
+    move |frame| Transport {
+        signature_changes: changes,
+        ..playing(frame)
+    }
+}
+
+#[test]
+fn a_synced_lfo_in_bars_follows_the_signature_in_force_and_restarts_at_each_change() {
+    // Two bars: 7680 ticks in 4/4, 5760 in 6/8. The triangle peaks a quarter into its cycle.
+    let at = playing_through(meter_changes());
+    let mut f = with(&[
+        (LFO_SYNC, 1.0),
+        (LFO_SHAPE, shape("triangle")),
+        (LFO_DIVISION, division("two_bars")),
+        (LFO_DEPTH, 1.0),
+        (CUTOFF, 1000.0),
+    ]);
+    // 17 000 ticks at 25 frames a tick.
+    let input = vec![0.0; 425_000];
+    let mut trace = Vec::new();
+    render(&mut f, (&input, &input), 1, &[], &at, Some(&mut trace));
+    let m = octaves(&trace, 0, 1000.0);
+    // Each section's grid starts at its change: the cycle of the 6/8 section starts on 7680
+    // and lasts 5760 ticks, the next 4/4 section's starts on 13440.
+    let expected = |tick: f64| {
+        let (start, period) = if tick < 7680.0 {
+            (0.0, 7680.0)
+        } else if tick < 13440.0 {
+            (7680.0, 5760.0)
+        } else {
+            (13440.0, 7680.0)
+        };
+        triangle(tick - start, period, 0.0)
+    };
+    // The slew limit moves 2 octaves per ms: a change that restarts the cycle catches up
+    // within 1 ms.
+    let catch_up = 48;
+    for (frame, value) in m.iter().enumerate() {
+        let near_change = [7680 * 25, 13440 * 25]
+            .iter()
+            .any(|c| (*c..*c + catch_up).contains(&frame));
+        if near_change {
+            continue;
+        }
+        let e = expected(frame as f64 * TPF);
+        assert!((value - e).abs() < 1e-3, "frame {frame}: {value} vs {e}");
+    }
+    // The peaks: a quarter of each cycle after its start.
+    let peak_in =
+        |from: usize, to: usize| (from..to).max_by(|a, b| m[*a].total_cmp(&m[*b])).unwrap();
+    assert_eq!(peak_in(0, 7680 * 25), 1920 * 25);
+    assert_eq!(peak_in(7680 * 25, 13440 * 25), (7680 + 1440) * 25);
+    assert_eq!(peak_in(13440 * 25, 17_000 * 25), (13440 + 1920) * 25);
+}
+
+#[test]
+fn a_synced_lfo_in_note_values_keeps_the_grid_of_tick_0_through_the_changes() {
+    // A note value is not a bar: its grid stays anchored at tick 0, as the launch grid's
+    // sixteenth (#990), bit for bit the render without changes.
+    let input = noise(17_000 * 25, 5);
+    for key in ["quarter_dotted", "whole", "eighth_triplet"] {
+        let params = [
+            (LFO_SYNC, 1.0),
+            (LFO_SHAPE, shape("random")),
+            (LFO_DIVISION, division(key)),
+            (LFO_DEPTH, 2.0),
+        ];
+        let plain = render(
+            &mut with(&params),
+            (&input, &input),
+            128,
+            &[],
+            &playing,
+            None,
+        );
+        let at = playing_through(meter_changes());
+        let changed = render(&mut with(&params), (&input, &input), 128, &[], &at, None);
+        assert_eq!(changed, plain, "{key}");
+    }
+}
+
+#[test]
+fn through_signature_changes_the_render_does_not_depend_on_the_block_size() {
+    let input = noise(17_000 * 25, 29);
+    let events = [
+        (0, param(LFO_SYNC, 1.0)),
+        (0, param(LFO_DIVISION, division("two_bars"))),
+        (0, param(LFO_DEPTH, 2.0)),
+        (0, param(LFO_STEREO, 90.0)),
+        (0, param(RESONANCE, 0.8)),
+        (200_000, param(LFO_SHAPE, shape("random"))),
+        (300_000, param(LFO_SHAPE, shape("square"))),
+        (300_000, param(LFO_DIVISION, division("four_bars"))),
+    ];
+    let at = playing_through(meter_changes());
+    let reference = render(&mut with(&[]), (&input, &input), 128, &events, &at, None);
+    for size in [1, 37, 1000, 4096] {
+        let out = render(&mut with(&[]), (&input, &input), size, &events, &at, None);
+        assert_eq!(out, reference, "block size {size}");
+    }
 }
 
 #[test]
@@ -867,7 +985,7 @@ fn scripted(f: &mut dyn Device, sr: f32, size: usize) -> Vec<u32> {
         (len * 4 / 5, LFO_DEPTH, 5.0),
         (len * 9 / 10, CUTOFF, 4000.0),
     ];
-    let at = |frame: usize| -> Transport {
+    let at = |frame: usize| -> Transport<'static> {
         let third = len / 3;
         if frame < third {
             transport(true, 120.0, frame as f64 * tpf)

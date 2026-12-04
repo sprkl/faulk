@@ -29,7 +29,7 @@ fn at_rate(rate: f32, params: &[(u32, f32)]) -> Reverb {
     r
 }
 
-fn ctx(frames: usize) -> BlockCtx {
+fn ctx(frames: usize) -> BlockCtx<'static> {
     BlockCtx {
         sample_rate: SR,
         frames: frames as u32,

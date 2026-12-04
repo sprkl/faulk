@@ -24,9 +24,10 @@ pub mod measure;
 pub mod reference;
 
 pub use render::{
-    Disk, PARITY_TOLERANCE, QUANTUM, SAMPLE_RATE, parity, render_native, render_native_with_disk,
+    Disk, PARITY_TOLERANCE, QUANTUM, SAMPLE_RATE, blocks_of, parity, parity_with_block,
+    render_native, render_native_with_block, render_native_with_disk,
 };
 pub use scenario::{Scenario, Session, Step};
 pub use signal::{Render, Spectrum};
 pub use view::EngineView;
-pub use wasm::render_wasm;
+pub use wasm::{render_wasm, render_wasm_with_block};

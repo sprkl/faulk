@@ -37,6 +37,12 @@ fn build_wasm_once() -> PathBuf {
 /// engine code is the same, the libm may differ. Panics when the module rejected,
 /// skipped or still holds a message at the end.
 pub fn render_wasm(scenario: &Scenario) -> Render {
+    render_wasm_with_block(scenario, QUANTUM as usize)
+}
+
+/// [`render_wasm`] in blocks of `block` frames instead of [`QUANTUM`]
+/// ([`crate::render::blocks_of`], #997).
+pub fn render_wasm_with_block(scenario: &Scenario, block: usize) -> Render {
     let bytes = std::fs::read(wasm_module()).expect("the wasm module exists");
     let engine = Engine::default();
     let module = Module::new(&engine, &bytes[..]).expect("valid module");
@@ -110,10 +116,10 @@ pub fn render_wasm(scenario: &Scenario) -> Render {
                 drain(&mut store, &mut waiting);
             }
             Step::Render(blocks) => {
-                for _ in 0..*blocks {
+                for size in crate::render::blocks_of(*blocks, block) {
                     flush.call(&mut store, ch).unwrap();
                     drain(&mut store, &mut waiting);
-                    let frames = render.call(&mut store, (ch, QUANTUM as i32)).unwrap() as usize;
+                    let frames = render.call(&mut store, (ch, size as i32)).unwrap() as usize;
                     let l = left_ptr.call(&mut store, ch).unwrap() as usize;
                     let r = right_ptr.call(&mut store, ch).unwrap() as usize;
                     read(&store, l, frames, &mut left);
