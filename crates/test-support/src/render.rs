@@ -2,7 +2,7 @@
 
 use crate::scenario::{Scenario, Step};
 use crate::signal::Render;
-use crate::wasm::render_wasm;
+use crate::wasm::render_wasm_with_block;
 
 pub const SAMPLE_RATE: f32 = 48_000.0;
 /// Frames per block: the AudioWorklet's render quantum.
@@ -18,6 +18,28 @@ pub const PARITY_TOLERANCE: f32 = 1e-5;
 /// end.
 pub fn render_native(scenario: &Scenario) -> Render {
     render_native_with_disk(scenario, &Disk::default())
+}
+
+/// [`render_native`] in blocks of `block` frames instead of [`QUANTUM`] (#997): the same
+/// frames, cut otherwise ([`blocks_of`]), so that a test shows the sound does not depend on
+/// the block size.
+pub fn render_native_with_block(scenario: &Scenario, block: usize) -> Render {
+    render_native_in_blocks(scenario, &Disk::default(), block)
+}
+
+/// The blocks a `Step::Render(blocks)` is rendered in, `block` frames each: its
+/// `blocks × QUANTUM` frames, the last block shorter when `block` does not divide them, and
+/// `block` clamped to the engine's largest block (`limits::MAX_BLOCK_FRAMES`) and to 1.
+pub fn blocks_of(blocks: u32, block: usize) -> impl Iterator<Item = usize> {
+    let block = block.clamp(1, engine::msg::limits::MAX_BLOCK_FRAMES);
+    let mut left = blocks as usize * QUANTUM as usize;
+    core::iter::from_fn(move || {
+        (left > 0).then(|| {
+            let n = block.min(left);
+            left -= n;
+            n
+        })
+    })
 }
 
 /// The files of a project folder the engine's disk planner reads (AU-3): by media (the
@@ -66,6 +88,10 @@ impl Disk {
 /// planner's reads are served from `disk` (its clock is the rendered time), as the page's
 /// executor serves them from the folder.
 pub fn render_native_with_disk(scenario: &Scenario, disk: &Disk) -> Render {
+    render_native_in_blocks(scenario, disk, QUANTUM as usize)
+}
+
+fn render_native_in_blocks(scenario: &Scenario, disk: &Disk, block: usize) -> Render {
     let (prepare, mut host) = engine::host::channel(SAMPLE_RATE).expect("the channel opens");
     let mut queue = engine::host::StreamQueue::new(prepare);
     let mut frames = 0u64;
@@ -75,10 +101,10 @@ pub fn render_native_with_disk(scenario: &Scenario, disk: &Disk) -> Render {
         match step {
             Step::Push(bytes) => queue.send(bytes).expect("the stream is accepted"),
             Step::Render(blocks) => {
-                for _ in 0..*blocks {
+                for size in blocks_of(*blocks, block) {
                     // The control thread's regular flush: what waited behind a full ring.
                     queue.flush().expect("the stream is accepted");
-                    let n = host.render(QUANTUM as usize);
+                    let n = host.render(size);
                     left.extend_from_slice(&host.left()[..n]);
                     right.extend_from_slice(&host.right()[..n]);
                     frames += n as u64;
@@ -117,8 +143,13 @@ pub fn render_native_with_disk(scenario: &Scenario, disk: &Disk) -> Render {
 /// Renders the scenario natively and in WASM, asserts the two agree within
 /// [`PARITY_TOLERANCE`], and returns the native render.
 pub fn parity(scenario: &Scenario) -> Render {
-    let native = render_native(scenario);
-    let wasm = render_wasm(scenario);
+    parity_with_block(scenario, QUANTUM as usize)
+}
+
+/// [`parity`] in blocks of `block` frames on both targets ([`blocks_of`], #997).
+pub fn parity_with_block(scenario: &Scenario, block: usize) -> Render {
+    let native = render_native_with_block(scenario, block);
+    let wasm = render_wasm_with_block(scenario, block);
     native.assert_close(&wasm, PARITY_TOLERANCE);
     native
 }

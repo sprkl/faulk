@@ -23,7 +23,7 @@ fn setup() -> DeviceSetup {
     }
 }
 
-fn ctx(frames: usize) -> BlockCtx {
+fn ctx(frames: usize) -> BlockCtx<'static> {
     BlockCtx {
         sample_rate: SR,
         frames: frames as u32,

@@ -38,7 +38,7 @@ fn with(rate: f32, params: &[(u32, f32)]) -> Echo {
     e
 }
 
-fn ctx(rate: f32, frames: usize, bpm: f64) -> BlockCtx {
+fn ctx(rate: f32, frames: usize, bpm: f64) -> BlockCtx<'static> {
     BlockCtx {
         sample_rate: rate,
         frames: frames as u32,

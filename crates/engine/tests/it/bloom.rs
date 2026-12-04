@@ -37,7 +37,7 @@ fn bloom_with(params: &[(u32, f32)]) -> Bloom {
 }
 
 /// A transport at 120 BPM, stopped.
-fn stopped() -> Transport {
+fn stopped() -> Transport<'static> {
     Transport {
         tempo: Tempo::new(120.0).unwrap(),
         ..Transport::default()
@@ -45,7 +45,7 @@ fn stopped() -> Transport {
 }
 
 /// A transport at `bpm`, playing at `ticks`.
-fn playing_at(bpm: f64, ticks: f64) -> Transport {
+fn playing_at(bpm: f64, ticks: f64) -> Transport<'static> {
     Transport {
         playing: true,
         tempo: Tempo::new(bpm).unwrap(),
@@ -61,7 +61,7 @@ fn run(
     left: &[f32],
     right: &[f32],
     size: usize,
-    transport_of: impl Fn(usize) -> Transport,
+    transport_of: impl Fn(usize) -> Transport<'static>,
     events: &[(usize, Event)],
 ) -> (Vec<f32>, Vec<f32>) {
     let mut unused = EventBuffer::try_with_capacity(1).unwrap();
@@ -221,7 +221,7 @@ fn min_max(x: &[f64]) -> (f64, f64) {
 fn vibrato_delay(
     params: &[(u32, f32)],
     len: usize,
-    transport_of: impl Fn(usize) -> Transport,
+    transport_of: impl Fn(usize) -> Transport<'static>,
 ) -> Vec<f64> {
     let mut all = vec![(MODE, VIBRATO), (STEREO_PHASE, 0.0)];
     all.extend_from_slice(params);
