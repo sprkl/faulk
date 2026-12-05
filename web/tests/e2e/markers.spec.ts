@@ -70,9 +70,11 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   // A click inside the field puts the caret there: it does not reach the stage, which would move the playhead.
   // The double-click's own clicks put the playhead on the marker (bar 1) first.
   await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', '0')
-  const head = await page.getByTestId('arrangement').getAttribute('data-position')
+  // Park the playhead at bar 9, far from the field, so that a press that reached the stage would move it.
+  await run(page, { type: 'transport.seek', tick: 8 * 3840 })
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', String(8 * 3840))
   await page.getByTestId('arr-marker-field').click()
-  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', head!)
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', String(8 * 3840))
   await page.getByTestId('arr-marker-field').fill('Intro')
   await page.keyboard.press('Enter')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
