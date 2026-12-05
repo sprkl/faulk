@@ -170,6 +170,8 @@
       const mine = ++latest
       void readKeyLayout().then((layout) => {
         if (mine !== latest) return
+        // A refused read after a good one (a focus event at a bad moment) keeps the layout already known.
+        if (layout === null && ui.keyLayout !== null) return
         ui.keyLayout = layout
         bindMnemonicKeys(layout)
       })

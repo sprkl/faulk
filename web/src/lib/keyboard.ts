@@ -405,7 +405,7 @@ export function placementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' 
 /**
  * Selecting notes by time in the piano roll (#1098): Alt+R selects the notes that start in the bar of the focused note or of the
  * free cursor, and adds the next bar at each press; Alt+C selects the notes that start at the same instant as the focused
- * note (the chord). By position, Alt alone (never a bare letter: R and C play notes), no repeat, nothing from a text field.
+ * note (the chord). The keys that type R and C (`mnemonicCode`), Alt alone (never a bare letter: R and C play notes), no repeat, nothing from a text field.
  * Playing ignores every Alt event (`ignoreKeyEvent`), so neither plays a note.
  */
 const timeSelection = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>, code: string): boolean =>
