@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { clampMenu, isMenuKey, keepsBrowserMenu, menuPointOf, nextEnabled, unhandledContextMenu } from './context-menu'
+import { clampMenu, isMenuKey, keepsBrowserMenu, menuPointOf, nextEnabled, typeaheadIndex, unhandledContextMenu } from './context-menu'
 
 const key = (init: Partial<Pick<KeyboardEvent, 'key' | 'shiftKey' | 'ctrlKey' | 'altKey' | 'metaKey'>>) => ({
   key: '',
@@ -80,5 +80,31 @@ describe('moving through the entries', () => {
   it('finds none when every entry is disabled', () => {
     expect(nextEnabled([{ disabled: true }], 0, 1)).toBe(-1)
     expect(nextEnabled([], 0, 1)).toBe(-1)
+  })
+})
+
+describe('the entry a typed letter leads to', () => {
+  const items = [
+    { label: 'No preset' },
+    { label: 'Glass Pluck' },
+    { label: 'Round Bass' },
+    { label: 'Soft Pad' },
+    { label: 'Square Lead' },
+    { label: 'Éclat', disabled: true },
+  ]
+  it('goes to the next entry that starts with it, wrapping round', () => {
+    expect(typeaheadIndex(items, 0, 'g')).toBe(1)
+    expect(typeaheadIndex(items, 1, 's')).toBe(3)
+    expect(typeaheadIndex(items, 3, 's')).toBe(4)
+    expect(typeaheadIndex(items, 4, 's')).toBe(3)
+    expect(typeaheadIndex(items, 4, 'N')).toBe(0)
+  })
+  it('matches several letters from the current entry, without case or accents, and skips a disabled entry', () => {
+    expect(typeaheadIndex(items, 3, 'so')).toBe(3)
+    expect(typeaheadIndex(items, 0, 'sq')).toBe(4)
+    expect(typeaheadIndex(items, 0, 'e')).toBe(-1)
+    expect(typeaheadIndex(items, 0, 'x')).toBe(-1)
+    expect(typeaheadIndex(items, 0, '')).toBe(-1)
+    expect(typeaheadIndex([], 0, 'a')).toBe(-1)
   })
 })

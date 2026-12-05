@@ -423,7 +423,8 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
         },
         Command::Preset(
             crate::preset::Command::Save { device: id, .. }
-            | crate::preset::Command::Load { device: id, .. },
+            | crate::preset::Command::Load { device: id, .. }
+            | crate::preset::Command::Clear { device: id },
         ) => device_subject(p, id),
         Command::Scene(c) => match c {
             sc::Command::Delete { scene: id } | sc::Command::Move { scene: id, .. } => {

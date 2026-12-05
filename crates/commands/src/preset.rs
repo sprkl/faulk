@@ -197,6 +197,14 @@ domain! {
         modified: Option<bool>,
     };
 
+    /// Show no preset on a device and bring it back to its original settings: every parameter
+    /// of the device takes its default (a parameter it has no value for is set to its default
+    /// too) and the device shows no preset. Refused with `not_found` for an unknown device and
+    /// `invalid` for a device without presets (the clip player, a module). Undo:
+    /// `preset.restore_device` puts every previous value and the previous preset back.
+    "preset.clear" (kind = "edit", undo = "inverse", destructive = false)
+    Clear { device: DeviceId } => {};
+
     /// Put a preset of the project or of the library back as it was: `snapshot` is the whole
     /// preset (absent or `null` to take it out), under `preset`'s id. With `device`, that
     /// device shows `device.preset` again. The inverse of `preset.save`, `preset.delete`,
@@ -270,6 +278,7 @@ fn apply_in(
             *location,
         ),
         Command::Load { device, preset } => load(registry, state, device, preset),
+        Command::Clear { device } => clear(registry, state, device),
         Command::Delete { preset } => delete(state, preset),
         Command::Rename { preset, name } => rename(state, preset, name),
         Command::Copy {
@@ -603,6 +612,34 @@ fn load(
         })),
         events,
         control: vec![],
+    })
+}
+
+/// `preset.clear`: the device's defaults and no preset, as one `preset.restore_device`.
+fn clear(
+    registry: &[Builtin],
+    state: &mut State,
+    device_id: &DeviceId,
+) -> Result<Out, CommandError> {
+    let found = device(state, device_id)?;
+    let descriptor = with_presets(registry, device_id, found)?;
+    let params = descriptor
+        .params
+        .iter()
+        .map(|p| (p.key.to_owned(), p.default))
+        .collect();
+    let outcome = restore_device(
+        registry,
+        state,
+        device_id,
+        &params,
+        None,
+        false,
+        &BTreeSet::new(),
+    )?;
+    Ok(Outcome {
+        output: Output::Clear {},
+        ..outcome
     })
 }
 

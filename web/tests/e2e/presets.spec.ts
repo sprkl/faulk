@@ -131,3 +131,101 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 }
+
+// #1099: a click or Enter on the name opens the device's list of presets: "No preset" first, the shown one marked, the
+// arrows and a letter to move, a pick is `preset.load` (or `preset.clear` for "No preset"), one line of history each.
+const LIST = {
+  en: { none: 'No preset', pick: 'Choose a preset of Oscillator', menu: 'Presets of Oscillator', load: 'Load a preset', clear: 'Reset' },
+  fr: {
+    none: 'Aucun preset',
+    pick: 'Choisir un preset de Oscillator',
+    menu: 'Presets de Oscillator',
+    load: 'Charger un preset',
+    clear: "Rétablir les réglages d'origine",
+  },
+} as const
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`preset list, ${lang}: mouse and keyboard, a letter, no preset, history and undo`, async ({ page }) => {
+    const x = LIST[lang]
+    const { errors } = watch(page)
+    await start(page, lang)
+    const bar = page.getByTestId('preset-bar').first()
+    const name = bar.getByTestId('preset-name')
+    const list = page.getByRole('menu', { name: x.menu })
+    const marked = list.locator('[data-checked="true"]')
+    // The newest line of the history panel, then back to the devices.
+    const lastLine = async () => {
+      await page.getByTestId('panel-history').click()
+      const text = await page.getByTestId('history-entry').first().innerText()
+      await page.getByTestId('panel-devices').click()
+      return text
+    }
+    await expect(name).toHaveText(x.none)
+
+    // Mouse: the list opens with "No preset" first and marked, then the factory presets by name (English in both languages).
+    await bar.getByRole('button', { name: x.pick }).click()
+    await expect(list).toBeVisible()
+    await expect(list.getByRole('menuitemradio')).toHaveCount(5)
+    await expect(list.getByRole('menuitemradio').nth(0)).toContainText(x.none)
+    await expect(list.getByRole('menuitemradio').nth(1)).toContainText('Glass Pluck')
+    await expect(list.getByRole('menuitemradio').nth(4)).toContainText('Square Lead')
+    await expect(marked).toHaveCount(1)
+    await expect(marked).toContainText(x.none)
+    await list.getByRole('menuitemradio', { name: 'Round Bass' }).click()
+    await expect(list).toBeHidden()
+    await expect(name).toHaveText('Round Bass')
+    await expect.poll(lastLine).toContain(x.load)
+
+    // Keyboard: Enter opens it on the shown preset; a letter goes to the next name that starts with it; Enter picks.
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeVisible()
+    await expect(marked).toContainText('Round Bass')
+    await expect(list.getByRole('menuitemradio', { name: 'Round Bass' })).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(list.getByRole('menuitemradio', { name: 'Square Lead' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeHidden()
+    await expect(name).toHaveText('Soft Pad')
+    await expect(name).toBeFocused()
+    await expect.poll(lastLine).toContain(x.load)
+
+    // A knob turned, then "No preset" (Home, Enter): the original settings, no preset, no "modified" mark.
+    const card = page.getByTestId('device-card').first()
+    const sustain = card.getByTestId('param-sustain').getByRole('slider')
+    await sustain.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(bar.getByTestId('preset-modified')).toBeVisible()
+    const turned = await sustain.getAttribute('aria-valuenow')
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(list.getByRole('menuitemradio').first()).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(name).toHaveText(x.none)
+    await expect(bar.getByTestId('preset-modified')).toHaveCount(0)
+    await expect.poll(lastLine).toContain(x.clear)
+    expect(await sustain.getAttribute('aria-valuenow')).not.toBe(turned)
+
+    // One undo gives the device back as it was: Soft Pad with the knob turned.
+    await page.keyboard.press('Control+z')
+    await expect(name).toHaveText('Soft Pad')
+    await expect(bar.getByTestId('preset-modified')).toBeVisible()
+    await expect(sustain).toHaveAttribute('aria-valuenow', turned!)
+
+    // Escape closes the list and gives the focus back to the name.
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(list).toBeHidden()
+    await expect(name).toBeFocused()
+    expect(errors).toEqual([])
+  })
+}

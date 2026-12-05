@@ -120,6 +120,15 @@ pub fn examples() -> Vec<(Command, State)> {
             device: f.synth.clone(),
             preset: reference(PresetLocation::Library, &f.bright),
         })),
+        (
+            p(preset::Command::Clear {
+                device: f.synth.clone(),
+            }),
+            loaded.0.clone(),
+        ),
+        on(p(preset::Command::Clear {
+            device: f.synth.clone(),
+        })),
         on(p(preset::Command::Delete {
             preset: reference(PresetLocation::Project, &f.warm),
         })),

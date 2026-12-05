@@ -63,6 +63,7 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Delete the selection',
     'shortcut.rename': 'Rename the track or clip',
     'shortcut.renameProject': 'Rename the project (its name in the top bar focused)',
+    'shortcut.presetList': "Open the list of a device's presets (its preset name focused): arrows or a letter to move, Enter to pick",
     'shortcut.trackFold': 'Fold or unfold the selected track',
     'shortcut.trackFoldAll': 'Fold or unfold all tracks',
     'shortcut.laneFoldAll': 'Fold all automation lanes, or open them again',
@@ -184,6 +185,8 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Supprimer la sélection',
     'shortcut.rename': 'Renommer la piste ou le clip',
     'shortcut.renameProject': 'Renommer le projet (son nom dans la barre du haut ayant le focus)',
+    'shortcut.presetList':
+      "Ouvrir la liste des presets d'un device (le nom de son preset ayant le focus) : flèches ou une lettre pour se déplacer, Entrée pour choisir",
     'shortcut.trackFold': 'Replier ou déplier la piste sélectionnée',
     'shortcut.trackFoldAll': 'Replier ou déplier toutes les pistes',
     'shortcut.laneFoldAll': 'Replier tous les couloirs d’automation, ou les rouvrir',

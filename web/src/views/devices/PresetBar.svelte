@@ -6,7 +6,7 @@
    * and the "modified" answer come from `preset.list` (`dispatcher.listPresets`).
    */
   import { tick } from 'svelte'
-  import { copyPreset, deletePreset, loadPreset, renamePreset, savePreset } from '../../lib/preset-commands'
+  import { clearPreset, copyPreset, deletePreset, loadPreset, renamePreset, savePreset } from '../../lib/preset-commands'
   import type { MenuItem } from '../../lib/context-menu'
   import { useStores } from '../../lib/stores'
   import { neighbour, presetPanel } from '../../lib/presets'
@@ -48,6 +48,34 @@
     if (!value) return
     const ok = editing === 'rename' ? panel.current && dispatcher.run(renamePreset(panel.current, value)) : dispatcher.run(savePreset(device, value, editing))
     if (ok) editing = null
+  }
+
+  /** The list of the device's presets: "No preset" first, then the factory's, the project's and the library's (#1099). */
+  function openList(event: MouseEvent | KeyboardEvent) {
+    const items: MenuItem[] = [
+      {
+        id: 'preset-pick-none',
+        label: t('presets.none'),
+        checked: panel.current === null,
+        testid: 'preset-pick-none',
+        run: () => dispatcher.run(clearPreset(device)),
+      },
+      ...panel.entries.map((entry, i): MenuItem => {
+        const shown = panel.index === i
+        return {
+          id: `preset-pick-${entry.preset.location}-${entry.preset.id}`,
+          label: entry.name,
+          detail: entry.preset.location === 'factory' ? undefined : t(`presets.whereShort.${entry.preset.location}`),
+          // A line above the first preset of each location.
+          separator: i === 0 || panel.entries[i - 1]!.preset.location !== entry.preset.location,
+          checked: shown,
+          testid: 'preset-pick',
+          run: () => dispatcher.run(loadPreset(device, entry.preset)),
+        }
+      }),
+    ]
+    const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+    ui.openMenuAt(box.left, box.bottom, items, t('presets.menu', { name }), { typeahead: true })
   }
 
   function openMenu(event: MouseEvent) {
@@ -93,11 +121,14 @@
       data-testid="preset-previous"
       onclick={() => step(-1)}>‹</button
     >
-    <span
+    <button
       class="name"
-      title={panel.current ? t(`presets.where.${panel.current.location}`) : undefined}
+      title={panel.current ? t(`presets.where.${panel.current.location}`) : t('presets.pick', { name })}
+      aria-label={t('presets.pick', { name })}
+      aria-haspopup="menu"
       data-testid="preset-name"
-      data-location={panel.current?.location ?? ''}>{panel.current?.name ?? t('presets.none')}</span
+      data-location={panel.current?.location ?? ''}
+      onclick={openList}>{panel.current?.name ?? t('presets.none')}</button
     >
     {#if panel.modified === true}
       <span class="modified" title={t('presets.modified')} aria-label={t('presets.modified')} data-testid="preset-modified">•</span>
@@ -146,8 +177,11 @@
     opacity: 0.35;
     cursor: default;
   }
-  .name {
+  .bar button.name {
     flex: 0 1 auto;
+    height: 22px;
+    font: inherit;
+    text-align: left;
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
