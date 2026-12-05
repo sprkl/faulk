@@ -90,9 +90,12 @@ export function bindCaption(form: HTMLElement): () => void {
     }, 400)
   })
   off.push(() => clearTimeout(spend))
-  // A tap anywhere else lets go of a pinned section.
+  // A press anywhere else lets go of a pinned or focused section: the reader has moved on, and a focus that came
+  // back with the window (no pointerdown before it) is no keyboard focus to keep.
   on(document, 'pointerdown', (e) => {
-    if (slot.pin && !(e.target instanceof Node && form.contains(e.target))) point('pin', undefined)
+    if (e.target instanceof Node && form.contains(e.target)) return
+    slot.pin = slot.focus = undefined
+    render()
   })
 
   const watch = new MutationObserver(render)

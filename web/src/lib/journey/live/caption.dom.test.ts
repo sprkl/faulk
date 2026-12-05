@@ -117,6 +117,15 @@ describe('form caption', () => {
     expect(shown(s.caption)).toBe('Intro · 4 bars')
   })
 
+  it('a focus that came back with the window is let go by a press elsewhere', async () => {
+    s.items[0].setAttribute('aria-current', 'true')
+    focus(s.items[2], 'keyboard')
+    expect(shown(s.caption)).toBe('Outro · 2 bars')
+    document.getElementById('elsewhere')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+    await Promise.resolve()
+    expect(shown(s.caption)).toBe('Intro · 4 bars')
+  })
+
   it("a pen's tap pins like a finger's", () => {
     s.items[1].dispatchEvent(pointer('pointerdown', 'pen'))
     s.items[1].dispatchEvent(pointer('pointerleave', 'pen'))
