@@ -19,6 +19,8 @@ export interface MenuItem {
   swatch?: string
   /** A line above, to group the entries. */
   separator?: boolean
+  /** The entry the list stands on (the preset a device shows): marked, and it takes the focus when the menu opens. */
+  checked?: boolean
   /** The test id; `ctx-<id>` when missing. */
   testid?: string
   /** The menu stays open (and keeps the focus on the entry) after the pick: an action meant to be repeated, like a tap (#878). */
@@ -33,6 +35,8 @@ export interface OpenMenu {
   items: readonly MenuItem[]
   /** The accessible name of the menu. */
   label?: string
+  /** A list to choose from: a letter typed goes to the next entry that starts with it (#1099). */
+  typeahead?: boolean
 }
 
 /** Whether the browser's menu stays: a field where the user types text (copy, paste, spelling), not a list box. */
@@ -78,6 +82,28 @@ export function nextEnabled(items: readonly { disabled?: boolean }[], from: numb
   for (let i = 1; i <= n; i++) {
     const index = (((from + step * i) % n) + n) % n
     if (!items[index]!.disabled) return index
+  }
+  return -1
+}
+
+const plain = (text: string) => text.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+
+/**
+ * The entry a typed `query` leads to (#1099): the first enabled one whose label starts with it, searching from the one after
+ * `from` and wrapping round, so that one letter pressed again goes to the next entry with that letter. A query of several
+ * letters (typed in quick succession) may stay on the current entry. -1 when none starts with it. Case and accents do not count.
+ */
+export function typeaheadIndex(items: readonly { label: string; disabled?: boolean }[], from: number, query: string): number {
+  const wanted = plain(query)
+  if (!wanted) return -1
+  const n = items.length
+  const repeated = [...wanted].every((c) => c === wanted[0])
+  const text = repeated ? wanted[0]! : wanted
+  const start = repeated ? 1 : 0
+  for (let i = start; i < n + start; i++) {
+    const index = (((from + i) % n) + n) % n
+    const item = items[index]!
+    if (!item.disabled && plain(item.label).startsWith(text)) return index
   }
   return -1
 }
