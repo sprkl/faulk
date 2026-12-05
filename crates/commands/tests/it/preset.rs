@@ -268,6 +268,15 @@ fn every_refusal_leaves_the_state_as_it_was() {
         invalid_field(&load(&player, factory(ROUND_BASS)), &audio),
         "device"
     );
+    assert_eq!(
+        invalid_field(
+            &p(preset::Command::Clear {
+                device: player.clone()
+            }),
+            &audio
+        ),
+        "device"
+    );
 
     // Load.
     not_found(&load(synth, unknown.clone()));

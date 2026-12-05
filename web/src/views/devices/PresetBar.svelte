@@ -60,6 +60,10 @@
         testid: 'preset-pick-none',
         run: () => dispatcher.run(clearPreset(device)),
       },
+      // The preset the device shows when it is not here (a library preset of another computer): marked, not pickable.
+      ...(panel.current && !panel.reachable
+        ? [{ id: 'preset-pick-gone', label: panel.current.name, checked: true, disabled: true, testid: 'preset-pick-gone', run: () => {} } satisfies MenuItem]
+        : []),
       ...panel.entries.map((entry, i): MenuItem => {
         const shown = panel.index === i
         return {
@@ -124,7 +128,7 @@
     <button
       class="name"
       title={panel.current ? t(`presets.where.${panel.current.location}`) : t('presets.pick', { name })}
-      aria-label={t('presets.pick', { name })}
+      aria-label={`${panel.current?.name ?? t('presets.none')}. ${t('presets.pick', { name })}`}
       aria-haspopup="menu"
       data-testid="preset-name"
       data-location={panel.current?.location ?? ''}
