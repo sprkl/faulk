@@ -457,7 +457,7 @@ function diverged(w) {
   w.commit('develop', `${GEN}/schema.json`, schema('a', 'b', 'DEV', 'd', 'e'))
 }
 
-test('regen-generated builds into its own per-root target directory when CARGO_TARGET_DIR is unset', () => {
+test('regen-generated builds into the shared target directory when CARGO_TARGET_DIR is unset', () => {
   const w = world()
   try {
     diverged(w)
@@ -467,7 +467,7 @@ test('regen-generated builds into its own per-root target directory when CARGO_T
     const r = w.run('regen-generated.sh', '7')
     assert.equal(r.status, 0, r.stdout + r.stderr)
     const line = w.logText().split('\n').find((l) => l.startsWith('target|'))
-    assert.match(line, /faulk-build[\\/]target-[0-9a-f]{12}$/)
+    assert.match(line, /faulk-build[\\/]target$/)
     assert.ok(line.includes('cache'), line)
   } finally {
     w.done()

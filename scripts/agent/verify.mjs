@@ -11,10 +11,9 @@
 // applies the auto-fixable lint (eslint --fix) instead of only checking them, then goes on. Works in Git
 // Bash, PowerShell and on Linux. Exit code 0 when everything passed.
 //
-// Build cache: cargo builds into a directory of this checkout alone outside the tree (CARGO_TARGET_DIR, default
-// %LOCALAPPDATA%\faulk-build\target-<hash of the root path>, or $XDG_CACHE_HOME/faulk-build/target-<hash>; #1115: never shared
-// between two trees), emptied by --prune-cache; the script warns once the caches together pass FAULK_BUILD_CACHE_MAX_GB
-// (default 8) and never deletes on its own. FAULK_SHARED_TARGET=0 keeps the checkout's own target/.
+// Build cache: cargo builds into one directory shared by every checkout (CARGO_TARGET_DIR, default
+// %LOCALAPPDATA%\faulk-build\target, or $XDG_CACHE_HOME/faulk-build/target), emptied by --prune-cache
+// once it passes FAULK_BUILD_CACHE_MAX_GB (default 8; the script only warns on its own). FAULK_SHARED_TARGET=0 keeps the checkout's own target/.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -93,28 +92,25 @@ function workspacePackages() {
   return packagesFromMetadata(JSON.parse(json))
 }
 
-/** Points cargo at this tree's build cache. Returns a warning for the summary when the cache is over its limit. */
+/** Points cargo at the shared build cache. Returns a warning for the summary when the cache is over its limit. */
 function setupBuildCache(env) {
   env.CARGO_INCREMENTAL ??= '0'
   if (env.CARGO_TARGET_DIR || process.env.FAULK_SHARED_TARGET === '0') {
-    if (flag('--prune-cache')) console.log('--prune-cache ignored: CARGO_TARGET_DIR is yours, or FAULK_SHARED_TARGET=0 (no per-tree build cache is in use)')
+    if (flag('--prune-cache')) console.log('--prune-cache ignored: CARGO_TARGET_DIR is yours, or FAULK_SHARED_TARGET=0 (the shared build cache is not in use)')
     return ''
   }
-  // One directory per tree (#1115): a worktree never reads an artifact built from another tree's sources.
-  const dir = sharedTargetDir(process.env, process.platform, homedir(), root)
+  const dir = sharedTargetDir(process.env, process.platform, homedir())
   if (!dir) return ''
   env.CARGO_TARGET_DIR = dir
-  // Emptied only on request, and only this tree's directory: it is never written by another tree's cargo.
+  // Emptied only on request: another checkout's cargo may be writing into it right now.
   if (flag('--prune-cache')) {
     rmSync(dir, { recursive: true, force: true })
-    console.log(`build cache of this tree emptied: ${dir}`)
+    console.log(`build cache emptied: ${dir}`)
     return ''
   }
-  // The bound covers every tree's directory (their parent): the script never deletes the others.
-  const all = dirname(dir)
   const limit = (Number(process.env.FAULK_BUILD_CACHE_MAX_GB) || 8) * 1024 ** 3
-  if (existsSync(all) && dirSizeUpTo(all, limit) > limit) {
-    return `WARNING: the build caches are above ${limit / 1024 ** 3} GB (${all}). --prune-cache empties this tree's only. Delete by hand the directories of removed worktrees and the old shared "target" directory of before #1115`
+  if (existsSync(dir) && dirSizeUpTo(dir, limit) > limit) {
+    return `WARNING: the build cache is above ${limit / 1024 ** 3} GB (${dir}). When no other build is running: node scripts/agent/verify.mjs --prune-cache`
   }
   return ''
 }

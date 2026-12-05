@@ -111,26 +111,12 @@ test('--ports wants three distinct valid ports', () => {
   for (const bad of ['1,2', '1,1,2', 'a,b,c', '0,1,2', '1,2,70000', '']) assert.throws(() => parsePorts(bad), /--ports/, bad)
 })
 
-test('the build cache directory follows the platform and the tree', () => {
-  const win = sharedTargetDir({ LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, 'win32', 'C:\\Users\\a', 'C:\\git\\faulk\\a')
-  assert.match(win, /^C:\\Users\\a\\AppData\\Local\\faulk-build\\target-[0-9a-f]{12}$/)
-  assert.match(sharedTargetDir({}, 'win32', 'C:\\Users\\a', 'C:\\git\\faulk\\a'), /^C:\\Users\\a\\AppData\\Local\\faulk-build\\target-[0-9a-f]{12}$/)
-  assert.match(sharedTargetDir({ XDG_CACHE_HOME: '/c' }, 'linux', '/home/a', '/w/a'), /^\/c\/faulk-build\/target-[0-9a-f]{12}$/)
-  assert.match(sharedTargetDir({}, 'linux', '/home/a', '/w/a'), /^\/home\/a\/\.cache\/faulk-build\/target-[0-9a-f]{12}$/)
-  assert.equal(sharedTargetDir({}, 'linux', '', '/w/a'), null)
-})
-
-// #1115: two trees with different sources shared one directory, so one tree's uplifted binary (the schema exporter)
-// could run the other's code. One directory per tree: another tree never reads this one's artifacts.
-test('two trees never share a build cache directory, one tree always gets the same one', () => {
-  const dir = (key, platform = 'linux') => sharedTargetDir({ XDG_CACHE_HOME: '/c', LOCALAPPDATA: 'C:\\L' }, platform, '/h', key)
-  assert.notEqual(dir('/w/a'), dir('/w/b'))
-  assert.equal(dir('/w/a'), dir('/w/a'))
-  assert.notEqual(dir('/w/a'), dir('/w/a#regen'))
-  // Windows paths ignore case and take both separators: one tree, however it is spelled.
-  assert.equal(dir('C:\\git\\Faulk\\a', 'win32'), dir('c:/git/faulk/a/', 'win32'))
-  assert.notEqual(dir('/w/A'), dir('/w/a'))
-  assert.throws(() => dir(''), /tree/)
+test('the build cache directory follows the platform', () => {
+  assert.equal(sharedTargetDir({ LOCALAPPDATA: 'C:\\Users\\a\\AppData\\Local' }, 'win32', 'C:\\Users\\a'), 'C:\\Users\\a\\AppData\\Local\\faulk-build\\target')
+  assert.equal(sharedTargetDir({}, 'win32', 'C:\\Users\\a'), 'C:\\Users\\a\\AppData\\Local\\faulk-build\\target')
+  assert.equal(sharedTargetDir({ XDG_CACHE_HOME: '/c' }, 'linux', '/home/a'), '/c/faulk-build/target')
+  assert.equal(sharedTargetDir({}, 'linux', '/home/a'), '/home/a/.cache/faulk-build/target')
+  assert.equal(sharedTargetDir({}, 'linux', ''), null)
 })
 
 test('the size of a tree is counted, and counting stops past the limit', () => {

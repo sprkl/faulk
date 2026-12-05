@@ -1,9 +1,8 @@
 // Pure logic of scripts/agent/verify.mjs (issue #372): which end-to-end specs a diff needs, how a
-// summary reads, how the per-tree build caches stay bounded. No process is started here.
+// summary reads, how a shared build cache stays bounded. No process is started here.
 // The table "file -> specs" is shared with the CI selection (#377): it lives in scripts/ci/e2e-plan.mjs.
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { createHash } from 'node:crypto'
 import net from 'node:net'
 
 export { ALL, CORE, CORE_TESTS, NONE, RULES, coreGrep, needsWeb, planE2e, selectSpecs, specFile, specNames } from '../ci/e2e-plan.mjs'
@@ -72,22 +71,12 @@ export function dirSizeUpTo(dir, limit, fs = { readdirSync, statSync }) {
   return total
 }
 
-/**
- * Where the build cache of one tree lives (null when no home is known). Inputs are injected for tests.
- * One directory per tree (#1115): cargo uplifts the final binaries (the schema exporter, the WASM modules) to the same
- * path whatever the sources, so a directory shared by two trees ran one tree's build for the other. `treeKey` names the
- * tree (its root path; `<root>#regen` for the temporary worktrees of regen-generated.sh, which keep a cache of their own).
- */
-export function sharedTargetDir(env, platform, home = '', treeKey = '') {
-  if (!treeKey) throw new Error('sharedTargetDir needs the tree it builds for (its root path)')
+/** Where the build cache shared by every task lives (null when no home is known). Inputs are injected for tests. */
+export function sharedTargetDir(env, platform, home = '') {
   const win = platform === 'win32'
   const sep = win ? '\\' : '/'
   const base = win ? env.LOCALAPPDATA || (home && `${home}${sep}AppData${sep}Local`) : env.XDG_CACHE_HOME || (home && `${home}/.cache`)
-  if (!base) return null
-  // The same tree however it is spelled: Windows paths ignore case and take both separators; no trailing separator.
-  const norm = (win ? treeKey.toLowerCase().replaceAll('\\', '/') : treeKey).replace(/\/+$/, '')
-  const id = createHash('sha256').update(norm).digest('hex').slice(0, 12)
-  return `${base}${sep}faulk-build${sep}target-${id}`
+  return base ? `${base}${sep}faulk-build${sep}target` : null
 }
 
 /** "12.3 s" or "2 min 05 s". */
