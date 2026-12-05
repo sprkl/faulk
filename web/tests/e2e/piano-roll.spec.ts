@@ -252,12 +252,10 @@ test('piano roll: a Drums track names its sounds, and a click draws a note of th
   expect(step).toBeLessThanOrEqual(eighth)
   expect(hats.every((n) => n.length === step && n.pitch === 42)).toBe(true)
 
-  // An explicit step: the snap value gives the new default length. The last hat is selected, so the inspector's row (#1086) took the bottom of the notes: the kick row is brought back into sight.
+  // An explicit step: the snap value gives the new default length. The roll was opened so that the kit stays in sight with the inspector's row under it.
   await page.getByTestId('roll-snap').selectOption('beat')
-  await stage(page).hover()
-  await page.mouse.wheel(0, 24)
-  await expect.poll(async () => (await spot(page)).y(36)).toBeLessThan((await stage(page).boundingBox())!.y + (await stage(page).boundingBox())!.height - 8)
   g = await spot(page)
+  expect(g.y(36)).toBeLessThan(g.box.y + g.box.height - 8)
   await page.mouse.click(g.x(5), g.y(36))
   await page.mouse.click(g.x(965), g.y(36))
   const kicks = (await notes(page)).filter((n) => n.pitch === 36)

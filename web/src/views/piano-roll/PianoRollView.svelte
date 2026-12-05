@@ -552,7 +552,8 @@
       picked = new Set()
       barPick = null
       gesture = null
-      scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+      // Centred for the notes' area as the inspector's row leaves it (#1086): the first selection must not cover the rows that were in sight.
+      scrollY = initialScrollY(notes, Math.max(0, stageH - ROLL_INSPECTOR_ROOM), { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
   })
 
