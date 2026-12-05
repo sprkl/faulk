@@ -360,6 +360,8 @@ pub(crate) struct ProjectData {
     pub master_devices: Vec<DeviceSummary>,
     pub selected_track: Option<TrackId>,
     pub snap: project::SnapSettings,
+    /// The owners whose automation lanes are open in the arrangement (session state, #1114), tracks in track order, the master last.
+    pub lanes_open: Vec<project::LaneOwner>,
     pub can_undo: bool,
     pub can_redo: bool,
 }
@@ -396,6 +398,7 @@ pub(crate) fn project_data(state: &State) -> ProjectData {
             .collect(),
         selected_track: state.session.selected_track.clone(),
         snap: state.session.snap,
+        lanes_open: crate::view::owners_in_order(state, &state.session.lanes_open),
         can_undo: state.history.can_undo(),
         can_redo: state.history.can_redo(),
     }

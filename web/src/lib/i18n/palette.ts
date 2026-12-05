@@ -56,6 +56,9 @@ export const palette = defineFeature(
     'palette.cmd.view.set_snap': 'Set the snapping',
     'palette.cmd.view.set_export_name': 'Set the export file name',
     'palette.cmd.view.set_export_range': 'Set the range the export opens on',
+    'palette.cmd.view.set_lanes_open': 'Open or close the automation lanes of a track',
+    'palette.cmd.view.fold_all_lanes': 'Fold all automation lanes',
+    'palette.cmd.view.reopen_lanes': 'Open the automation lanes again',
   },
   {
     'palette.title': 'Commandes',
@@ -106,5 +109,8 @@ export const palette = defineFeature(
     'palette.cmd.view.set_snap': 'Régler le magnétisme',
     'palette.cmd.view.set_export_name': 'Régler le nom du fichier exporté',
     'palette.cmd.view.set_export_range': 'Régler la plage sur laquelle s’ouvre l’export',
+    'palette.cmd.view.set_lanes_open': 'Ouvrir ou fermer les couloirs d’automation d’une piste',
+    'palette.cmd.view.fold_all_lanes': 'Replier tous les couloirs d’automation',
+    'palette.cmd.view.reopen_lanes': 'Rouvrir les couloirs d’automation',
   },
 )

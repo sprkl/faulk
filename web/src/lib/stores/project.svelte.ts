@@ -1,6 +1,7 @@
 import { SINGLE_SYNTH, type ProjectEvent, type ProjectView, type SynthParam } from '../generated/protocol'
 import { DEFAULT_PARAMS } from '../params'
 import { sortedTracks } from '../project/tracks'
+import { ownerKey } from '../lanes-view'
 import { parseSnap } from '../snap'
 
 /**
@@ -52,6 +53,10 @@ export class ProjectStore {
   armed = $derived(this.view?.session.armed ?? [])
   /** The tracks folded to one line in the arrangement (session state, #198). */
   folded = $derived(this.view?.session.folded ?? [])
+  /** The owners (track ids, `master`) whose automation lanes are open in the arrangement (session state, #1114). */
+  lanesOpen = $derived((this.view?.session.lanes_open ?? []).map(ownerKey))
+  /** The owners that "Fold all automation lanes" closed, which "Open them again" opens (session state, #1114). */
+  lanesClosed = $derived((this.view?.session.lanes_closed ?? []).map(ownerKey))
   /** How the gestures of each view snap (session state, #194). */
   snap = $derived({
     arrangement: parseSnap('arrangement', this.view?.session.snap?.arrangement),

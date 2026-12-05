@@ -247,6 +247,12 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
             track: None,
             folded: false,
         })),
+        on(Command::View(view::Command::SetLanesOpen {
+            owner: ::project::LaneOwner::Master,
+            open: true,
+        })),
+        on(Command::View(view::Command::FoldAllLanes {})),
+        on(Command::View(view::Command::ReopenLanes {})),
         on(Command::View(view::Command::SetSnap {
             view: view::SnapView::PianoRoll,
             snap: ::project::SnapSetting::EighthTriplet,
@@ -1941,5 +1947,195 @@ fn every_field_a_command_takes_as_null_is_nullable_in_its_schema() {
             nullable.contains(&(expected.0, expected.1.to_owned())),
             "{expected:?} was not found among {nullable:?}"
         );
+    }
+}
+
+/// The lanes of the first track and of the master, as an agent would create them.
+fn with_one_lane_each(
+    s: &mut commands::State,
+    c: &mut commands::Context,
+    track: &::project::TrackId,
+) {
+    use serde_json::json;
+    for command in [
+        json!({"type": "automation.lane.create", "track": track, "target": {"mixer": {"param": "gain"}}}),
+        json!({"type": "automation.lane.create", "master": true, "target": {"mixer": {"param": "pan"}}}),
+    ] {
+        serde_json::from_value::<Command>(command)
+            .unwrap()
+            .apply(s, c)
+            .unwrap();
+    }
+}
+
+/// `view.set_lanes_open`, `view.fold_all_lanes` and `view.reopen_lanes` (#1114): session only,
+/// live, one event with the whole state, nothing in the project nor the history.
+#[test]
+fn the_lanes_commands_are_session_only_and_report_what_changed() {
+    use ::project::LaneOwner;
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    let a = f.track;
+    with_one_lane_each(&mut s, &mut c, &a);
+    let (own, master) = (LaneOwner::Track(a.clone()), LaneOwner::Master);
+    let (project, history) = (s.project.clone(), s.history.clone());
+    let set = |owner: &LaneOwner, open: bool| {
+        Command::View(view::Command::SetLanesOpen {
+            owner: owner.clone(),
+            open,
+        })
+    };
+    let fold_all = || Command::View(view::Command::FoldAllLanes {});
+    let reopen = || Command::View(view::Command::ReopenLanes {});
+    let changed = |o: &commands::Outcome| match &o.output {
+        Output::View(view::Output::SetLanesOpen { changed }) => *changed,
+        other => panic!("{other:?}"),
+    };
+    let closed_of = |o: &commands::Outcome| match &o.output {
+        Output::View(view::Output::FoldAllLanes { closed }) => closed.clone(),
+        other => panic!("{other:?}"),
+    };
+
+    // Open: one event with the whole state; again: nothing changes, nothing is said.
+    let out = set(&own, true).apply(&mut s, &mut c).unwrap();
+    assert!(changed(&out));
+    assert_eq!(
+        out.events,
+        [ProjectEvent::LanesChanged {
+            open: vec![own.clone()],
+            closed: vec![]
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    let again = set(&own, true).apply(&mut s, &mut c).unwrap();
+    assert!(!changed(&again) && again.events.is_empty());
+    set(&master, true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.lanes_open, [own.clone(), master.clone()].into());
+
+    // Fold all: both owners close and are remembered, in track order, the master last.
+    let out = fold_all().apply(&mut s, &mut c).unwrap();
+    assert_eq!(closed_of(&out), vec![own.clone(), master.clone()]);
+    assert!(s.session.lanes_open.is_empty());
+    assert_eq!(s.session.lanes_closed, [own.clone(), master.clone()].into());
+    // Nothing open: nothing changes, and what was remembered is kept.
+    let none = fold_all().apply(&mut s, &mut c).unwrap();
+    assert!(none.events.is_empty());
+    assert_eq!(s.session.lanes_closed.len(), 2);
+    // Opened by hand: "reopen" no longer owns it.
+    set(&master, true).apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.lanes_closed, [own.clone()].into());
+    let out = reopen().apply(&mut s, &mut c).unwrap();
+    assert!(matches!(&out.output,
+        Output::View(view::Output::ReopenLanes { opened }) if *opened == vec![own.clone()]));
+    assert_eq!(s.session.lanes_open, [own.clone(), master.clone()].into());
+    assert!(s.session.lanes_closed.is_empty());
+    assert!(reopen().apply(&mut s, &mut c).unwrap().events.is_empty());
+
+    // A folded track keeps its lanes open for its unfolding.
+    s.session.folded.insert(a.clone());
+    let out = fold_all().apply(&mut s, &mut c).unwrap();
+    assert_eq!(closed_of(&out), vec![master.clone()]);
+    assert_eq!(s.session.lanes_open, [own.clone()].into());
+    // An owner with no lane is not closed.
+    s.session.folded.clear();
+    s.project.master_automation.clear();
+    s.session.lanes_open.insert(master.clone());
+    let out = fold_all().apply(&mut s, &mut c).unwrap();
+    assert_eq!(closed_of(&out), vec![own.clone()]);
+    assert!(s.session.lanes_open.contains(&master), "no lane: kept open");
+
+    // Close one by hand; an unknown track is refused whatever it asks, a stale held one can be closed.
+    set(&own, true).apply(&mut s, &mut c).unwrap();
+    assert!(changed(&set(&own, false).apply(&mut s, &mut c).unwrap()));
+    assert!(!changed(&set(&own, false).apply(&mut s, &mut c).unwrap()));
+    let mut ids = ::project::IdGenerator::new(1_730_000_000_000, 78);
+    let ghost = LaneOwner::Track(::project::TrackId::generate(&mut ids));
+    for open in [true, false] {
+        let err = set(&ghost, open).apply(&mut s, &mut c).unwrap_err();
+        assert_eq!(err.code(), "not_found");
+    }
+    s.session.lanes_open.insert(ghost.clone());
+    s.session.lanes_closed.insert(ghost.clone());
+    assert!(changed(&set(&ghost, false).apply(&mut s, &mut c).unwrap()));
+    // Fold all and reopen let the stale ones go.
+    s.session.lanes_open.insert(ghost.clone());
+    fold_all().apply(&mut s, &mut c).unwrap();
+    assert!(!s.session.lanes_open.contains(&ghost) && !s.session.lanes_closed.contains(&ghost));
+    s.session.lanes_closed.insert(ghost.clone());
+    let out = reopen().apply(&mut s, &mut c).unwrap();
+    assert!(!s.session.lanes_open.contains(&ghost));
+    assert!(matches!(&out.output,
+        Output::View(view::Output::ReopenLanes { opened }) if !opened.contains(&ghost)));
+
+    assert_eq!((&s.project.tracks, &s.history), (&project.tracks, &history));
+}
+
+/// The state is read back by `project.get`, and a deleted track leaves it; its undo does not bring it back.
+#[test]
+fn deleting_a_track_clears_its_lanes_and_project_get_reads_them() {
+    use ::project::LaneOwner;
+    use serde_json::json;
+    let f = fixture();
+    let mut s = f.state;
+    let mut c = context();
+    s.session.lanes_open = [LaneOwner::Track(f.track.clone()), LaneOwner::Master].into();
+    s.session.lanes_closed = [LaneOwner::Track(f.track.clone())].into();
+    let get: Command = serde_json::from_value(json!({"type": "project.get"})).unwrap();
+    let got = serde_json::to_value(get.apply(&mut s, &mut c).unwrap().output).unwrap();
+    assert_eq!(got["lanes_open"], json!([{"track": f.track}, "master"]));
+
+    let delete = Command::Track(commands::track::Command::Delete {
+        track: f.track.clone(),
+    });
+    let out = delete.apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.lanes_open, [LaneOwner::Master].into());
+    assert!(s.session.lanes_closed.is_empty());
+    assert!(out.events.contains(&ProjectEvent::LanesChanged {
+        open: vec![LaneOwner::Master],
+        closed: vec![]
+    }));
+    let commands::Undo::Inverse(inverse) = out.undo else {
+        panic!("an inverse")
+    };
+    inverse.apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.lanes_open, [LaneOwner::Master].into());
+    assert!(s.session.lanes_closed.is_empty());
+}
+
+/// The tools of the three commands: live, not undoable, with a schema that takes an owner.
+#[test]
+fn the_lanes_tools_are_live_and_their_schemas_take_an_owner() {
+    use serde_json::json;
+    let a = fixture().track;
+    for name in [
+        "view.set_lanes_open",
+        "view.fold_all_lanes",
+        "view.reopen_lanes",
+    ] {
+        let tool = catalog()
+            .into_iter()
+            .find(|t| t.name == name)
+            .unwrap_or_else(|| panic!("a tool for {name}"));
+        assert_eq!(tool.kind, commands::Kind::Live);
+        assert_eq!(tool.undo, commands::UndoKind::None);
+        assert!(!tool.destructive);
+        assert!(tool.description.contains("not undoable"), "{name}");
+    }
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.set_lanes_open")
+        .unwrap();
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "owner": "master", "open": true })));
+    assert!(valid.is_valid(&json!({ "owner": { "track": a }, "open": false })));
+    for bad in [
+        json!({ "owner": "master" }),
+        json!({ "open": true }),
+        json!({ "owner": "everything", "open": true }),
+        json!({ "owner": { "track": 3 }, "open": true }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
     }
 }
