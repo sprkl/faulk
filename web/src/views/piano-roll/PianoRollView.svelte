@@ -372,7 +372,8 @@
 
   // --- following the play position (#1093): the arrangement's rule (`timegrid/follow.ts`), in the clip's own ticks ---
   /** Whether the view follows the playhead. A hand scroll ends it; Follow or the next Play restores it. */
-  // Kept with the view: the panel is torn down when another tab is shown, and a scroll left by hand must come back as it was.
+  // Kept with the view: the panel is torn down when another tab is shown, and while the transport is stopped a roll built again
+  // comes back with the following and the scroll the hand left. A roll built while the transport runs follows again (the Play rule below).
   let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) !== false)
   $effect(() => ui.remember('piano-roll-follow', follow))
   /** The page turn onto the playhead; a loop of the clip that fits the window is shown whole, from its start. */
