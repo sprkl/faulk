@@ -609,7 +609,7 @@ test.describe('with the dispatcher hook (dev server)', () => {
     await expect(page.getByTestId('export-length')).toContainText(/about \d+:\d\d/)
     await page.getByTestId('export-cancel').click()
 
-    // A muted track is said, with its name, and the render leaves it out.
+    // A muted track is said, with its name (the render following the mutes is the measure's own test).
     await page.evaluate(() => {
       const w = window as unknown as {
         __faulkRun: (c: unknown) => void
@@ -645,6 +645,8 @@ test.describe('with the dispatcher hook (dev server)', () => {
     await expect(page.getByTestId('export-file-name')).not.toHaveValue('essai-nappe-bloom')
     await expect(page.getByTestId('export-file-name')).toHaveValue(/-5-8$/)
     await page.getByTestId('export-song').check()
+    // The untouched try-out name gave way to the song's.
+    await expect(page.getByTestId('export-file-name')).not.toHaveValue(/-5-8$/)
     await page.getByTestId('export-file-name').fill('Ricochet')
     await page.getByTestId('export-start').click()
     await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })

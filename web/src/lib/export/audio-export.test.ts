@@ -390,10 +390,15 @@ describe('the export dialog', () => {
       // The user switches to the song and keeps the proposed field: the name is not remembered.
       const b = setup({ range: bars, exportName: 'Ricochet' })
       b.exporter.show()
-      b.exporter.choices.region = 'song'
+      expect(b.exporter.choices.fileName).toBe('Ricochet-29-32')
+      b.exporter.setRegion('song')
+      // The untouched try-out name gives way to the song's.
+      expect(b.exporter.choices.fileName).toBe('Ricochet')
+      b.exporter.choices.fileName = 'Ricochet-29-32'
       b.exporter.start()
       await flush()
       await finish(b.worker)
+      // Even typed back, the try-out's own name is never the remembered one.
       expect(b.commands.map((c) => c.type)).not.toContain('view.set_export_name')
     })
 

@@ -229,6 +229,8 @@ export class AudioExport {
   private planKey = ''
   /** The name the dialog proposed for a few bars (#1083): not the song's, so it is never kept as the remembered name. */
   private proposedTryOut: string | null = null
+  /** The name the dialog proposed for the song or the loop, the one the try-out name gives way to. */
+  private proposedBase = ''
   private planCache: { seconds: number; bytes: number } | null = null
   /** The helper's export under way (#319): its port, its number, and the end of its listening. */
   private helper: { port: HelperExportPort; id: number; unlisten: () => void } | null = null
@@ -344,6 +346,7 @@ export class AudioExport {
     }
     // A command that asked for another range than the try-out's does not inherit its name.
     this.proposedTryOut = tryOut
+    this.proposedBase = base
     if (tryOut !== null && this.choices.fileName === tryOut && this.choices.region !== 'bars') this.choices.fileName = base
     // A loop that does not exist is not offered.
     if (this.choices.region === 'loop' && !this.hasLoop) this.choices.region = 'song'
@@ -374,6 +377,15 @@ export class AudioExport {
       fromBar: request.from_bar ?? undefined,
       toBar: request.to_bar ?? undefined,
     })
+  }
+
+  /**
+   * The user picks a range. A try-out name the dialog proposed for a few bars gives way to the song's name when the
+   * range is no longer a few bars, as long as the field is untouched (#1083): the song never lands in `name-29-32.wav`.
+   */
+  setRegion(region: ExportChoices['region']) {
+    this.choices.region = region
+    if (region !== 'bars' && this.proposedTryOut !== null && this.choices.fileName === this.proposedTryOut) this.choices.fileName = this.proposedBase
   }
 
   /** Closes the dialog. A render under way is cancelled. */

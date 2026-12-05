@@ -94,16 +94,38 @@
         <fieldset>
           <legend>{t('export.range')}</legend>
           <label>
-            <input type="radio" name="export-range" value="song" bind:group={exporter.choices.region} data-testid="export-song" />
+            <input
+              type="radio"
+              name="export-range"
+              value="song"
+              checked={exporter.choices.region === 'song'}
+              onchange={() => exporter.setRegion('song')}
+              data-testid="export-song"
+            />
             {t('export.range.song')}
           </label>
           <label class:off={!exporter.hasLoop}>
-            <input type="radio" name="export-range" value="loop" bind:group={exporter.choices.region} disabled={!exporter.hasLoop} data-testid="export-loop" />
+            <input
+              type="radio"
+              name="export-range"
+              value="loop"
+              checked={exporter.choices.region === 'loop'}
+              onchange={() => exporter.setRegion('loop')}
+              disabled={!exporter.hasLoop}
+              data-testid="export-loop"
+            />
             {t(exporter.hasLoop ? 'export.range.loop' : 'export.range.noLoop')}
           </label>
           <div class="bars">
             <label>
-              <input type="radio" name="export-range" value="bars" bind:group={exporter.choices.region} data-testid="export-bars" />
+              <input
+                type="radio"
+                name="export-range"
+                value="bars"
+                checked={exporter.choices.region === 'bars'}
+                onchange={() => exporter.setRegion('bars')}
+                data-testid="export-bars"
+              />
               {t('export.range.bars')}
             </label>
             <label class="number">
