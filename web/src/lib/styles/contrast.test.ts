@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest'
 import { trackInk } from '../components/timegrid/render'
 import { TRACK_COLORS } from '../project/tracks'
 import { CLIP_FILL_ALPHA } from '../../views/arrangement/draw'
+import { alphaOf } from '../../views/piano-roll/draw'
 
 /**
  * #687: the WCAG AA contrasts of the DAW's two palettes, computed from the stylesheets themselves (`tokens.css`, and
@@ -116,6 +117,35 @@ describe.each(Object.entries(THEMES))('the %s palette (#687)', (_, t) => {
       expect(ratio(ink, v('--fk-bg')), `${hue} on the background`).toBeGreaterThanOrEqual(3)
       expect(ratio(ink, clip), `${hue} on its clip`).toBeGreaterThanOrEqual(3)
     }
+  })
+})
+
+describe.each(Object.entries(THEMES))('the %s palette: velocities in the piano roll (#1102)', (_, t) => {
+  const bg = t['--fk-bg']!
+  const shade = parseFloat(t['--fk-track-shade']!) / 100
+  const colors = { text: t['--fk-text']!, trackShade: shade, bg }
+
+  it('shows three velocities 20 apart (60, 80, 105) as three distinct shades of every track hue', () => {
+    for (const hue of TRACK_COLORS) {
+      const ink = trackInk(hue, colors)
+      const shades = [60, 80, 105].map((v) => over(ink, bg, alphaOf(v)))
+      // Each step is a visible step: the contrast between two neighbouring shades (1.08 is the least that two flat greys still read apart at).
+      expect(ratio(shades[0]!, shades[1]!), `${hue} 60 and 80`).toBeGreaterThanOrEqual(1.08)
+      expect(ratio(shades[1]!, shades[2]!), `${hue} 80 and 105`).toBeGreaterThanOrEqual(1.08)
+      // The louder the note, the more it stands out of the background (the dark theme and the light one alike).
+      const against = shades.map((s) => ratio(s, bg))
+      expect(against[0]).toBeLessThan(against[1]!)
+      expect(against[1]).toBeLessThan(against[2]!)
+    }
+  })
+
+  it('keeps even the quietest note in sight on the background', () => {
+    for (const hue of TRACK_COLORS) expect(ratio(over(trackInk(hue, colors), bg, alphaOf(1)), bg), hue).toBeGreaterThanOrEqual(1.4)
+  })
+
+  it('writes the lane caption (its name in the text colour, its rule in the muted one) at 4.5:1 on its surface', () => {
+    expect(ratio(t['--fk-text']!, t['--fk-surface']!)).toBeGreaterThanOrEqual(4.5)
+    expect(ratio(t['--fk-text-muted']!, t['--fk-surface']!)).toBeGreaterThanOrEqual(4.5)
   })
 })
 
