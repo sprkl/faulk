@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { engineUp, watch } from './support'
+import { engineUp, skipWithoutDevHooks, watch } from './support'
 
 // #192: the note inspector of the piano roll. The start, length, pitch and velocity of the selected notes, one value or a dash,
 // typed absolute or relative, one history entry for all the notes. Real worklet, engine and project core: the notes are read
@@ -99,12 +99,8 @@ const CHORD = [n(0, 60, 960, 100), n(0, 64, 960, 90), n(1920, 62, 480, 80)]
 
 test('the fields show one value or a dash, take a value or a move, and many notes are one history entry', async ({ page }) => {
   const { seen } = await open(page, { clip: CHORD })
-  // Nothing selected: empty, out of the tab order, not editable.
-  for (const name of ['start', 'length', 'pitch', 'velocity'] as const) {
-    await expect(field(page, name)).toHaveValue('')
-    await expect(field(page, name)).not.toBeEditable()
-    await expect(field(page, name)).toHaveAttribute('tabindex', '-1')
-  }
+  // Nothing selected: the row is folded away (#1086), whose room goes to the notes.
+  await expect(page.getByTestId('roll-inspector')).toHaveCount(0)
 
   // One note: its values, in bars, beats, note name.
   await clickNote(page, 1920, 62)
@@ -352,7 +348,7 @@ for (const [lang, theme, width] of [
   ['fr', 'dark', 800],
   ['en', 'light', 1920],
 ] as const) {
-  test(`a selection moves nothing on screen, every field is in sight (${lang}, ${theme}, ${width} px)`, async ({ page }) => {
+  test(`a selection moves neither the toolbar nor the top of the notes, every field is in sight (${lang}, ${theme}, ${width} px)`, async ({ page }) => {
     const { seen } = await open(page, { lang, theme, width, clip: [n(0, 61), n(1000, 60, 333)] })
     const toolbar = roll(page).locator('.toolbar')
     const stage = page.getByTestId('roll-stage')
@@ -363,7 +359,10 @@ for (const [lang, theme, width] of [
     await clickNote(page, 1000, 60)
     await expect(field(page, 'start')).toHaveValue('1.2.1.40')
     expect(await toolbar.boundingBox()).toEqual(before.toolbar)
-    expect(await stage.boundingBox()).toEqual(before.stage)
+    const selected = (await stage.boundingBox())!
+    // The row comes in under the notes (#1086): their top edge and width stay, their bottom edge goes up by its height.
+    expect({ x: selected.x, y: selected.y, width: selected.width }).toEqual({ x: before.stage.x, y: before.stage.y, width: before.stage.width })
+    expect(selected.height).toBeLessThan(before.stage.height)
     const bounds = (await roll(page).boundingBox())!
     for (const name of ['start', 'length', 'pitch', 'velocity'] as const) {
       const box = (await field(page, name).boundingBox())!
@@ -378,8 +377,88 @@ for (const [lang, theme, width] of [
     await expect(page.getByTestId('roll-inspector-said')).toContainText(lang === 'fr' ? 'Rien n’a changé' : 'Nothing changed')
     const bubble = (await page.getByTestId('roll-inspector-said').boundingBox())!
     expect(bubble.x + bubble.width).toBeLessThanOrEqual(width)
-    expect(await stage.boundingBox()).toEqual(before.stage)
+    expect(await stage.boundingBox()).toEqual(selected)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/inspector-${lang}-${theme}-${width}-refused.png` })
+    expect(seen.errors).toEqual([])
+  })
+}
+
+// #1086: the row folds away with no selection, the note written in step entry is the selection, the "?" list explains the inspector.
+const stage = (page: Page) => page.getByTestId('roll-stage')
+const stageBox = async (page: Page) => (await stage(page).boundingBox())!
+const scrollY = async (page: Page) => Number(await stage(page).getAttribute('data-scroll-y'))
+
+async function openRoll(page: Page, lang: 'en' | 'fr' = 'en') {
+  const seen = watch(page)
+  await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button').click()
+  await engineUp(page)
+  await page.getByTestId('panel-piano-roll').click()
+  await page.getByTestId('roll-create-clip').click()
+  await expect(roll(page)).toHaveAttribute('data-note-count', '0')
+  return seen
+}
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`with no selection the inspector row is folded and the notes get its height; a selection brings it back without moving the scroll (${lang}, 1440 x 900)`, async ({
+    page,
+  }) => {
+    const seen = await openRoll(page, lang)
+    await skipWithoutDevHooks(page)
+    const id = (await roll(page).getAttribute('data-clip'))!
+    await run(page, { type: 'clip.notes.add', clip: id, notes: [{ start: 0, pitch: 60, length: 960, velocity: 100, cents: 0, chance: 100, repeat: 1 }] })
+    await expect(roll(page)).toHaveAttribute('data-note-count', '1')
+
+    await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+    await expect(page.getByTestId('roll-inspector')).toHaveCount(0)
+    const folded = await stageBox(page)
+    const scrolled = await scrollY(page)
+
+    await page.getByTestId('roll-items').locator('[tabindex="0"]').focus()
+    await page.keyboard.press('Control+a')
+    await expect(page.getByTestId('roll-inspector')).toBeVisible()
+    const unfolded = await stageBox(page)
+    // The row is the inspector's (about 33 px): the notes lose that much, and only that.
+    expect(folded.height - unfolded.height).toBeGreaterThanOrEqual(25)
+    expect(folded.height - unfolded.height).toBeLessThanOrEqual(40)
+    // Their top edge does not move, whatever the toolbar does.
+    expect(unfolded.y).toBe(folded.y)
+    expect(await scrollY(page)).toBe(scrolled)
+
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('roll-inspector')).toHaveCount(0)
+    expect(await stageBox(page)).toEqual(folded)
+    expect(await scrollY(page)).toBe(scrolled)
+    expect(seen.errors).toEqual([])
+  })
+}
+
+test('in step entry the note just written is the selection, shown in the inspector', async ({ page }) => {
+  const seen = await openRoll(page)
+  await page.getByTestId('roll-step-entry').click()
+  await expect(page.getByTestId('roll-cursor')).toBeFocused()
+  await page.keyboard.press('KeyA')
+  await expect(roll(page)).toHaveAttribute('data-note-count', '1')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '1')
+  await expect(page.getByTestId('roll-inspector-pitch')).toHaveValue('C4')
+  await page.keyboard.press('KeyS')
+  await expect(roll(page)).toHaveAttribute('data-note-count', '2')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '1')
+  await expect(page.getByTestId('roll-inspector-pitch')).toHaveValue('D4')
+  expect(seen.errors).toEqual([])
+})
+
+for (const [lang, text] of [
+  ['en', /Note inspector.*signed offset/s],
+  ['fr', /Inspecteur de notes.*décalage signé/s],
+] as const) {
+  test(`the "?" list explains the note inspector (${lang})`, async ({ page }) => {
+    const seen = await openRoll(page, lang)
+    await page.getByTestId('shortcuts-open').click()
+    await expect(page.getByTestId('shortcuts-dialog')).toContainText(text)
     expect(seen.errors).toEqual([])
   })
 }

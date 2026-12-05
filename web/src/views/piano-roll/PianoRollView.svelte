@@ -1161,6 +1161,8 @@
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
+    // The note written is the selection (#1086): the inspector can correct it at once.
+    picked = new Set([noteKey(note)])
     heldLetters.add(code)
     chordStep = chordStep
       ? { ...chordStep, length: Math.max(chordStep.length, note.length), notes: [...chordStep.notes, note] }
@@ -2386,16 +2388,6 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
-      <NoteInspector
-        clip={edited.id}
-        notes={chosenNotes}
-        {signature}
-        sounds={keyNames}
-        {nameOf}
-        apply={applyInspector}
-        say={announce}
-        onleave={leaveInspector}
-      />
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >
@@ -2542,6 +2534,17 @@
         </div>
         <p class="sr-only" aria-live="polite" data-testid="roll-said" data-n={said.n}>{said.text}</p>
       </div>
+      <!-- Under the notes, out of the toolbar (#1086): its row comes and goes with the selection, so the notes' top edge, their scroll and the pointer's origin never move; only the bottom edge does. -->
+      <NoteInspector
+        clip={edited.id}
+        notes={chosenNotes}
+        {signature}
+        sounds={keyNames}
+        {nameOf}
+        apply={applyInspector}
+        say={announce}
+        onleave={leaveInspector}
+      />
       <div class="corner"></div>
       <div
         class="lane"
@@ -2727,7 +2730,7 @@
     min-height: 0;
     display: grid;
     grid-template-columns: var(--keys) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) var(--lane);
+    grid-template-rows: minmax(0, 1fr) auto var(--lane);
   }
   .keys {
     border-right: 1px solid var(--fk-line);
@@ -2772,11 +2775,13 @@
     cursor: ew-resize;
   }
   .corner {
+    grid-row: 3;
     border-top: 1px solid var(--fk-line);
     background: var(--fk-surface);
   }
   /* No border on the lane: the pointer's y and the drawn bars share one origin (its top line is drawn on the canvas). */
   .lane {
+    grid-row: 3;
     touch-action: none;
     cursor: ns-resize;
   }

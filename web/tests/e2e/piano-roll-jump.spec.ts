@@ -48,7 +48,7 @@ async function drag(page: Page, from: { x: number; y: number }, to: { x: number;
 
 // 1280 px is the width of the issue; 1500 px is one where the count used to wrap to a new line on the first note.
 for (const width of [1280, 1440, 1500]) {
-  test(`piano roll: the first note does not move the toolbar or the grid at ${width} px`, async ({ page }) => {
+  test(`piano roll: the first note does not move the toolbar or the top of the grid at ${width} px`, async ({ page }) => {
     await firstNote(page, width)
   })
 }
@@ -66,7 +66,9 @@ async function firstNote(page: Page, width: number) {
   const after = { grid: (await grid.boundingBox())!, toolbar: (await toolbar.boundingBox())! }
   expect(after.toolbar.height).toBe(before.toolbar.height)
   expect(after.grid.y).toBe(before.grid.y)
-  expect(after.grid.height).toBe(before.grid.height)
+  // The selection's row comes in under the notes (#1086): their bottom edge moves, never their top, and the toolbar not at all.
+  expect(after.grid.x).toBe(before.grid.x)
+  expect(after.grid.height).toBeLessThan(before.grid.height)
   expect(seen.errors).toEqual([])
 }
 

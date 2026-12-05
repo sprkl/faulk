@@ -1,14 +1,16 @@
 /**
  * Size of the bottom panel: the heights it may take, per view, and how a stored height is read back.
- * The piano roll's minimum keeps one octave readable: tabs (43) + toolbar (ROLL_TOOLBAR_ROOM, two rows) + ruler (28) + 12 rows of 16 + velocity lane (56). The toolbar wraps by width and by font, so the roll reports
+ * The piano roll's minimum keeps one octave readable: tabs (43) + toolbar (ROLL_TOOLBAR_ROOM, two rows) + ruler (28) + 12 rows of 16 + the inspector's row (ROLL_INSPECTOR_ROOM) + velocity lane (56). The toolbar wraps by width and by font, so the roll reports
  * the height it takes beyond those two rows (`extra`, #887) and the minimum grows by it.
  */
 import type { PanelViewId } from '../registry'
 
 /** Smallest height of the panel, per view (px). */
-export const PANEL_MIN: Record<PanelViewId, number> = { clips: 120, devices: 120, history: 120, keyboard: 190, 'piano-roll': 392 }
+export const PANEL_MIN: Record<PanelViewId, number> = { clips: 120, devices: 120, history: 120, keyboard: 190, 'piano-roll': 425 }
 /** Height of the roll's toolbar that `PANEL_MIN['piano-roll']` has room for (two rows, px); a taller one (a third row, a wider font) raises the minimum by the difference. */
 export const ROLL_TOOLBAR_ROOM = 73
+/** Height of the note inspector's row under the notes while notes are selected (px): the minimum has room for it, so a selection never takes the octave away. */
+export const ROLL_INSPECTOR_ROOM = 33
 /** Height the main view keeps at least (px): the panel never grows past what leaves it. */
 export const MAIN_MIN = 120
 /** Panel width from which the piano roll shows the devices beside it (px): the roll keeps about 600 and the devices column 300. */

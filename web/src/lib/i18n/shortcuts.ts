@@ -112,6 +112,8 @@ export const shortcuts = defineFeature(
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
     'shortcut.noteCursorBar': 'Move the free cursor by a bar, whatever the snap',
     'shortcut.noteVelocity': 'Change the velocity of the selection by 10 (Shift: by 1)',
+    'shortcut.noteInspector':
+      'Note inspector, in the toolbar once notes are selected (start, length, pitch, velocity): type a value (1.3, D4, 64) to give it to every selected note, or a signed offset (+0.5, -15, +12) to move each note by that much; a dash means the notes differ; Enter applies and goes back to the notes, Escape drops the text',
     'shortcut.stepEntry':
       'Step entry on or off: the letters of musical typing then write notes at the free cursor instead of playing, from clip to clip and track to track until Alt+E or Escape switches it off',
     'shortcut.clipPlacement':
@@ -251,6 +253,8 @@ export const shortcuts = defineFeature(
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',
     'shortcut.noteCursorBar': 'Déplacer le curseur libre d’une mesure, quel que soit le magnétisme',
     'shortcut.noteVelocity': 'Changer la vélocité de la sélection de 10 (Maj : de 1)',
+    'shortcut.noteInspector':
+      'Inspecteur de notes, dans la barre d’outils dès que des notes sont sélectionnées (début, longueur, hauteur, vélocité) : taper une valeur (1.3, D4, 64) la donne à chaque note sélectionnée, un décalage signé (+0,5, -15, +12) déplace chaque note d’autant ; un tiret veut dire que les notes diffèrent ; Entrée applique et revient aux notes, Échap abandonne le texte',
     'shortcut.stepEntry':
       'Saisie pas à pas activée ou non : les lettres de la saisie musicale écrivent alors des notes au curseur libre au lieu de jouer, d’un clip et d’une piste à l’autre jusqu’à ce qu’Alt+E ou Échap l’arrête',
     'shortcut.clipPlacement':
