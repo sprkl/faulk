@@ -8,6 +8,7 @@
   import { tick } from 'svelte'
   import { parseBarBeat, signatureAt, type Meterish } from '../../transport/time'
   import { SHAPES, type Axis, type AxisEntry } from './model'
+  import { refusedValue } from './hint'
   import type { Shape } from '../../../lib/generated/protocol'
   import { SHAPE_NAMES } from './shapes'
   import { useStores } from '../../../lib/stores'
@@ -58,7 +59,7 @@
     if (open && !dialog.open) {
       position = initialPosition
       value = ''
-      shape = initialShape
+      shape = axis?.steps ? 'step' : initialShape
       positionError = null
       valueError = null
       dialog.showModal()
@@ -85,7 +86,7 @@
       value.trim() === ''
         ? t('automation.rampEmptyValue')
         : entry === null
-          ? t('automation.rampBadValue', { example: axis.format(axis.clamp((axis.min + axis.max) / 2)) })
+          ? refusedValue(axis, t, axis.format(axis.clamp((axis.min + axis.max) / 2)), false)
           : null
     if (positionError) return positionField?.focus()
     if (valueError || !entry || tick === null) return valueField?.focus()
@@ -144,7 +145,7 @@
     {#if valueError}<p id="ramp-value-error" class="error" role="alert" data-testid="ramp-value-error">{valueError}</p>{/if}
     <label for="ramp-curve">{t('automation.rampCurve')}</label>
     <select id="ramp-curve" bind:value={shape} data-testid="ramp-curve">
-      {#each SHAPES as s (s)}<option value={s}>{t(SHAPE_NAMES[s].name)}</option>{/each}
+      {#each axis?.steps ? (['step'] as const) : SHAPES as s (s)}<option value={s}>{t(SHAPE_NAMES[s].name)}</option>{/each}
     </select>
     <div class="actions">
       <button type="button" class="ghost" onclick={onclose}>{t('automation.rampCancel')}</button>
