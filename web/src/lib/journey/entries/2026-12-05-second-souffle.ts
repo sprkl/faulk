@@ -30,20 +30,20 @@ export default {
       fr: 'Le panneau Niveau (#1087) : les champs « De la mesure / à la mesure » marchent, Entrée dans le second lance la mesure, Alt+Maj+M l’ouvre depuis le mixeur ; tout le lead check s’y est fait, en trois tours sans export',
     },
     {
-      en: 'A volume lane point set from the keyboard (#1088): −9 typed on a point at −8 dB gives “Point set to −9.0 dB”, the up arrow raises it by 0.4 dB. “Whole selection” could not be tried (#1138)',
-      fr: 'Un point de couloir de volume corrigé au clavier (#1088) : −9 tapé sur un point à −8 dB donne « Point mis à −9.0 dB », ↑ le monte de 0,4 dB. « Toute la sélection » n’a pas pu être essayé (#1138)',
+      en: 'A volume lane point set from the keyboard (#1088): −9 typed on a point at −8 dB gives “Point set to −9.0 dB”, the up arrow raises it by 0.4 dB. Shifting a whole selection could not be tried (#1138)',
+      fr: 'Un point de couloir de volume corrigé au clavier (#1088) : −9 tapé sur un point à −8 dB donne « Point mis à −9.0 dB », ↑ le monte de 0,4 dB. Décaler toute une sélection n’a pas pu être essayé (#1138)',
     },
     {
       en: 'A lane for a choice parameter (#984): Arp › Cascade › Rate took 1/8 and 1/16 typed as they are, four points all in steps, nothing to set',
       fr: 'Un couloir pour un paramètre à choix (#984) : Arp › Cascade › Division a pris 1/8 et 1/16 tapés tels quels, quatre points tous en palier, sans rien régler',
     },
     {
-      en: 'The export box (#1083): “2 tracks are muted: Accroche, Voix. The export takes them into account.”, expected duration and size, the 69–76 range kept on reopening, a name ending in -69-76 for a trial, the list of names already exported. the offer to lower the master and export again never showed (peak at −0.3 dBFS, nothing to lower) and was not tried',
-      fr: 'La boîte d’export (#1083) : « 2 pistes coupées : Accroche, Voix. L’export en tient compte. », durée et taille prévues, plage 69–76 retenue à la réouverture, nom en « -69-76 » pour un essai, liste des noms déjà exportés. la proposition de baisser le master et de réexporter ne s’est pas montrée (crête à −0,3 dBFS, rien à baisser) : non essayé',
+      en: 'The export box (#1083): “2 tracks are muted: Accroche, Voix. The export takes them into account.”, expected duration and size, the 69–76 range kept on reopening, a name ending in -69-76 for a trial, the list of names already exported. The offer to lower the master and export again never showed (peak at −0.3 dBFS, nothing to lower) and was not tried',
+      fr: 'La boîte d’export (#1083) : « 2 pistes coupées : Accroche, Voix. L’export en tient compte. », durée et taille prévues, plage 69–76 retenue à la réouverture, nom en « -69-76 » pour un essai, liste des noms déjà exportés. La proposition de baisser le master et de réexporter ne s’est pas montrée (crête à −0,3 dBFS, rien à baisser) : non essayé',
     },
     {
-      en: 'Copy and paste of placements (#1094): Ctrl+C, Ctrl+G, Ctrl+V (“Pasted: 1 clip at bar 25”) and Ctrl+Shift+V (linked), eight pastes in the song. “Extend to” (#1105): 85.1 cut the drums to one beat, and that dialog alone set 26 placements of 28; its Start and End were not tried',
-      fr: 'Le copier-coller de placements (#1094) : Ctrl+C, Ctrl+G, Ctrl+V (« Collé : 1 clip à la mesure 25 ») et Ctrl+Maj+V (lié), huit collages dans le morceau. « Allonger jusqu’à » (#1105) : 85.1 a coupé la batterie à un temps, et ce seul dialogue a réglé 26 placements sur 28 ; Début et Fin n’ont pas été essayés',
+      en: 'Copy and paste of placements (#1094): Ctrl+C, Ctrl+G, Ctrl+V (“Pasted: 1 clip at bar 25”) and Ctrl+Shift+V (linked), eight pastes in the song. “Lengthen to” (#1105): 85.1 cut the drums to one beat, and that dialog alone set 26 placements of 28; the Home and End keys were not tried',
+      fr: 'Le copier-coller de placements (#1094) : Ctrl+C, Ctrl+G, Ctrl+V (« Collé : 1 clip à la mesure 25 ») et Ctrl+Maj+V (lié), huit collages dans le morceau. « Allonger jusqu’à » (#1105) : 85.1 a coupé la batterie à un temps, et ce seul dialogue a réglé 26 placements sur 28 ; les touches Début et Fin n’ont pas été essayées',
     },
     {
       en: 'Folding the lanes from the “…” menu (#1095, #1114: “Automation lanes folded: 2”), the piano roll following playback (#1093), Alt+C for the chord and Alt+R for the bar (#1098), transposing by degree with out-of-scale notes hatched (#1096), and in step entry velocity, accent and step length from the keyboard (#1097)',
