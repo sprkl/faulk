@@ -135,6 +135,7 @@
                 min="1"
                 step="1"
                 bind:value={exporter.choices.fromBar}
+                oninput={() => exporter.barsChanged()}
                 disabled={exporter.choices.region !== 'bars'}
                 aria-invalid={exporter.choices.region === 'bars' && !exporter.barsValid}
                 data-testid="export-from-bar"
@@ -147,6 +148,7 @@
                 min="1"
                 step="1"
                 bind:value={exporter.choices.toBar}
+                oninput={() => exporter.barsChanged()}
                 disabled={exporter.choices.region !== 'bars'}
                 aria-invalid={exporter.choices.region === 'bars' && !exporter.barsValid}
                 data-testid="export-to-bar"

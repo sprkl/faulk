@@ -414,6 +414,12 @@ export class AudioExport {
     if (this.choices.fileName === this.proposed) this.proposed = this.choices.fileName = this.proposalFor(region)
   }
 
+  /** The bars were edited: a name made from them, still untouched in the field, follows them (#1083). */
+  barsChanged() {
+    if (this.choices.region !== 'bars' || this.choices.fileName !== this.proposed || this.host.exportBarsName() !== null) return
+    this.proposed = this.choices.fileName = this.proposalFor('bars')
+  }
+
   /** Closes the dialog. A render under way is cancelled. */
   close() {
     if (this.busy) this.cancel()

@@ -420,6 +420,14 @@ describe('the export dialog', () => {
       a.exporter.choices.fileName = 'typed'
       a.exporter.setRegion('song')
       expect(a.exporter.choices.fileName).toBe('typed')
+      // The name made from the bars follows them while the field is untouched, and stops when it is typed.
+      b.exporter.choices.toBar = 33
+      b.exporter.barsChanged()
+      expect(b.exporter.choices.fileName).toBe('Ricochet-29-33')
+      b.exporter.choices.fileName = 'mine'
+      b.exporter.choices.toBar = 34
+      b.exporter.barsChanged()
+      expect(b.exporter.choices.fileName).toBe('mine')
       // A command that asks for the song does not inherit the try-out name.
       const c = setup({ range: bars, bars: 40, exportName: 'Ricochet', barsName: 'essai' })
       c.exporter.show({ region: 'song' })
