@@ -116,6 +116,8 @@
     clampRows,
     trackTargets,
     passCount,
+    audioPassCount,
+    audioLastPassCut,
     lastPassCut,
     followsPlacement,
     markerJump,
@@ -2880,17 +2882,29 @@
     if (b.audio) parts.push(t('audio.clipAudio'))
     // A linked clip and a repeated content are said (#473), as they are drawn.
     if (b.uses > 1) parts.push(t('arrangement.clipLinked'))
-    const passes = b.audio ? 1 : passCount(b)
-    // An empty clip has no content to play again (#898): its placement is its length.
-    // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105).
-    if (passes > 1 && b.notes.length > 0)
-      parts.push(
-        !b.audio && lastPassCut(b)
-          ? passes === 2
-            ? t('arrangement.clipPassesCutOne')
-            : t('arrangement.clipPassesCut', { n: passes - 1 })
-          : t('arrangement.clipPasses', { n: passes }),
-      )
+    // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105). A looped audio
+    // clip says it of its loop, as a MIDI clip does of its content (#1085). An empty clip has no content to play again (#898).
+    if (b.audio) {
+      const loopPasses = audioPassCount(b.audio)
+      if (loopPasses > 1)
+        parts.push(
+          audioLastPassCut(b.audio)
+            ? loopPasses === 2
+              ? t('arrangement.clipLoopPassesCutOne')
+              : t('arrangement.clipLoopPassesCut', { n: loopPasses - 1 })
+            : t('arrangement.clipLoopPasses', { n: loopPasses }),
+        )
+    } else {
+      const passes = passCount(b)
+      if (passes > 1 && b.notes.length > 0)
+        parts.push(
+          lastPassCut(b)
+            ? passes === 2
+              ? t('arrangement.clipPassesCutOne')
+              : t('arrangement.clipPassesCut', { n: passes - 1 })
+            : t('arrangement.clipPasses', { n: passes }),
+        )
+    }
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')
   }
