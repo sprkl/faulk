@@ -198,8 +198,8 @@ domain! {
     };
 
     /// Show no preset on a device and bring it back to its original settings: every parameter
-    /// of the device takes its default (a parameter it has no value for is set to its default
-    /// too) and the device shows no preset. Refused with `not_found` for an unknown device and
+    /// of the device takes its default (a parameter the device does not hold already plays its
+    /// default and is left as it is) and the device shows no preset. Refused with `not_found` for an unknown device and
     /// `invalid` for a device without presets (the clip player, a module). Undo:
     /// `preset.restore_device` puts every previous value and the previous preset back.
     "preset.clear" (kind = "edit", undo = "inverse", destructive = false)

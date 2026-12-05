@@ -6623,7 +6623,7 @@
         "undo": "none"
       },
       {
-        "description": "Show no preset on a device and bring it back to its original settings: every parameter\nof the device takes its default (a parameter it has no value for is set to its default\ntoo) and the device shows no preset. Refused with `not_found` for an unknown device and\n`invalid` for a device without presets (the clip player, a module). Undo:\n`preset.restore_device` puts every previous value and the previous preset back.",
+        "description": "Show no preset on a device and bring it back to its original settings: every parameter\nof the device takes its default (a parameter the device does not hold already plays its\ndefault and is left as it is) and the device shows no preset. Refused with `not_found` for an unknown device and\n`invalid` for a device without presets (the clip player, a module). Undo:\n`preset.restore_device` puts every previous value and the previous preset back.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -23761,7 +23761,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Show no preset on a device and bring it back to its original settings: every parameter\nof the device takes its default (a parameter it has no value for is set to its default\ntoo) and the device shows no preset. Refused with `not_found` for an unknown device and\n`invalid` for a device without presets (the clip player, a module). Undo:\n`preset.restore_device` puts every previous value and the previous preset back.",
+              "description": "Show no preset on a device and bring it back to its original settings: every parameter\nof the device takes its default (a parameter the device does not hold already plays its\ndefault and is left as it is) and the device shows no preset. Refused with `not_found` for an unknown device and\n`invalid` for a device without presets (the clip player, a module). Undo:\n`preset.restore_device` puts every previous value and the previous preset back.",
               "properties": {
                 "device": {
                   "$ref": "#/$defs/DeviceId"
