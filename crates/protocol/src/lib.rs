@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 72;
+pub const PROTOCOL_VERSION: u32 = 73;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -43,6 +43,8 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// The bound covers the question only: an allowed action that takes long can still end in
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
+
+// Version 73 (#1096, provisional: the lead reassigns in merge order): `clip.notes.transpose` takes `degrees` (steps of the project's scale, in the key in force at each note's tick) and `placement` (which placement of the clip gives its place on the timeline), and `semitones` becomes optional (0). A helper of version 71 would read `degrees` as unknown. No message changes.
 
 // Version 72 (#1094, provisional: the lead reassigns in merge order): the new command `arrangement.paste`
 // (copied placements put at a tick, on their own tracks or on tracks that keep their gap). A helper of

@@ -206,6 +206,19 @@ export function audioPassCount(audio: AudioPart): number {
   return 1 + Math.ceil((audio.frames - first) / (loop.end - loop.start))
 }
 
+/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `lastPassCut`). */
+export function audioLastPassCut(audio: AudioPart): boolean {
+  if (!loops(audio) || audio.frames <= 0) return false
+  const loop = audio.looping!
+  const span = loop.end - loop.start
+  let from = audio.offset
+  if (from >= loop.end) from = loop.start + ((from - loop.end) % span)
+  const first = (from < loop.end ? loop.end : audio.clipFrames) - from
+  // A first pass that starts inside the loop is itself partial: "N times, then part of it again" would not be true.
+  if (first <= 0 || first < span || audio.frames <= first) return false
+  return (audio.frames - first) % span !== 0
+}
+
 /** The tick the last block ends at, 0 when there is none. */
 export const lastEnd = (blocks: readonly Block[]): number => blocks.reduce((end, block) => Math.max(end, block.end), 0)
 
@@ -482,6 +495,16 @@ export function passCount(block: Block): number {
   const span = end - start
   if (span <= 0 || first <= 0 || block.length <= first) return 1
   return 1 + Math.ceil((block.length - first) / span)
+}
+
+/** Whether the last of several passes stops before the end of its content (#1105: 7 bars of a 2-bar clip play 3 passes and a half). */
+export function lastPassCut(block: Block): boolean {
+  const { start, end } = cycleOf(block)
+  const first = end - clipPosition(block, block.offset)
+  const span = end - start
+  // A first pass that starts inside the content is itself partial: the sentence "N times, then part of it again" would not be true.
+  if (span <= 0 || first <= 0 || first < span || block.length <= first) return false
+  return (block.length - first) % span !== 0
 }
 
 /**

@@ -50,7 +50,9 @@ export const shortcuts = defineFeature(
     'shortcut.clipMove': 'Move between clips',
     'shortcut.clipExtend': 'Select the focused clip, or add the next ones to the selection',
     'shortcut.clipShift': 'Move the selected clips in time or to another track',
-    'shortcut.clipResize': 'Move the end of the selected clips earlier or later, by the snap step (a bar with the snap off)',
+    'shortcut.clipResize':
+      'Move the end of the selected clips earlier or later, by the snap step (a bar with the snap off); also from the free cursor, on the selection',
+    'shortcut.clipEnds': 'On a clip: go to the first or the last clip of its track',
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
     'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
@@ -59,7 +61,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
     'shortcut.clipDuplicateLinked': 'Copy the selected clips right after them, linked: editing one changes every copy',
     'shortcut.clipRepeat': 'Repeat the selected clip, linked, end to end up to the end of a bar',
-    'shortcut.clipLengthen': 'Lengthen the selected clips to the end of a bar, in one go',
+    'shortcut.clipLengthen': 'Set the end of the selected clips at the end of a bar (48) or of a beat (48.3), later or earlier, in one go',
     'shortcut.cursorFree': 'Free the cursor at the clip or note (Esc again: clear the selection)',
     'shortcut.cursorMove': 'Move the free cursor by the snap (a beat at least) or a track',
     'shortcut.cursorBar': 'Move the free cursor by a bar',
@@ -103,6 +105,8 @@ export const shortcuts = defineFeature(
       'Lengthen or shorten the focused note or the selected notes by the drawing step (the snap, a sixteenth at least), never below one step, cut at the end of the clip (from a note, the grid or the free cursor)',
     'shortcut.noteTranspose':
       'Transpose the selected notes by a semitone (Shift: an octave); from a note that is not in the selection, that note alone becomes the selection',
+    'shortcut.noteTransposeDegree':
+      'Transpose the selected notes by a degree of the project’s scale, in the key in force at each note; a note out of the scale follows its neighbour at the same distance, it is not snapped to the scale (the same from a note and from the free cursor; notes with no scale at their place move by a semitone, and nothing moves when none has one)',
     'shortcut.noteCursor': 'Move the free cursor by the drawing step or a semitone (Shift: a bar or an octave)',
     'shortcut.noteCreate': 'Write a note at the free cursor, of the length chosen in the toolbar',
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
@@ -182,7 +186,9 @@ export const shortcuts = defineFeature(
     'shortcut.clipMove': 'Passer d’un clip à l’autre',
     'shortcut.clipExtend': 'Sélectionner le clip ciblé, ou ajouter les suivants à la sélection',
     'shortcut.clipShift': 'Déplacer les clips sélectionnés dans le temps ou sur une autre piste',
-    'shortcut.clipResize': 'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est coupé)',
+    'shortcut.clipResize':
+      'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est coupé) ; aussi depuis le curseur libre, sur la sélection',
+    'shortcut.clipEnds': 'Sur un clip : aller au premier ou au dernier clip de sa piste',
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
     'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
@@ -191,7 +197,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',
     'shortcut.clipDuplicateLinked': 'Copier les clips sélectionnés juste après eux, en lié : modifier un clip change toutes les copies',
     'shortcut.clipRepeat': 'Répéter le clip sélectionné, en lié, bout à bout jusqu’à la fin d’une mesure',
-    'shortcut.clipLengthen': 'Allonger les clips sélectionnés jusqu’à la fin d’une mesure, en un geste',
+    'shortcut.clipLengthen': 'Fixer la fin des clips sélectionnés à la fin d’une mesure (48) ou d’un temps (48.3), plus tard ou plus tôt, en un geste',
     'shortcut.cursorFree': 'Libérer le curseur sur le clip ou la note (Échap encore : vider la sélection)',
     'shortcut.cursorMove': 'Déplacer le curseur libre d’un pas d’accroche (un temps au moins) ou d’une piste',
     'shortcut.cursorBar': 'Déplacer le curseur libre d’une mesure',
@@ -238,6 +244,8 @@ export const shortcuts = defineFeature(
       'Allonger ou raccourcir la note focalisée ou les notes sélectionnées du pas de dessin (le magnétisme, une double croche au moins), jamais sous un pas, coupées à la fin du clip (depuis une note, la grille ou le curseur libre)',
     'shortcut.noteTranspose':
       'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
+    'shortcut.noteTransposeDegree':
+      'Transposer les notes sélectionnées d’un degré de la gamme du projet, dans la tonalité en vigueur à chaque note ; une note hors gamme suit sa voisine à la même distance, sans être ramenée dans la gamme (de même depuis une note et depuis le curseur libre ; les notes sans gamme à leur place bougent d’un demi-ton, et rien ne bouge si aucune n’en a)',
     'shortcut.noteCursor': 'Déplacer le curseur libre du pas de dessin ou d’un demi-ton (Maj : d’une mesure ou d’une octave)',
     'shortcut.noteCreate': 'Écrire une note au curseur libre, de la longueur choisie dans la barre d’outils',
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',

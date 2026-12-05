@@ -68,8 +68,12 @@ test('a clip outlives its last placement, comes back from the pool, and repeats 
 
   // Stretched to four bars by its end: the content repeats, said and drawn.
   const placement = Object.keys((await view(page)).project.tracks[track]!.placements)[0]!
-  await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: 3840 * 5 })
+  await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: at + 3840 * 4 })
   await expect(page.locator(`[data-testid=arr-item][data-block="${placement}"]`)).toHaveAccessibleName(/plays its content 4 times/)
+  // Three bars and a half: said as such, not as four passes (#1105).
+  await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: at + 3840 * 3 + 1920 })
+  await expect(page.locator(`[data-testid=arr-item][data-block="${placement}"]`)).toHaveAccessibleName(/plays its content 3 times, then part of it again/)
+  await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: at + 3840 * 4 })
 
   // Placed again from the button (#624): a linked clip, marked in the panel and on the block; the new placement is the
   // selection and holds the keyboard focus, so that the next key applies to it.
@@ -127,11 +131,14 @@ for (const lang of ['en', 'fr'] as const) {
     await start(page)
     await skipWithoutDevHooks(page)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
-    // The first track is named; a second one is added without a name and selected.
+    // A new track is named after its instrument (#1100); a project saved before had tracks without
+    // a name: a second track is added, selected, and its name cleared to be one of those.
     await page.getByTestId('add-track').click()
     await page.getByRole('menuitem', { name: 'Drums', exact: true }).click()
-    const second = Object.values((await view(page)).project.tracks)[1]!
-    expect(second.name).toBe('')
+    const second = Object.entries((await view(page)).project.tracks)[1]!
+    expect(second[1].name).toBe('Drums')
+    await run(page, { type: 'track.rename', track: second[0], name: '' })
+    expect((await view(page)).project.tracks[second[0]]!.name).toBe('')
 
     await page.getByTestId('panel-clips').click()
     await expect(page.getByText(x.empty, { exact: true })).toBeVisible()

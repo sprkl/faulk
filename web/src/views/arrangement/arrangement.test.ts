@@ -31,6 +31,7 @@ import {
   rowAt,
   passesOf,
   passCount,
+  lastPassCut,
   followsPlacement,
   markerJump,
   openingView,
@@ -41,6 +42,7 @@ import {
   splittable,
   audioPasses,
   audioPassCount,
+  audioLastPassCut,
   songEndOf,
   type Block,
 } from './arrangement'
@@ -150,6 +152,23 @@ describe('audio blocks (AU-6)', () => {
     expect(audioPassCount({ ...looped!.audio!, frames: 1000 })).toBe(1)
     // A very long placement of a short loop is counted, not capped at the walk's limit.
     expect(audioPassCount({ ...looped!.audio!, frames: 2205 + 4410 * 1000 })).toBe(1001)
+  })
+
+  it('says when the last loop pass of an audio clip stops short, as for a MIDI clip (#1105)', () => {
+    const [looped] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    const from0 = { ...looped!.audio!, offset: 0 }
+    // Three whole passes: no part of one more.
+    expect(audioPassCount({ ...from0, frames: 4410 * 3 })).toBe(3)
+    expect(audioLastPassCut({ ...from0, frames: 4410 * 3 })).toBe(false)
+    // Three passes and a bit: cut.
+    expect(audioPassCount({ ...from0, frames: 4410 * 3 + 100 })).toBe(4)
+    expect(audioLastPassCut({ ...from0, frames: 4410 * 3 + 100 })).toBe(true)
+    // One pass and a bit.
+    expect(audioLastPassCut({ ...from0, frames: 4410 + 100 })).toBe(true)
+    // A single pass, a clip with no loop, and a first pass that itself starts inside the loop are never "then part of it again".
+    expect(audioLastPassCut({ ...from0, frames: 1000 })).toBe(false)
+    expect(audioLastPassCut(blocksOf([audioEntry()], 120)[0]!.audio!)).toBe(false)
+    expect(audioLastPassCut(looped!.audio!)).toBe(false)
   })
 
   it('stops an edge at the clip: the end at its last frame, the start at its first', () => {
@@ -458,6 +477,12 @@ describe('split', () => {
     const late = { ...looped, offset: 2400, end: 2880, length: 2880 }
     expect(passesOf(late)[0]).toEqual({ at: 0, from: 480 + ((2400 - 1920) % 1440) })
     expect(passCount(late)).toBe(3)
+  })
+
+  it('says when the last pass is cut short (#1105)', () => {
+    expect(lastPassCut(short)).toBe(false)
+    expect(lastPassCut({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toBe(true)
+    expect(lastPassCut({ ...short, end: 100, length: 100 })).toBe(false)
   })
 
   it('knows which clips follow the length of their placement (#898)', () => {

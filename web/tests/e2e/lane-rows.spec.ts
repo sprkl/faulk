@@ -155,7 +155,7 @@ test('the inspector follows the selection, and the volume is typed on the select
   await expect(inspector).toHaveCount(1)
   await page.getByTestId('arr-track').nth(1).click()
   await expect(rows.nth(1)).toHaveAttribute('aria-current', 'true')
-  await expect(inspector.getByTestId('inspector-name')).toHaveText('Track 2')
+  await expect(inspector.getByTestId('inspector-name')).toHaveText('Drums')
   await expect(inspector.getByTestId('inspector-devices')).toContainText('Drums')
   await expect(inspector.getByRole('slider')).toHaveCount(2)
   await expect(rows.getByRole('slider')).toHaveCount(0)

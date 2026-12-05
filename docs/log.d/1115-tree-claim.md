@@ -1,0 +1,2 @@
+2026-12-05
+* **Update** (#1115): `agents/verification.md` explains why the shared build cache handed a checkout another checkout's binaries: cargo names a workspace member's artifacts by the package path relative to the workspace root and judges them fresh by mtime. It describes the fix, a tree claim on the target directory that makes cargo rebuild the workspace members of a checkout that did not build there last. The wrong claim that `cargo test` binaries are named by a hash of the package path is removed.
