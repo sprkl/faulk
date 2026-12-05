@@ -398,3 +398,47 @@ test('journey: under reduced motion the playing section is marked, without movin
   expect(errors).toEqual([])
   await context.close()
 })
+
+for (const [lang, size, touch] of [
+  ['en', { width: 1280, height: 900 }, false],
+  ['fr', { width: 390, height: 844 }, true],
+] as const) {
+  test(`journey: the form's caption reads the whole name of the section playing, pointed at or tapped, ${lang} at ${size.width}px (#1146)`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ baseURL, viewport: size, hasTouch: touch, isMobile: touch })
+    const page = await context.newPage()
+    const { errors } = watch(page)
+    await fakeCdn(page)
+    await page.goto(`/${lang}/journey`)
+    const first = players(page).nth(0)
+    const form = page.locator(`[data-fk-form="${await first.getAttribute('data-fk-stage-id')}"]`)
+    const caption = form.locator('xpath=following-sibling::*[@data-fk-caption]')
+    const items = form.locator('li')
+    const full = async (i: number) =>
+      `${(await items.nth(i).locator('.name').textContent())!.trim()} · ${(await items.nth(i).locator('.count').textContent())!.trim()}`
+    // Idle: the caption is there, empty, and holds its height.
+    await expect(caption).toBeVisible()
+    await expect(caption).toHaveText('')
+    const before = (await caption.boundingBox())!.height
+    // Pointed at: a hover, or a tap; any tap or move elsewhere lets go.
+    if (touch) await items.nth(1).tap()
+    else await items.nth(1).hover()
+    await expect(caption).toHaveText(await full(1))
+    expect((await caption.boundingBox())!.height).toBe(before)
+    // Playing: the caption reads the playing section ...
+    await first.locator('button[data-fk-play]').click()
+    await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
+    await expect(caption).toHaveText(await full(0))
+    // ... the pointed section wins over it; letting go shows the playing one again.
+    if (touch) await items.nth(1).tap()
+    else await items.nth(1).hover()
+    await expect(caption).toHaveText(await full(1))
+    if (touch) await page.locator('h1').first().tap()
+    else await page.mouse.move(0, 0)
+    await expect(caption).toHaveText(await full(0))
+    expect(errors).toEqual([])
+    await context.close()
+  })
+}

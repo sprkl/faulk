@@ -77,6 +77,8 @@
             </li>
           {/each}
         </ol>
+        <!-- The full name of the section pointed at or playing (live/caption.ts); the list above is what a screen reader reads. -->
+        <p class="caption" data-fk-caption aria-hidden="true" hidden></p>
       </section>
       <section>
         <svelte:element this={sub} class="label">{j('entry.tested')}</svelte:element>
@@ -409,6 +411,26 @@
       background: var(--fk-accent);
     }
   }
+  /* One line, its height kept whether it is filled or not, so the page never jumps. */
+  .caption {
+    min-height: 1.4em;
+    font-family: var(--fk-font-mono);
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--fk-text);
+    overflow-wrap: anywhere;
+  }
+  .form li:global([tabindex]) {
+    -webkit-tap-highlight-color: transparent;
+  }
+  .form li:global([tabindex]):focus-visible {
+    outline: 2px solid var(--fk-accent);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  .form li:global([data-pointed]) .name {
+    color: var(--fk-accent-strong);
+  }
   .name,
   .count {
     overflow: hidden;
@@ -481,6 +503,10 @@
     }
   }
   @media (max-width: 560px) {
+    /* A long name wraps on a phone: two lines are kept for it. */
+    .caption {
+      min-height: 2.8em;
+    }
     .day {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
