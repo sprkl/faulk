@@ -134,7 +134,9 @@ export interface RampPlan {
 }
 
 /** The shape after `shape` in the list (`SHAPES`), or before it for -1, round the end (#881). */
-export function nextShape(shape: Shape, direction: 1 | -1): Shape {
+export function nextShape(shape: Shape, direction: 1 | -1, steps = false): Shape {
+  // A lane of a choice or whole number only holds (#984).
+  if (steps) return 'step'
   const i = Math.max(0, SHAPES.indexOf(shape))
   return SHAPES[(i + direction + SHAPES.length) % SHAPES.length]!
 }
@@ -145,7 +147,9 @@ export function nextShape(shape: Shape, direction: 1 | -1): Shape {
  * it was; one put inside a curve (#881) splits it into two curves of that shape, each from end to end of its half, which
  * changes the sound around the new point (an S gets a pause there): what a curve split by hand is.
  */
-export function shapeAt(points: readonly LanePoint[], tick: number): Shape {
+export function shapeAt(points: readonly LanePoint[], tick: number, steps = false): Shape {
+  // A lane of a choice or whole number only holds (#984).
+  if (steps) return 'step'
   const i = lowerBound(points, tick)
   if (points[i]?.tick === tick) return points[i]!.shape
   return i > 0 ? points[i - 1]!.shape : 'linear'

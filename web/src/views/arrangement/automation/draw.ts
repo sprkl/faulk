@@ -154,7 +154,7 @@ export function drawLane(ctx: CanvasRenderingContext2D, frame: BodyFrame, lane: 
         const y = yOf(i + 1)
         const a = points[i]!
         // `step` holds the value to the next point; every other shape goes to it along the curve the engine plays.
-        if (a.shape === 'step') ctx.lineTo(x, yOf(i))
+        if (a.shape === 'step' || axis.steps) ctx.lineTo(x, yOf(i))
         else if (!straight(a.shape)) {
           const xa = xOf(i)
           const b = points[i + 1]!
