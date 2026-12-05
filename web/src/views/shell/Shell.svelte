@@ -11,10 +11,19 @@
   import { layoutSnapAdopter } from '../../lib/snap'
   import { watchLocalAccess } from '../../lib/engine/local-access'
   import { isMenuKey, menuPointOf, unhandledContextMenu } from '../../lib/context-menu'
-  import { browserShortcut, gotoShortcut, historyShortcut, isTextTarget, layoutShortcut, paletteShortcut, saveShortcut } from '../../lib/keyboard'
+  import {
+    bindMnemonicKeys,
+    browserShortcut,
+    gotoShortcut,
+    historyShortcut,
+    isTextTarget,
+    layoutShortcut,
+    paletteShortcut,
+    saveShortcut,
+  } from '../../lib/keyboard'
   import { takeOpenLink } from '../../lib/open-link'
   import { isPairHash } from '../../lib/pair-link'
-  import { helpShortcut, readKeyLayout } from '../../lib/shortcuts'
+  import { helpShortcut, layoutReader, readKeyLayout } from '../../lib/shortcuts'
   import { save as saveCommand, saveAs as saveAsCommand } from '../../lib/project-commands'
   import { runHistory } from '../../lib/history-said'
   import { createStores, provideStores, type Stores } from '../../lib/stores'
@@ -176,11 +185,20 @@
 
   // The keyboard layout names the keys that work by position (Q quantizes: the key marked A on AZERTY); read again when it changes.
   onMount(() => {
-    const read = () => void readKeyLayout().then((layout) => (ui.keyLayout = layout))
+    const reader = layoutReader(readKeyLayout, (layout) => {
+      ui.keyLayout = layout
+      bindMnemonicKeys(layout)
+    })
+    const read = () => void reader()
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)
-    return () => keyboard?.removeEventListener?.('layoutchange', read)
+    // A browser that does not send `layoutchange` (or a switch made while the page was in the background) is caught when the window gets the focus back.
+    window.addEventListener('focus', read)
+    return () => {
+      keyboard?.removeEventListener?.('layoutchange', read)
+      window.removeEventListener('focus', read)
+    }
   })
 
   onMount(() => {

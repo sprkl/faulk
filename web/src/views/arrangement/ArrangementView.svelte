@@ -78,10 +78,11 @@
     beatTicks,
     hasChanges,
     isBarStart,
+    parseSignature,
     signatureAt,
     signatureBefore,
   } from '../transport/time'
-  import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
+  import { addChangeAt, changesOf, editSignatureAt, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
   import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
   import {
@@ -94,7 +95,7 @@
     setKeyChange,
     setMarkerColor,
   } from '../../lib/arrangement-commands'
-  import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
+  import { keyOwner, kindOf, scaleMark, scaleName } from '../../lib/scale'
   import {
     blocksOf,
     clampScrollY,
@@ -302,9 +303,9 @@
       .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name, color: m.color ?? null }] : []))
       .sort((a, b) => a.tick - b.tick || (a.id < b.id ? -1 : 1)),
   )
-  /** The key changes (#953), in timeline order, each with its short key name ("Dm", "F"). */
+  /** The key changes (#953), in timeline order, each with its ruler mark ("D min", "F maj", #1084). */
   const keyChanges = $derived(
-    (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleShort(c.scale ?? null, t) })),
+    (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleMark(c.scale ?? null, t) })),
   )
   /** The time-signature changes (#990), in timeline order, each with its bar and its short name ("6/8"). */
   const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
@@ -1241,6 +1242,36 @@
     if ('reason' in made) return announce(t(made.reason === 'first' ? 'signature.saidFirstBar' : 'signature.saidThere'))
     if (run(made.command)) announce(t('signature.saidAdded', { bar: made.bar }))
   }
+  /** The signature change being edited from its mark (#1084), with the text typed; `invalid` once Enter found it no signature. */
+  let sigEditing = $state<{ tick: number; text: string; invalid: boolean } | null>(null)
+  // The change under the field went (removed, moved or re-keyed by another writer): the field goes with it.
+  $effect(() => {
+    const e = sigEditing
+    if (e && !sigChanges.some((c) => c.tick === e.tick)) sigEditing = null
+  })
+  const startSigEdit = (change: SigChangeView) => (sigEditing = { tick: change.tick, text: change.name, invalid: false })
+  /**
+   * Ends the edit: with `keep`, the text becomes the change's signature through the command of a change of signature, which
+   * refuses what the core refuses (a later change left inside a bar: the toast names it). A text that is no signature keeps
+   * the field open on Enter, and closes it when the focus leaves. `refocus` (Enter, Escape) gives the keyboard back to the mark.
+   */
+  function finishSigEdit(keep: boolean, refocus: boolean) {
+    const e = sigEditing
+    if (!e) return
+    const change = sigChanges.find((c) => c.tick === e.tick)
+    if (keep && change) {
+      const sig = parseSignature(e.text)
+      if (!sig) {
+        if (!refocus) return void (sigEditing = null)
+        sigEditing = { ...e, invalid: true }
+        return announce(t('signature.saidInvalid'))
+      }
+      sigEditing = null
+      const edit = editSignatureAt(meter, change.tick, sig)
+      if (edit) sigEdit(edit, t('signature.saidEdited', { sig: `${sig.numerator}/${sig.denominator}`, bar: change.bar }))
+    } else sigEditing = null
+    if (refocus) void focusRulerButton('arr-signature-change', e.tick)
+  }
   function moveSig(change: SigChangeView, to: number): boolean {
     if (to === change.tick || !sigEdit(moveChange(meter, change.tick, to), '')) return false
     announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
@@ -1261,6 +1292,7 @@
       event,
       [
         { id: 'sig-jump', label: t('signature.jump'), run: () => goToTick(change.tick) },
+        { id: 'sig-edit', label: t('signature.edit'), shortcut: chordText(['F2']), run: () => startSigEdit(change) },
         {
           id: 'sig-earlier',
           label: t('signature.earlier'),
@@ -1285,7 +1317,11 @@
   }
   function onSigKey(event: KeyboardEvent, change: SigChangeView) {
     if (rulerArrow(event, `sig:${change.tick}`)) return
-    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    if (event.key === 'F2' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      startSigEdit(change)
+    } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
       const to = nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1)
@@ -2421,7 +2457,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
-        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -2435,7 +2471,7 @@
         {
           id: 'more-fold-lanes',
           label: t('automation.menu.foldAll'),
-          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length === 0,
           separator: true,
           run: foldLanesAll,
@@ -2443,7 +2479,7 @@
         {
           id: 'more-open-lanes',
           label: t('automation.menu.openAll'),
-          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length > 0 || closedLanes.size === 0,
           run: openLanesAgain,
         },
@@ -2451,14 +2487,14 @@
         {
           id: 'more-fold-all',
           label: t('tracks.menu.foldAll'),
-          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: entries.every((e) => folded.has(e.id)),
           run: () => foldAll(stores, true),
         },
         {
           id: 'more-unfold-all',
           label: t('tracks.menu.unfoldAll'),
-          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: !entries.some((e) => folded.has(e.id)),
           run: () => foldAll(stores, false),
         },
@@ -4132,6 +4168,7 @@
                 style:left="{Math.max(0, x)}px"
                 aria-label={t('arrangement.markerRename')}
                 data-testid="arr-marker-field"
+                onpointerdown={(e) => e.stopPropagation()}
                 bind:value={renaming.text}
                 onkeydown={(e) => {
                   // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
@@ -4188,7 +4225,34 @@
         {#each sigChanges as change (change.tick)}
           {@const dragging = sigDrag?.tick === change.tick ? sigDrag.dx : 0}
           {@const x = tickToX(change.tick, shown) + dragging}
-          {#if x >= -200 && x <= stageW}
+          {#if sigEditing?.tick === change.tick}
+            <input
+              class="sig-field"
+              style:left="{Math.max(0, x)}px"
+              aria-label={t('signature.field', { bar: change.bar })}
+              aria-invalid={sigEditing.invalid ? 'true' : undefined}
+              data-testid="arr-signature-field"
+              onpointerdown={(e) => e.stopPropagation()}
+              bind:value={sigEditing.text}
+              oninput={() => sigEditing && (sigEditing.invalid = false)}
+              onkeydown={(e) => {
+                // The focus goes back to the mark: Enter's own action must not press it (that would seek).
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  finishSigEdit(true, true)
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  finishSigEdit(false, true)
+                }
+                e.stopPropagation()
+              }}
+              onblur={() => finishSigEdit(true, false)}
+              {@attach (el) => {
+                el.focus()
+                el.select()
+              }}
+            />
+          {:else if x >= -200 && x <= stageW}
             <button
               class="sig-change"
               class:dragging={dragging !== 0}
@@ -4208,6 +4272,10 @@
               onlostpointercapture={() => (sigDrag = null)}
               oncontextmenu={(e) => onSigContext(e, change)}
               onkeydown={(e) => onSigKey(e, change)}
+              ondblclick={(e) => {
+                e.stopPropagation()
+                startSigEdit(change)
+              }}
               onclick={(e) => {
                 if (e.detail === 0) goToTick(change.tick)
               }}>{change.name}</button
@@ -4225,7 +4293,8 @@
               class:dragging={dragging !== 0}
               type="button"
               style:left="{x}px"
-              title={t('scale.keyChange.hint')}
+              title={`${scaleName(change.scale, t)}
+${t('scale.keyChange.hint')}`}
               aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
               data-testid="arr-key-change"
               data-tick={change.tick}
@@ -4788,6 +4857,27 @@
     pointer-events: auto;
     cursor: grab;
     touch-action: none;
+  }
+  .sig-field {
+    position: absolute;
+    top: 0;
+    width: 64px;
+    height: 14px;
+    padding: 0 3px 0 4px;
+    border: 0;
+    border-left: 2px solid var(--fk-text);
+    border-radius: 0;
+    background: var(--fk-surface-2, var(--fk-bg));
+    color: var(--fk-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    pointer-events: auto;
+    cursor: text;
+    z-index: 2;
+  }
+  .sig-field[aria-invalid='true'] {
+    outline: 2px solid var(--fk-danger);
   }
   .sig-change.dragging {
     cursor: grabbing;

@@ -115,6 +115,7 @@ describe('the gestures of the registry (#926)', () => {
    */
   const NOT_IN_PALETTE: Readonly<Record<string, 'focus' | 'keys' | 'later' | 'palette'>> = {
     'shortcut.renameProject': 'focus',
+    'shortcut.pianoKeys': 'focus',
     'shortcut.views': 'keys',
     'shortcut.tap': 'later',
     'shortcut.palette': 'keys',
@@ -149,6 +150,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.rulerStep': 'focus',
     'shortcut.remove': 'focus',
     'shortcut.rename': 'focus',
+    'shortcut.sigEdit': 'focus',
     'shortcut.laneVolume': 'focus',
     'shortcut.laneHeight': 'focus',
     'shortcut.lanePoint': 'focus',

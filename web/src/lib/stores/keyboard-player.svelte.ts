@@ -17,6 +17,9 @@ export class KeyboardPlayer {
   // Not reactive on purpose: nothing renders from it.
   // eslint-disable-next-line svelte/prefer-svelte-reactivity
   private held = new Map<string, number>()
+  /** Notes held by the on-screen keys (#1103), so each press is ended once, whichever way the gesture ends. */
+  // eslint-disable-next-line svelte/prefer-svelte-reactivity
+  private screenHeld = new Set<number>()
 
   constructor(
     private project: ProjectStore,
@@ -41,6 +44,23 @@ export class KeyboardPlayer {
   private targetKind = $derived.by(() => (this.target ? instrumentKind(this.target.track) : null))
   /** Changes with the kind only: switching between tracks of the same kind keeps the octave the user chose. */
   octave = $derived.by(() => defaultOctave(this.targetKind))
+
+  /**
+   * A key of the on-screen piano goes down (#1103): the same live command as a key of the computer keyboard, so the command
+   * layer routes it to the selected MIDI track and the armed ones. Nothing plays with no engine or no track to play.
+   */
+  pressScreenKey(note: number, timeStamp?: number) {
+    if (!this.engine.started || this.screenHeld.has(note)) return
+    if (!this.target && this.armedMidi.length === 0) return
+    this.screenHeld.add(note)
+    this.dispatcher.runPlayed(inputNoteOn(note, 100), timeStamp)
+  }
+
+  /** The on-screen key goes up, or the gesture is lost (release outside the key, focus gone): the note ends. */
+  releaseScreenKey(note: number, timeStamp?: number) {
+    if (!this.screenHeld.delete(note)) return
+    this.dispatcher.runPlayed(inputNoteOff(note), timeStamp)
+  }
 
   releaseAll() {
     for (const note of this.held.values()) this.dispatcher.run(inputNoteOff(note))
