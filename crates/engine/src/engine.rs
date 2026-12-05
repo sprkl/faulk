@@ -2696,19 +2696,21 @@ impl Engine {
                 let Some(entry) = entry.as_deref().filter(|e| e.enabled) else {
                     continue;
                 };
-                let Some((param, value)) = entry.device.readout() else {
-                    continue;
-                };
-                if param.0 <= u32::from(u16::MAX)
-                    && value.is_finite()
-                    && slot <= usize::from(u16::MAX)
+                for (param, value) in [entry.device.readout(), entry.device.readout_level()]
+                    .into_iter()
+                    .flatten()
                 {
-                    push(DeviceReadout {
-                        track,
-                        device: DeviceSlot(slot as u16),
-                        param,
-                        value,
-                    });
+                    if param.0 <= u32::from(u16::MAX)
+                        && value.is_finite()
+                        && slot <= usize::from(u16::MAX)
+                    {
+                        push(DeviceReadout {
+                            track,
+                            device: DeviceSlot(slot as u16),
+                            param,
+                            value,
+                        });
+                    }
                 }
             }
         };

@@ -1,0 +1,195 @@
+import { expect, test, type Page } from '@playwright/test'
+import { engineUp, skipWithoutDevHooks, watch } from './support'
+
+// #1104: what explains a track that is silent or that pumps. A Compressor listening to another track shows "Listens to <track>"
+// on the mixer strip and on the track header, a click on it opens that device and gives the card the focus; a track the launch grid
+// holds shows "Plays from the grid"; Sluice's card draws the level of its source with its two thresholds marked, from the engine's
+// own report. English and French. Real worklet and engine; the dev hooks build the tracks and play the notes, the pages are clicked.
+
+const TEXTS = {
+  en: {
+    addComp: 'Add Compressor to the track',
+    addGate: 'Add Sluice to the track',
+    listens: 'Listens to Kick',
+    grid: 'Plays from the grid',
+    level: 'Detection level',
+  },
+  fr: {
+    addComp: 'Ajouter Compressor à la piste',
+    addGate: 'Ajouter Sluice à la piste',
+    listens: 'Écoute Kick',
+    grid: 'Joue depuis la grille',
+    level: 'Niveau de détection',
+  },
+} as const
+
+type Hooks = {
+  __faulkRun: (c: unknown) => unknown
+  __faulkView: () => { project: { tracks: Record<string, { name: string }>; scenes: Record<string, unknown> } }
+}
+
+const run = (page: Page, command: unknown) => page.evaluate((c) => (window as unknown as Hooks).__faulkRun(c), command)
+
+async function trackIds(page: Page) {
+  return page.evaluate(() => {
+    const byName: Record<string, string> = {}
+    for (const [id, t] of Object.entries((window as unknown as Hooks).__faulkView().project.tracks)) byName[t.name] = id
+    return byName
+  })
+}
+
+async function start(page: Page, lang: 'en' | 'fr') {
+  await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button').first().click()
+  await engineUp(page, 'Web')
+  await skipWithoutDevHooks(page)
+  const first = Object.keys(await trackIds(page))
+  const pad = (await trackIds(page))[first[0]!]!
+  await run(page, { type: 'track.rename', track: pad, name: 'Pad' })
+  await run(page, { type: 'track.create', kind: 'midi', name: 'Kick' })
+  await expect(page.getByTestId('track-list')).toHaveAttribute('data-track-count', '2')
+  return { pad, kick: (await trackIds(page)).Kick! }
+}
+
+const levelOf = async (page: Page) => Number(((await page.getByTestId('source-meter-value').textContent()) ?? '').replace('−', '-').replace(/[<\sdB]/g, ''))
+
+for (const lang of ['en', 'fr'] as const) {
+  const x = TEXTS[lang]
+
+  test(`a listening device shows its source on the strip and on the header, and a click opens it, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { pad } = await start(page, lang)
+    await page.getByTestId('nav-mixer').click()
+    const strip = page.locator(`[data-testid="mixer-strip"][data-track="${pad}"]`)
+    // Nothing listens: no chip.
+    await expect(strip.getByTestId('why-chips')).toHaveCount(0)
+
+    await page.getByTestId('mixer-devices').first().click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: x.addComp, exact: true }).click()
+    const card = panel.getByTestId('device-card').filter({ hasText: 'Compressor' })
+    await card.getByTestId('device-sidechain').selectOption({ label: 'Kick' })
+
+    // The chip names the source; the device keeps its English name in the hint.
+    const chip = strip.getByTestId('why-listens')
+    await expect(chip).toHaveText(x.listens)
+    await expect(chip).toHaveAttribute('title', lang === 'en' ? /Compressor on Pad listens to Kick/ : /Compressor sur Pad écoute Kick/)
+    await page.screenshot({ path: `test-results/why-strip-${lang}.png` })
+
+    // The track header of the arrangement says the same.
+    await page.getByTestId('nav-arrangement').click()
+    const header = page.locator(`[data-testid="track-header"][data-track="${pad}"]`)
+    await expect(header.getByTestId('why-listens')).toHaveText(x.listens)
+    await page.screenshot({ path: `test-results/why-header-${lang}.png` })
+
+    // A click opens the device: the other track is selected, the panel is on the devices, and the card has the focus.
+    await run(page, { type: 'view.select_track', track: null })
+    await page.getByTestId('nav-mixer').click()
+    await strip.getByTestId('why-listens').click()
+    await expect(strip).toHaveAttribute('aria-current', 'true')
+    const opened = page.getByTestId('bottom-panel').getByTestId('device-card').filter({ hasText: 'Compressor' })
+    await expect(opened).toBeFocused()
+
+    // Back to its own track: the chip goes.
+    await opened.getByTestId('device-sidechain').selectOption({ index: 0 })
+    await expect(strip.getByTestId('why-chips')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
+  test(`a track held by the grid says so on the strip and on the header, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { pad } = await start(page, lang)
+    await run(page, { type: 'scene.create' })
+    const scene = await page.evaluate(() => Object.keys((window as unknown as Hooks).__faulkView().project.scenes)[0]!)
+    await run(page, { type: 'clip.create', track: pad, at: { at: 'slot', scene } })
+    const clip = await page.evaluate(
+      (t) =>
+        Object.entries(
+          (window as unknown as { __faulkView(): { project: { tracks: Record<string, { clips: Record<string, { slot: string | null }> }> } } }).__faulkView()
+            .project.tracks[t]!.clips,
+        ).find(([, c]) => c.slot !== null)![0],
+      pad,
+    )
+    await page.getByTestId('nav-mixer').click()
+    const strip = page.locator(`[data-testid="mixer-strip"][data-track="${pad}"]`)
+    await expect(strip.getByTestId('why-grid')).toHaveCount(0)
+    await run(page, { type: 'launch.clip', clip })
+    await expect(strip.getByTestId('why-grid')).toHaveText(x.grid, { timeout: 15_000 })
+    await page.getByTestId('nav-arrangement').click()
+    const header = page.locator(`[data-testid="track-header"][data-track="${pad}"]`)
+    await expect(header.getByTestId('why-grid')).toHaveText(x.grid)
+    // Given back to its timeline, the chip goes.
+    await page.getByTestId('arr-back-track').click()
+    await expect(header.getByTestId('why-grid')).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
+  test(`Sluice draws the level of its source with its two thresholds, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { kick } = await start(page, lang)
+    await page.getByTestId('nav-mixer').click()
+    await page.getByTestId('mixer-devices').first().click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: x.addGate, exact: true }).click()
+    const card = panel.getByTestId('device-card').filter({ hasText: 'Sluice' })
+    const meter = card.getByTestId('source-meter')
+    await expect(meter.getByText(x.level, { exact: true })).toBeVisible()
+    // The thresholds' defaults: opens at -30, closes under -36.
+    await expect(meter.getByTestId('source-mark-open')).toHaveAttribute('data-db', '-30')
+    await expect(meter.getByTestId('source-mark-close')).toHaveAttribute('data-db', '-36')
+
+    // The kick (muted: it still triggers) is its source: the level follows the kick, then falls.
+    await card.getByTestId('device-sidechain').selectOption({ label: 'Kick' })
+    await run(page, { type: 'mixer.set_mute', track: kick, mute: true })
+    await expect.poll(() => levelOf(page), { timeout: 8000 }).toBeLessThan(-60)
+    await run(page, { type: 'live.note_on', track: kick, note: 48, velocity: 127 })
+    await expect.poll(() => levelOf(page), { timeout: 8000 }).toBeGreaterThan(-30)
+    await expect(meter.getByRole('meter')).toHaveAttribute('aria-valuetext', /dB\./)
+    await page.screenshot({ path: `test-results/why-level-${lang}.png` })
+    await run(page, { type: 'live.note_off', track: kick, note: 48 })
+    await expect.poll(() => levelOf(page), { timeout: 8000 }).toBeLessThan(-60)
+
+    // A closing threshold above the opening one counts as the opening one: the card marks it there.
+    await card.getByTestId('param-close').getByRole('slider').focus()
+    await page.keyboard.press('End')
+    await expect(meter.getByTestId('source-mark-close')).toHaveAttribute('data-db', '-30')
+
+    // Bypassed: no level.
+    await card.getByRole('button', { name: lang === 'en' ? 'Bypass Sluice' : 'Contourner Sluice', exact: true }).click()
+    await expect(meter.getByTestId('source-meter-value')).toHaveText('– dB')
+    expect(errors).toEqual([])
+  })
+}
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`two settings of the same label name their device on the master chain, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page, lang)
+    await page.getByTestId('nav-mixer').click()
+    await page.getByTestId('mixer-master-devices').click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: lang === 'en' ? 'Add Compressor to the master' : 'Ajouter Compressor au master', exact: true }).click()
+    await panel.getByRole('button', { name: lang === 'en' ? 'Add Ceiling to the master' : 'Ajouter Ceiling au master', exact: true }).click()
+    // The knob, its typed readout and the Automate button name the device; the label shown does not change.
+    const lookahead = panel.getByTestId('param-lookahead')
+    const names = await lookahead.getByRole('slider').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+    const word = lang === 'en' ? 'Lookahead' : 'Anticipation'
+    expect(names.sort()).toEqual([`${word} (Ceiling)`, `${word} (Compressor)`])
+    await expect(panel.getByTestId('device-card').first().getByTestId('param-lookahead').getByTestId('value-readout')).toHaveAttribute(
+      'aria-label',
+      /^(Lookahead|Anticipation) \((Compressor|Ceiling)\), /,
+    )
+    await expect(panel.getByRole('button', { name: new RegExp(`${word} [(](Compressor|Ceiling)[)]`) })).toHaveCount(4)
+    // A shared choice (the release mode) is a radio group that names its device too; a label alone in the chain keeps its plain name.
+    const groups = await panel
+      .getByTestId('param-release_mode')
+      .getByRole('radiogroup')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+    expect(groups).toHaveLength(2)
+    // (French words the two devices' release modes differently: nothing is shared there, so nothing is scoped.)
+    if (lang === 'en') for (const g of groups) expect(g).toMatch(/\((Compressor|Ceiling)\)$/)
+    await expect(panel.getByTestId('device-card').first().getByTestId('param-threshold').getByRole('slider')).toHaveAttribute('aria-label', /^[^(]+$/)
+    expect(errors).toEqual([])
+  })
+}

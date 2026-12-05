@@ -8,6 +8,7 @@
    */
   import { tick, untrack, type Snippet } from 'svelte'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
+  import WhyChips from '../../lib/components/WhyChips.svelte'
   import ValueField from '../../lib/components/ValueField.svelte'
   import { formatGain, instrumentName, MAX_GAIN_DB, trackColor, trackLabel, type DragHooks, type TrackEntry } from '../../lib/project/tracks'
   import { useStores } from '../../lib/stores'
@@ -341,6 +342,7 @@
     </button>
     <span id="fk-lane-info-{entry.id}" class="sr-only">{t('arrangement.laneInfo', { kind, volume: volumeText })}</span>
   {/if}
+  {#if !folded}<WhyChips {entry} held={detached} compact />{/if}
   <div class="states" role="group" aria-label={t('arrangement.states', { name })}>
     <button
       class="state mute"
