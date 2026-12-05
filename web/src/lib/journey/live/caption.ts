@@ -79,11 +79,16 @@ export function bindCaption(form: HTMLElement): () => void {
     })
   }
   // A press released away from the section (a drag) never clicks nor focuses it: its mark is spent after the delay a click may take.
+  // (A new press cancels the timer of the one before, which would clear its mark.)
+  let spend: ReturnType<typeof setTimeout> | undefined
+  on(document, 'pointerdown', () => clearTimeout(spend))
   on(document, 'pointerup', () => {
-    setTimeout(() => {
+    clearTimeout(spend)
+    spend = setTimeout(() => {
       down = undefined
     }, 400)
   })
+  off.push(() => clearTimeout(spend))
   // A tap anywhere else lets go of a pinned section.
   on(document, 'pointerdown', (e) => {
     if (slot.pin && !(e.target instanceof Node && form.contains(e.target))) point('pin', undefined)

@@ -116,6 +116,16 @@ describe('form caption', () => {
     expect(shown(s.caption)).toBe('The false ending · 8 bars')
   })
 
+  it('the timer of an earlier press does not clear the mark of a later one', async () => {
+    document.dispatchEvent(pointer('pointerup', 'touch'))
+    // A second tap lands before the first one's timer, and its click comes after it would have fired.
+    s.items[2].dispatchEvent(pointer('pointerdown', 'touch'))
+    document.dispatchEvent(pointer('pointerdown', 'touch'))
+    await new Promise((r) => setTimeout(r, 450))
+    s.items[2].dispatchEvent(pointer('click', 'touch'))
+    expect(shown(s.caption)).toBe('Outro · 2 bars')
+  })
+
   it('pins a tapped section until a tap elsewhere; a touch hover does nothing', () => {
     s.items[0].dispatchEvent(pointer('pointerenter', 'touch'))
     expect(shown(s.caption)).toBe('')
