@@ -550,6 +550,14 @@ fn a_volume_and_a_pan_say_the_value_before_and_after() {
     let subject = top(&s).1;
     assert!(subject.objects.is_empty() && subject.from.is_some());
     assert_eq!(subject.value, Some(-3.0));
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Mixer(mixer::Command::SetMasterPan { pan: 0.5 }),
+    );
+    let subject = top(&s).1;
+    assert_eq!(subject.param.as_ref().unwrap().key, "pan");
+    assert_eq!((subject.from, subject.value), (Some(0.0), Some(0.5)));
     // A group on one track: from its first value to its last.
     go(
         &mut s,
@@ -579,10 +587,20 @@ fn a_volume_and_a_pan_say_the_value_before_and_after() {
 /// A group over two tracks says no single change: no value before, none after, two tracks (#1082).
 #[test]
 fn a_volume_group_over_two_tracks_says_no_single_change() {
+    volume_group_over_two_tracks("Bass");
+}
+
+/// Two tracks of the same name are still two tracks: only an identity tells them apart (#1082).
+#[test]
+fn a_volume_group_over_two_tracks_of_one_name_says_no_single_change() {
+    volume_group_over_two_tracks("Synth");
+}
+
+fn volume_group_over_two_tracks(other_name: &str) {
     let f = fixture();
     let mut s = f.state.clone();
     let mut ctx = context();
-    let other = create_track(&mut s, &mut ctx, "Bass");
+    let other = create_track(&mut s, &mut ctx, other_name);
     go(
         &mut s,
         &mut ctx,

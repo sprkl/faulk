@@ -55,6 +55,11 @@ pub struct Subject {
     /// types it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the
     /// command: the start of the inserted time or of the deleted range (whose end is `to`).
     pub at: Option<String>,
+    /// The identity of the track a mixer change acted on, so that a group tells two tracks
+    /// of the same name apart (#1082). Never sent to the page.
+    #[serde(skip)]
+    #[schemars(skip)]
+    target: Option<String>,
 }
 
 /// A parameter, by what the page needs to name it in its language.
@@ -113,6 +118,11 @@ impl Subject {
         self
     }
 
+    fn target(mut self, id: &TrackId) -> Self {
+        self.target = Some(format!("{id:?}"));
+        self
+    }
+
     fn from(mut self, from: f64) -> Self {
         self.from = Some(from);
         self
@@ -141,7 +151,8 @@ impl Subject {
             && other.from.is_some()
             && self.param == other.param
             && self.objects == other.objects
-            && self.unnamed == other.unnamed;
+            && self.unnamed == other.unnamed
+            && self.target == other.target;
         let last = other.value;
         // The same object again is still one object: a drag of one fader names one track.
         if !span {
@@ -426,6 +437,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
                 let from = p.tracks.get(id)?.mixer.gain_db;
                 Some(
                     Subject::one(track(p, id), None)
+                        .target(id)
                         .param(Some(mixer_param("gain")))
                         .from(gain_value(from))
                         .value(gain_value(gain_db.unwrap_or(f64::NEG_INFINITY))),
@@ -435,6 +447,7 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
                 let from = p.tracks.get(id)?.mixer.pan;
                 Some(
                     Subject::one(track(p, id), None)
+                        .target(id)
                         .param(Some(mixer_param("pan")))
                         .from(from)
                         .value(*pan),
