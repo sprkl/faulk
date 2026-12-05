@@ -1246,6 +1246,11 @@
   }
   /** The signature change being edited from its mark (#1084), with the text typed; `invalid` once Enter found it no signature. */
   let sigEditing = $state<{ tick: number; text: string; invalid: boolean } | null>(null)
+  // The change under the field went (removed, moved or re-keyed by another writer): the field goes with it.
+  $effect(() => {
+    const e = sigEditing
+    if (e && !sigChanges.some((c) => c.tick === e.tick)) sigEditing = null
+  })
   const startSigEdit = (change: SigChangeView) => (sigEditing = { tick: change.tick, text: change.name, invalid: false })
   /**
    * Ends the edit: with `keep`, the text becomes the change's signature through the command of a change of signature, which
@@ -4239,6 +4244,7 @@
               aria-label={t('signature.field', { bar: change.bar })}
               aria-invalid={sigEditing.invalid ? 'true' : undefined}
               data-testid="arr-signature-field"
+              onpointerdown={(e) => e.stopPropagation()}
               bind:value={sigEditing.text}
               oninput={() => sigEditing && (sigEditing.invalid = false)}
               onkeydown={(e) => {
