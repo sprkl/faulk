@@ -439,6 +439,20 @@ fn the_session_is_kept_apart_from_the_project() {
     assert!(text(&folded).contains("\"folded\""));
     assert!(folded.forget_missing_tracks(&other) && folded.folded.is_empty());
     assert!(!text(&folded).contains("\"folded\""));
+    // The open lanes (#1114) are forgotten with their track, the master stays, and empty sets are not written.
+    let mut lanes = SessionState::default();
+    lanes
+        .lanes_open
+        .insert(project::LaneOwner::Track(fx.midi.clone()));
+    lanes.lanes_open.insert(project::LaneOwner::Master);
+    lanes
+        .lanes_closed
+        .insert(project::LaneOwner::Track(fx.midi.clone()));
+    assert!(text(&lanes).contains("\"lanes_open\"") && text(&lanes).contains("\"lanes_closed\""));
+    assert!(lanes.forget_missing_tracks(&other));
+    assert_eq!(lanes.lanes_open, [project::LaneOwner::Master].into());
+    assert!(lanes.lanes_closed.is_empty() && !text(&lanes).contains("\"lanes_closed\""));
+    assert!(!lanes.forget_missing_tracks(&other));
     // The snap is not written while both views are at their default (#194), one at a time.
     assert!(!text(&SessionState::default()).contains("\"snap\""));
     let mut snapped = SessionState::default();
