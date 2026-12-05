@@ -444,6 +444,10 @@ for (const [lang, size, touch] of [
     await first.locator('button[data-fk-play]').click()
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
     await expect(on).toHaveText(await full(0))
+    // Paused, the mark stays where it is: the rest of the test does not race the end of the short track.
+    await first.locator('button[data-fk-play]').click()
+    await expect(first).toHaveAttribute('data-state', 'paused')
+    await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
     // ... the pointed section wins over it; letting go shows the playing one again.
     if (touch) await items.nth(1).tap()
     else await items.nth(1).hover()

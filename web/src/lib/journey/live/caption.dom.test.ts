@@ -108,6 +108,14 @@ describe('form caption', () => {
     expect(shown(s.caption)).toBe('The false ending · 8 bars')
   })
 
+  it('a press released elsewhere does not taint a later keyboard focus', async () => {
+    s.items[1].dispatchEvent(pointer('pointerdown', 'mouse'))
+    document.dispatchEvent(pointer('pointerup', 'mouse'))
+    await new Promise((r) => setTimeout(r, 450))
+    focus(s.items[1], 'keyboard')
+    expect(shown(s.caption)).toBe('The false ending · 8 bars')
+  })
+
   it('pins a tapped section until a tap elsewhere; a touch hover does nothing', () => {
     s.items[0].dispatchEvent(pointer('pointerenter', 'touch'))
     expect(shown(s.caption)).toBe('')
