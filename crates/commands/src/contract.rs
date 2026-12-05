@@ -401,7 +401,7 @@ pub enum ProjectEvent {
         view: crate::view::SnapView,
         snap: project::SnapSetting,
     },
-    /// The export dialog's remembered file name changed (session state).
+    /// The export dialog's remembered file name changed (session state): the song's, or the name of a range of bars.
     ExportNameChanged { name: Option<String> },
     /// The export dialog's remembered range changed (session state).
     ExportRangeChanged { range: Option<project::ExportRange> },

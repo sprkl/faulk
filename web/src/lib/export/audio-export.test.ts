@@ -393,6 +393,14 @@ describe('the export dialog', () => {
       await flush()
       await finish(made.worker)
       expect(made.commands.map((c) => c.type)).not.toContain('view.set_export_name')
+      // Bars edited after the proposal: the old made name is not kept either.
+      const edited = setup()
+      edited.exporter.show({ region: 'bars', fromBar: 1, toBar: 2 })
+      edited.exporter.choices.toBar = 3
+      edited.exporter.start()
+      await flush()
+      await finish(edited.worker)
+      expect(edited.commands.map((c) => c.type)).not.toContain('view.set_export_name')
     })
 
     it('proposes the last name of a range of bars for bars, and the song names for the song, each apart', () => {

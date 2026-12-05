@@ -231,6 +231,8 @@ export class AudioExport {
   private planKey = ''
   /** The name the dialog proposed for the range it shows (#1083): while the field still holds it, a change of range changes it. */
   private proposed = ''
+  /** The names made from the song's and some bars that the dialog proposed: none of them is kept as the bars' own name. */
+  private made: string[] = []
   private planCache: { seconds: number; bytes: number } | null = null
   /** The helper's export under way (#319): its port, its number, and the end of its listening. */
   private helper: { port: HelperExportPort; id: number; unlisten: () => void } | null = null
@@ -349,6 +351,7 @@ export class AudioExport {
       }
     }
     this.planKey = ''
+    this.made = []
     this.choices = {
       ...DEFAULT_CHOICES,
       toBar: songBars,
@@ -375,7 +378,9 @@ export class AudioExport {
 
   /** The name a range of bars gets when none was used yet: the song's, with the bars. */
   private tryOutName(song: string): string {
-    return cleanName(`${song}-${this.choices.fromBar}-${this.choices.toBar}`)
+    const name = cleanName(`${song}-${this.choices.fromBar}-${this.choices.toBar}`)
+    this.made.push(name)
+    return name
   }
 
   /**
@@ -527,7 +532,7 @@ export class AudioExport {
     // the name made from the song's and the bars is not kept (the next bars would carry the old ones).
     if (region === 'bars') {
       const made = this.tryOutName(this.host.exportName() ?? cleanName(this.host.projectName()))
-      if (name !== made) this.host.run(setExportName(name, true))
+      if (name !== made && !this.made.includes(name)) this.host.run(setExportName(name, true))
     } else this.host.run(setExportName(name))
   }
 
