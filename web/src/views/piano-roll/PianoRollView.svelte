@@ -8,7 +8,7 @@
    */
   import { onDestroy, tick, untrack } from 'svelte'
   import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
-  import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
+  import { ROLL_INSPECTOR_ROOM, ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
   import type { Command, Note, Scale } from '../../lib/generated/protocol'
   import {
     addNotes,
@@ -552,7 +552,8 @@
       picked = new Set()
       barPick = null
       gesture = null
-      scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+      // Centred for the notes' area as the inspector's row leaves it (#1086): the first selection must not cover the rows that were in sight.
+      scrollY = initialScrollY(notes, Math.max(0, stageH - ROLL_INSPECTOR_ROOM), { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
   })
 
@@ -1198,6 +1199,8 @@
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
+    // The note written is the selection (#1086): the inspector can correct it at once.
+    picked = new Set([noteKey(note)])
     heldLetters.add(code)
     chordStep = chordStep
       ? { ...chordStep, length: Math.max(chordStep.length, note.length), notes: [...chordStep.notes, note] }
@@ -1769,10 +1772,14 @@
 
   // The toolbar wraps by width and by font (#887): the panel's minimum grows by what it takes beyond its two rows, so an octave of rows always shows.
   let toolbarH = $state(0)
+  // The inspector's row wraps by width and by font too (#1086): what it takes beyond its room raises the minimum as well.
+  let inspectorH = $state(0)
   $effect(() => {
     // offsetHeight is rounded: a pixel of slack when the toolbar is taller than its room. Applied on the next frame, outside the observers' delivery (a resize caused in it ends in "ResizeObserver loop" errors).
     // No clip, no toolbar: the empty state asks nothing of the panel.
-    const extra = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const bar = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const row = edited && inspectorH > ROLL_INSPECTOR_ROOM ? inspectorH - ROLL_INSPECTOR_ROOM + 1 : 0
+    const extra = bar + row
     const frame = requestAnimationFrame(() => (ui.rollToolbarExtra = extra))
     return () => cancelAnimationFrame(frame)
   })
@@ -2454,16 +2461,6 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
-      <NoteInspector
-        clip={edited.id}
-        notes={chosenNotes}
-        {signature}
-        sounds={keyNames}
-        {nameOf}
-        apply={applyInspector}
-        say={announce}
-        onleave={leaveInspector}
-      />
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >
@@ -2610,6 +2607,18 @@
         </div>
         <p class="sr-only" aria-live="polite" data-testid="roll-said" data-n={said.n}>{said.text}</p>
       </div>
+      <!-- Under the notes, out of the toolbar (#1086): its row comes and goes with the selection, so the notes' top edge, their scroll and the pointer's origin never move; only the bottom edge does. -->
+      <NoteInspector
+        clip={edited.id}
+        notes={chosenNotes}
+        {signature}
+        sounds={keyNames}
+        {nameOf}
+        apply={applyInspector}
+        say={announce}
+        onleave={leaveInspector}
+        bind:height={inspectorH}
+      />
       <div class="corner"></div>
       <div
         class="lane"
@@ -2795,7 +2804,7 @@
     min-height: 0;
     display: grid;
     grid-template-columns: var(--keys) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) var(--lane);
+    grid-template-rows: minmax(0, 1fr) auto var(--lane);
   }
   .keys {
     border-right: 1px solid var(--fk-line);
@@ -2840,11 +2849,13 @@
     cursor: ew-resize;
   }
   .corner {
+    grid-row: 3;
     border-top: 1px solid var(--fk-line);
     background: var(--fk-surface);
   }
   /* No border on the lane: the pointer's y and the drawn bars share one origin (its top line is drawn on the canvas). */
   .lane {
+    grid-row: 3;
     touch-action: none;
     cursor: ns-resize;
   }
