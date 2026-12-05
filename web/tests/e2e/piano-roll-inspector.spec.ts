@@ -358,11 +358,17 @@ for (const [lang, theme, width] of [
     await clearSelection(page)
     await clickNote(page, 1000, 60)
     await expect(field(page, 'start')).toHaveValue('1.2.1.40')
-    expect(await toolbar.boundingBox()).toEqual(before.toolbar)
+    const bar = (await toolbar.boundingBox())!
+    // The row comes in under the notes (#1086): the toolbar keeps its size and the notes keep their place under it, their bottom edge goes up by the
+    // row's height. (A roll narrow enough to wrap the row asks the panel for more room, which moves both up together.)
+    expect({ x: bar.x, width: bar.width, height: bar.height }).toEqual({ x: before.toolbar.x, width: before.toolbar.width, height: before.toolbar.height })
     const selected = (await stage.boundingBox())!
-    // The row comes in under the notes (#1086): their top edge and width stay, their bottom edge goes up by its height.
-    expect({ x: selected.x, y: selected.y, width: selected.width }).toEqual({ x: before.stage.x, y: before.stage.y, width: before.stage.width })
-    expect(selected.height).toBeLessThan(before.stage.height)
+    expect({ x: selected.x, dy: selected.y - bar.y, width: selected.width }).toEqual({
+      x: before.stage.x,
+      dy: before.stage.y - before.toolbar.y,
+      width: before.stage.width,
+    })
+    if (width >= 1280) expect(selected.height).toBeLessThan(before.stage.height)
     const bounds = (await roll(page).boundingBox())!
     for (const name of ['start', 'length', 'pitch', 'velocity'] as const) {
       const box = (await field(page, name).boundingBox())!
