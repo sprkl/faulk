@@ -382,7 +382,23 @@ describe('the export dialog', () => {
       expect(trial.commands.slice(1)).toEqual([{ type: 'view.set_export_range', range: { region: 'bars', from_bar: 29, to_bar: 32 } }])
     })
 
+    it('keeps the try-out name out of a song export, whether the range came from a command or the user kept the field', async () => {
+      const bars: ExportRange = { region: 'bars', from_bar: 29, to_bar: 32 }
+      const a = setup({ range: bars, exportName: 'Ricochet' })
+      a.exporter.show({ region: 'song' })
+      expect(a.exporter.choices.fileName).toBe('Ricochet')
+      // The user switches to the song and keeps the proposed field: the name is not remembered.
+      const b = setup({ range: bars, exportName: 'Ricochet' })
+      b.exporter.show()
+      b.exporter.choices.region = 'song'
+      b.exporter.start()
+      await flush()
+      await finish(b.worker)
+      expect(b.commands.map((c) => c.type)).not.toContain('view.set_export_name')
+    })
+
     it('offers the last two names, only when there are two', () => {
+      expect(setup({ exportName: 'A', exportNameBefore: 'A' }).exporter.recentNames).toEqual([])
       expect(setup({ exportName: 'A' }).exporter.recentNames).toEqual([])
       expect(setup().exporter.recentNames).toEqual([])
       expect(setup({ exportName: 'Song - sans lead', exportNameBefore: 'Song' }).exporter.recentNames).toEqual(['Song - sans lead', 'Song'])

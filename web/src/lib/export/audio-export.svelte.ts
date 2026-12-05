@@ -227,6 +227,8 @@ export class AudioExport {
   private waitTimer: ReturnType<typeof setTimeout> | undefined
   /** The settings `planCache` was made for (#1083). */
   private planKey = ''
+  /** The name the dialog proposed for a few bars (#1083): not the song's, so it is never kept as the remembered name. */
+  private proposedTryOut: string | null = null
   private planCache: { seconds: number; bytes: number } | null = null
   /** The helper's export under way (#319): its port, its number, and the end of its listening. */
   private helper: { port: HelperExportPort; id: number; unlisten: () => void } | null = null
@@ -260,7 +262,8 @@ export class AudioExport {
    */
   get recentNames(): string[] {
     const names = [this.host.exportName(), this.host.exportNameBefore()].filter((name): name is string => name !== null)
-    return names.length > 1 ? names : []
+    // A session file edited by hand may hold the same name twice.
+    return names.length > 1 && names[0] !== names[1] ? names : []
   }
 
   /** The name the file ends up with, when it is not the one typed: a character was replaced (#1083); else `null`. */
@@ -339,6 +342,9 @@ export class AudioExport {
       ...Object.fromEntries(Object.entries(remembered).filter(([, value]) => value !== undefined)),
       ...Object.fromEntries(Object.entries(choices).filter(([, value]) => value !== undefined)),
     }
+    // A command that asked for another range than the try-out's does not inherit its name.
+    this.proposedTryOut = tryOut
+    if (tryOut !== null && this.choices.fileName === tryOut && this.choices.region !== 'bars') this.choices.fileName = base
     // A loop that does not exist is not offered.
     if (this.choices.region === 'loop' && !this.hasLoop) this.choices.region = 'song'
     this.phase = 'options'
@@ -483,7 +489,9 @@ export class AudioExport {
   private remember() {
     const { region, fromBar, toBar } = this.choices
     this.host.run(setExportRange(region === 'bars' ? { region, from_bar: fromBar, to_bar: toBar } : { region }))
-    if (region !== 'bars') this.host.run(setExportName(cleanName(this.choices.fileName)))
+    // The try-out's own name (or a few bars) is not the song's: it stays out of the remembered names.
+    const name = cleanName(this.choices.fileName)
+    if (region !== 'bars' && name !== this.proposedTryOut) this.host.run(setExportName(name))
   }
 
   /** The dialog's settings as the command takes them. */
