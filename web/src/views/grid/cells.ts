@@ -7,6 +7,7 @@
 
 import type { ClipState, FeedbackReport } from '../../lib/engine/feedback'
 import type { Clip, Project, ProjectView, Scene } from '../../lib/generated/protocol'
+import { barCeilOf } from '../transport/time'
 
 export interface SceneEntry {
   id: string
@@ -131,4 +132,18 @@ export function visibleRange(offset: number, view: number, size: number, count: 
  */
 export function activeSignature(report: Pick<FeedbackReport, 'epoch' | 'clips'> | null | undefined): string {
   return report ? `${report.epoch}|${report.clips.map((cell) => `${cell.track}.${cell.scene}.${cell.state}`).join(' ')}` : ''
+}
+
+/**
+ * Where the playhead goes once a scene is sent to the arrangement (#1085): the end of the section, up to the next bar
+ * line when it stops inside a bar (the next send lands on the playhead's bar and must not overlap this one). `null`
+ * while the transport plays or records: the song does not jump under the player.
+ */
+export function playheadAfterSend(
+  meter: Parameters<typeof barCeilOf>[0],
+  start: number,
+  length: number,
+  transport: 'stopped' | 'playing' | 'recording',
+): number | null {
+  return transport === 'stopped' ? barCeilOf(meter, start + length) : null
 }
