@@ -46,13 +46,13 @@ test('step entry: Shift accents a note, [ and ] move the writing velocity, Shift
   await velocity.press('Enter')
   await page.getByTestId('roll-cursor').focus()
 
-  // A ghost, an accent, a ghost in one pass: the accent is 27 above the writing velocity.
+  // A ghost, an accent, a ghost in one pass: the accent is 20 above the writing velocity, at least 100.
   await page.keyboard.press('KeyA')
   await page.keyboard.press('Shift+KeyA')
-  await expect(said(page)).toContainText(/accented, velocity 87/)
+  await expect(said(page)).toContainText(/accented, velocity 100/)
   await page.keyboard.press('KeyA')
   await expect(roll(page)).toHaveAttribute('data-note-count', '3')
-  expect((await sorted(page)).map((n) => n.velocity)).toEqual([60, 87, 60])
+  expect((await sorted(page)).map((n) => n.velocity)).toEqual([60, 100, 60])
 
   // "]" raises the writing velocity by 10, "[" lowers it; the toolbar's field follows and the value is said.
   await page.keyboard.press('BracketRight')
@@ -62,7 +62,7 @@ test('step entry: Shift accents a note, [ and ] move the writing velocity, Shift
   await page.keyboard.press('BracketLeft')
   await page.keyboard.press('BracketLeft')
   await expect(velocity).toHaveValue('50')
-  expect((await sorted(page)).map((n) => n.velocity)).toEqual([60, 87, 60, 70])
+  expect((await sorted(page)).map((n) => n.velocity)).toEqual([60, 100, 60, 70])
   // At the limit it says so and stays there.
   for (let i = 0; i < 6; i++) await page.keyboard.press('BracketLeft')
   await expect(velocity).toHaveValue('1')
@@ -123,7 +123,7 @@ test('step entry: the keys are in the mode’s tooltip and in the "?" list', asy
 test('step entry (FR): the accent, the velocity and the length keys speak French', async ({ page }) => {
   const seen = await stepRoll(page, { lang: 'fr' })
   await page.keyboard.press('Shift+KeyA')
-  await expect(said(page)).toContainText('accentuée, vélocité 127')
+  await expect(said(page)).toContainText('accentuée, vélocité 120')
   await page.keyboard.press('BracketLeft')
   await expect(said(page)).toContainText('Vélocité d’écriture 90')
   await page.keyboard.press('Shift+BracketRight')

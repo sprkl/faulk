@@ -3,9 +3,10 @@ import type { Note } from '../../lib/generated/protocol'
 import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE } from '../../lib/keyboard'
 import { PPQ } from '../transport/time'
 import {
-  ACCENT_BOOST,
+  ACCENT_FLOOR,
   accentVelocity,
   advanceTo,
+  beforeZoom,
   barBeat,
   dropLast,
   isStepEntryToggle,
@@ -96,9 +97,11 @@ describe('accent, velocity and length keys (#1097)', () => {
     }
   })
 
-  it('raises an accent by one boost and never past 127', () => {
-    expect(accentVelocity(60)).toBe(60 + ACCENT_BOOST)
-    expect(accentVelocity(100)).toBe(127)
+  it('gives an accent of at least 100 and at most 127', () => {
+    expect(accentVelocity(60)).toBe(100)
+    expect(accentVelocity(1)).toBe(ACCENT_FLOOR)
+    expect(accentVelocity(100)).toBe(120)
+    expect(accentVelocity(115)).toBe(127)
     expect(accentVelocity(127)).toBe(127)
   })
 
@@ -119,6 +122,26 @@ describe('accent, velocity and length keys (#1097)', () => {
     expect(neighbourLength(4 * bar, bar, 1)).toBeNull()
     expect(neighbourLength(PPQ / 8, bar, -1)).toBeNull()
     expect(neighbourLength(bar, bar, 1)).toBe('two-bars')
+  })
+})
+
+describe('the velocity and length keys come before the zoom (#1097)', () => {
+  // A simulated German layout: the key at BracketRight writes "+" ("*" with Shift), and the zoom reads that character.
+  const german = (code: string, shiftKey = false) => ({
+    ...key({ code, shiftKey }),
+    key: code === 'BracketRight' ? (shiftKey ? '*' : '+') : shiftKey ? 'Ü' : 'ü',
+  })
+
+  it('takes the key that writes "+" on that layout, by position, with and without Shift', () => {
+    expect(german(VELOCITY_UP_CODE).key).toBe('+')
+    expect(beforeZoom(german(VELOCITY_UP_CODE))).toBe(true)
+    expect(beforeZoom(german(VELOCITY_UP_CODE, true))).toBe(true)
+    expect(beforeZoom(german(VELOCITY_DOWN_CODE))).toBe(true)
+  })
+
+  it('leaves the zoom keys of the other positions, the letters and the modified keys alone', () => {
+    for (const code of ['Equal', 'Minus', 'NumpadAdd', 'Home', 'KeyA', REST_CODE]) expect(beforeZoom(key({ code }))).toBe(false)
+    expect(beforeZoom(key({ code: VELOCITY_UP_CODE, ctrlKey: true }))).toBe(false)
   })
 })
 

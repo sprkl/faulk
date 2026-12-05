@@ -52,6 +52,7 @@
     accentVelocity,
     advanceTo,
     barBeat,
+    beforeZoom,
     dropLast,
     isStepEntryToggle,
     lengthenLast,
@@ -1320,6 +1321,12 @@
 
   /** Backspace ahead of the stage's own (it would remove the selection): in the mode, with a step written, it removes that step. */
   function onRollKeyCapture(event: KeyboardEvent) {
+    // The velocity and length keys go before the grid's zoom, which reads the character ("+" is on the key of "]" on a German layout) (#1097).
+    if (ui.stepEntry && edited && !isTextTarget(event.target) && beforeZoom(event) && playsNote(event) && stepKeyDown(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (event.code !== 'Backspace' || !ui.stepEntry || liveSteps().length === 0 || event.ctrlKey || event.metaKey || event.altKey || isTextTarget(event.target))
       return
     // A held key is no new step, but it must not fall through to "remove the selection" either.

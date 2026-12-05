@@ -9,10 +9,10 @@
  * - Period (".") is a rest: the cursor advances, nothing is written;
  * - Comma (",") lengthens the last step by the toolbar's note length, whatever the snap (a rest included) and puts the cursor at its end;
  * - Backspace removes the last step's note(s) and puts the cursor back where the step began;
- * - Shift + a letter writes the note accented (#1097): the writing velocity raised by `ACCENT_BOOST`, that one note only;
+ * - Shift + a letter writes the note accented (#1097): the writing velocity plus `ACCENT_BOOST`, between `ACCENT_FLOOR` and 127, that one note only;
  * - "[" and "]" (BracketLeft, BracketRight) lower and raise the writing velocity by `VELOCITY_STEP`; Shift + "[" and "]"
  *   (so "{" and "}") take the previous and the next length of the toolbar's "Length" list (#1097). None is a note, a
- *   shortcut, "+" or "-" (the zoom) or the help (the zoom reads the character: on some layouts "+" sits on a bracket key, which the zoom and these keys then share).
+ *   shortcut, "+" or "-" (the zoom) or the help; where "+" sits on a bracket key (German layout) the mode wins over the zoom (`beforeZoom`).
  */
 import type { Note } from '../../lib/generated/protocol'
 import { noteForKey } from '../../lib/keyboard'
@@ -32,7 +32,9 @@ export const VELOCITY_UP_CODE = 'BracketRight'
 /** How much the velocity keys move the writing velocity. */
 export const VELOCITY_STEP = 10
 /** What Shift + a letter adds to the writing velocity (kept at 127): one accent. */
-export const ACCENT_BOOST = 27
+export const ACCENT_BOOST = 20
+/** An accent is never softer than this. */
+export const ACCENT_FLOOR = 100
 
 export type StepKey =
   | { kind: 'note'; code: string; accent: boolean }
@@ -57,8 +59,8 @@ export function stepEntryKey(event: KeyFacts): StepKey | null {
   return noteForKey(event.code, 4) === null ? null : { kind: 'note', code: event.code, accent: event.shiftKey }
 }
 
-/** The velocity of an accented note: the writing velocity raised by one accent, kept at 127. */
-export const accentVelocity = (velocity: number): number => Math.min(MAX_VELOCITY, velocity + ACCENT_BOOST)
+/** The velocity of an accented note: the writing velocity plus `ACCENT_BOOST`, at most 127 and at least `ACCENT_FLOOR`. */
+export const accentVelocity = (velocity: number): number => Math.max(ACCENT_FLOOR, Math.min(MAX_VELOCITY, velocity + ACCENT_BOOST))
 
 /** The writing velocity moved by `delta`, kept between 1 and 127. */
 export const movedVelocity = (velocity: number, delta: number): number => Math.min(MAX_VELOCITY, Math.max(MIN_VELOCITY, velocity + delta))
@@ -125,6 +127,15 @@ export function dropLast(steps: readonly EntryStep[]): { steps: EntryStep[]; not
   const last = steps.at(-1)
   if (!last) return null
   return { steps: steps.slice(0, -1), notes: [...last.notes], cursor: last.start }
+}
+
+/**
+ * Whether a key is one of the mode's velocity and length keys, which the view takes before the grid's zoom sees it (#1097): the zoom
+ * reads the character ("+" is on the key of "]" on a German layout), the mode reads the physical key.
+ */
+export function beforeZoom(event: KeyFacts): boolean {
+  const key = stepEntryKey(event)
+  return key?.kind === 'velocity' || key?.kind === 'length'
 }
 
 /** Bar and beat (both from 1, the beat to a hundredth) of a tick, for the words said; the beat is the signature's (6/8: an eighth note), as in the transport (#981). */
