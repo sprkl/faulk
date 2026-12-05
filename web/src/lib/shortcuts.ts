@@ -243,6 +243,22 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.stepRest', scope: 'pianoRoll.step', chords: [['Period']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepLengthen', scope: 'pianoRoll.step', chords: [['Comma']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepBack', scope: 'pianoRoll.step', chords: [['Backspace']] },
+      { label: 'shortcut.stepAccent', scope: 'pianoRoll.step', chords: [['Shift', 'KeyA']], params: (layout) => stepKeyParams(layout) },
+      {
+        label: 'shortcut.stepVelocity',
+        scope: 'pianoRoll.step',
+        chords: [['BracketLeft'], ['BracketRight']],
+        params: (layout) => stepKeyParams(layout),
+      },
+      {
+        label: 'shortcut.stepLength',
+        scope: 'pianoRoll.step',
+        chords: [
+          ['Shift', 'BracketLeft'],
+          ['Shift', 'BracketRight'],
+        ],
+        params: (layout) => stepKeyParams(layout),
+      },
       {
         label: 'shortcut.noteStep',
         chords: [['←'], ['→'], ['↑'], ['↓'], ['Shift', '←'], ['Shift', '→'], ['Shift', '↑'], ['Shift', '↓']],
@@ -381,6 +397,8 @@ export function positionKey(code: string, layout: KeyLayout | null = null): stri
   if (named && named.length === 1) return named.toUpperCase()
   if (code === 'Period') return '.'
   if (code === 'Comma') return ','
+  if (code === 'BracketLeft') return '['
+  if (code === 'BracketRight') return ']'
   return code.replace(/^Key/, '')
 }
 
@@ -391,7 +409,12 @@ export function noteKeysText(layout: KeyLayout | null): string {
 
 /** What the texts that name the step entry's keys fill their holes with (the "?" list and the step entry's tooltip). */
 export function stepKeyParams(layout: KeyLayout | null): Record<string, string> {
-  return { rest: positionKey('Period', layout), lengthen: positionKey('Comma', layout) }
+  return {
+    rest: positionKey('Period', layout),
+    lengthen: positionKey('Comma', layout),
+    velDown: positionKey('BracketLeft', layout),
+    velUp: positionKey('BracketRight', layout),
+  }
 }
 
 /** What the Keyboard tab's help fills its holes with: the same keys as the "?" list, from the same functions. */
@@ -407,7 +430,7 @@ export function keyHelpParams(layout: KeyLayout | null): Record<string, string> 
 export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLayout | null = null): string {
   if (token === 'Mod') return mac ? 'Cmd' : 'Ctrl'
   if (token === 'Alt') return mac ? 'Option' : 'Alt'
-  if (/^(Key[A-Z]|Period|Comma)$/.test(token)) return positionKey(token, layout)
+  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight)$/.test(token)) return positionKey(token, layout)
   return token
 }
 
