@@ -470,6 +470,16 @@ export function passCount(block: Block): number {
   return 1 + Math.ceil((block.length - first) / span)
 }
 
+/** Whether the last of several passes stops before the end of its content (#1105: 7 bars of a 2-bar clip play 3 passes and a half). */
+export function lastPassCut(block: Block): boolean {
+  const { start, end } = cycleOf(block)
+  const first = end - clipPosition(block, block.offset)
+  const span = end - start
+  // A first pass that starts inside the content is itself partial: the sentence "N times, then part of it again" would not be true.
+  if (span <= 0 || first <= 0 || first < span || block.length <= first) return false
+  return (block.length - first) % span !== 0
+}
+
 /**
  * Whether the clip plays at `at` in `block`: the rule of the engine and of `arrangement.split`. A clip repeats
  * (its loop, or the whole clip, #473), so it plays all along the block.
