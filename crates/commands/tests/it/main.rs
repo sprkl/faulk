@@ -57,6 +57,7 @@ mod scene;
 mod sidechain;
 mod time_changes;
 mod track;
+mod track_names;
 mod transport;
 mod undo_automation;
 mod undo_clip_scene;

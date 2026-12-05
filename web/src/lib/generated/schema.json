@@ -2030,7 +2030,7 @@
         "undo": "none"
       },
       {
-        "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; empty by default) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
+        "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; by default the English name of the instrument, or \"Audio n\", numbered when taken (\"Drums 2\"), the same in every language) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -3923,7 +3923,7 @@
         "undo": "none"
       },
       {
-        "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names.\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
+        "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names, except the default names of the source (\"Drums 1\"), which follow the copy (\"Drums 2 1\").\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -25403,7 +25403,7 @@
           "oneOf": [
             {
               "additionalProperties": false,
-              "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; empty by default) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
+              "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; by default the English name of the instrument, or \"Audio n\", numbered when taken (\"Drums 2\"), the same in every language) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
               "properties": {
                 "color": {
                   "anyOf": [
@@ -25759,7 +25759,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names.\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
+              "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names, except the default names of the source (\"Drums 1\"), which follow the copy (\"Drums 2 1\").\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
               "properties": {
                 "name": {
                   "type": [

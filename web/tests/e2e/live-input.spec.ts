@@ -14,8 +14,8 @@ const masterPeak = async (page: Page) => Number(await page.getByTestId('feedback
 const header = (page: Page, name: string) => page.getByTestId('track-header').filter({ has: page.getByRole('button', { name, exact: true }) })
 
 const TEXTS = {
-  en: { arm: (name: string) => `Arm ${name} to record`, drums: 'Track 2' },
-  fr: { arm: (name: string) => `Armer ${name} pour l’enregistrer`, drums: 'Piste 2' },
+  en: { arm: (name: string) => `Arm ${name} to record`, second: 'Oscillator' },
+  fr: { arm: (name: string) => `Armer ${name} pour l’enregistrer`, second: 'Oscillator' },
 } as const
 
 for (const lang of ['en', 'fr'] as const) {
@@ -35,7 +35,7 @@ for (const lang of ['en', 'fr'] as const) {
     // A second track, selected on creation: the first one is neither selected nor armed.
     await page.getByTestId('add-track').click()
     await page.getByRole('menuitem', { name: 'Oscillator', exact: true }).click()
-    await expect(header(page, x.drums)).toHaveAttribute('aria-current', 'true')
+    await expect(header(page, x.second)).toHaveAttribute('aria-current', 'true')
     await send(page, [0x90, 57, 127])
     await expect.poll(async () => (await peaks(page))[1]).toBeGreaterThan(0.05)
     expect((await peaks(page))[0]).toBeLessThan(0.001)
