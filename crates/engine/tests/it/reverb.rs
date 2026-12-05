@@ -518,10 +518,13 @@ fn glide_bends_the_pitch_and_fade_and_jump_keep_it() {
         "power at 1 kHz / 750 Hz: glide {g1k:.2e} / {g750:.2e}, fade {f1k:.2e} / {f750:.2e}, jump {j1k:.2e} / {j750:.2e}"
     );
     // Glide reads the input at three quarters of its speed: 750 Hz comes in (Fade and Jump
-    // have none), and what is left at 1 kHz is the tail of before the move. Since #1089 the
-    // sixteen combs of the shared tank keep that tail louder than one bank of eight did, so
-    // Glide is judged against Fade rather than against its own 1 kHz.
-    assert!(g750 > 1_000.0 * f750, "glide: {g750} at 750 Hz, fade {f750}");
+    // have none), and what is left at 1 kHz is the tail of before the move, as loud as the
+    // combs colour 1 kHz (#1089 changed that colour): Glide is judged against Fade rather than
+    // against its own 1 kHz.
+    assert!(
+        g750 > 1_000.0 * f750,
+        "glide: {g750} at 750 Hz, fade {f750}"
+    );
     assert!(g1k < f1k / 5.0, "glide: {g1k} at 1 kHz, fade {f1k}");
     assert!(f1k > 100.0 * f750, "fade: {f1k} at 1 kHz, {f750} at 750 Hz");
     assert!(j1k > 100.0 * j750, "jump: {j1k} at 1 kHz, {j750} at 750 Hz");
@@ -874,4 +877,3 @@ fn the_two_channels_stay_decorrelated() {
         assert!(c.abs() <= 0.1, "{c}");
     }
 }
-
