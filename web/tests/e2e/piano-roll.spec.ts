@@ -21,6 +21,21 @@ interface Note {
   velocity: number
 }
 
+/** A row's centre, with the roll scrolled until that row is in sight: the notes' area gives room to the inspector's row under it (#1086), so a whole kit may not fit. */
+async function inSight(page: Page, pitch: number) {
+  for (let i = 0; i < 20; i++) {
+    const g = await spot(page)
+    const y = g.y(pitch)
+    const top = g.box.y + RULER + ROW / 2
+    const bottom = g.box.y + g.box.height - ROW / 2
+    if (y >= top && y <= bottom) return g
+    await stage(page).hover()
+    await page.mouse.wheel(0, y < top ? -ROW * 2 : ROW * 2)
+    await page.waitForTimeout(50)
+  }
+  throw new Error(`the row of pitch ${pitch} cannot be brought into sight`)
+}
+
 const startAudio = (page: Page) =>
   page
     .getByTestId('engine-state')
@@ -254,10 +269,8 @@ test('piano roll: a Drums track names its sounds, and a click draws a note of th
 
   // An explicit step: the snap value gives the new default length. The roll was opened so that the kit stays in sight with the inspector's row under it.
   await page.getByTestId('roll-snap').selectOption('beat')
-  g = await spot(page)
-  expect(g.y(36)).toBeLessThan(g.box.y + g.box.height - 8)
-  await page.mouse.click(g.x(5), g.y(36))
-  await page.mouse.click(g.x(965), g.y(36))
+  await page.mouse.click((await spot(page)).x(5), (await inSight(page, 36)).y(36))
+  await page.mouse.click((await spot(page)).x(965), (await inSight(page, 36)).y(36))
   const kicks = (await notes(page)).filter((n) => n.pitch === 36)
   expect(kicks).toEqual([
     { start: 0, pitch: 36, length: 960, velocity: 100 },
@@ -265,16 +278,16 @@ test('piano roll: a Drums track names its sounds, and a click draws a note of th
   ])
 
   // The last drawn length wins over the step: a dragged note of two beats sets it...
-  await drag(page, { x: g.x(1925), y: g.y(38) }, { x: g.x(3840), y: g.y(38) })
-  await page.mouse.click(g.x(5), g.y(39))
+  await drag(page, { x: (await spot(page)).x(1925), y: (await inSight(page, 38)).y(38) }, { x: (await spot(page)).x(3840), y: (await inSight(page, 38)).y(38) })
+  await page.mouse.click((await spot(page)).x(5), (await inSight(page, 39)).y(39))
   expect((await notes(page)).find((n) => n.pitch === 39)?.length).toBe(1920)
   // ...until the snap changes, which resets it to the new step.
   await page.getByTestId('roll-snap').selectOption('half-beat')
-  await page.mouse.click(g.x(5), g.y(46))
+  await page.mouse.click((await spot(page)).x(5), (await inSight(page, 46)).y(46))
   expect((await notes(page)).find((n) => n.pitch === 46)?.length).toBe(480)
   // With the snap off the default is a sixteenth.
   await page.getByTestId('roll-snap').selectOption('off')
-  await page.mouse.click(g.x(1000), g.y(46))
+  await page.mouse.click((await spot(page)).x(1000), (await inSight(page, 46)).y(46))
   expect((await notes(page)).find((n) => n.pitch === 46 && n.start > 900)?.length).toBe(240)
   expect(seen.errors).toEqual([])
 })
