@@ -3,10 +3,18 @@
 // checkout that shares the directory (CARGO_TARGET_DIR, #372), so a second checkout could replace it
 // between the first one's build and its copy. Holding this lock for both makes them one step.
 //
+// The lock also carries the tree claim (#1115, reopened): cargo names a workspace member's artifacts and fingerprint
+// by the package path relative to the workspace root, the same in every checkout, and judges them fresh while no
+// source file of the tree that runs cargo is newer than the last build. A checkout whose sources were written before
+// another checkout's build would get that build's artifacts. `<target>/.faulk-build-tree` names the tree that built
+// last; a build from another tree first sets the mtime of its own `.rs` files to now, so cargo rebuilds its
+// workspace members (the registry dependencies stay shared).
+//
 // The lock is a folder holding the pid of its owner. A waiter takes it over when that process is gone
 // (a build killed by force cannot clean up) or when it is older than 15 minutes; the takeover renames
 // the folder first, which only one waiter can do.
-import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const STALE_MS = 15 * 60 * 1000
@@ -50,13 +58,68 @@ function ownerOf(lock) {
 }
 
 /**
- * Runs `fn` while holding the lock of the target directory; releases it whatever happens.
- * @template T
- * @param {string} targetDir
- * @param {() => T} fn
- * @returns {T}
+ * The `.rs` files of a tree, tracked or untracked but not ignored: every crate root of the tree is one of them.
+ * @param {string} tree
+ * @returns {string[]} paths relative to `tree`
  */
-export function withTargetLock(targetDir, fn) {
+function rustFiles(tree) {
+  const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.rs'], {
+    cwd: tree,
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+  return [...new Set(out.split('\0').filter(Boolean))]
+}
+
+/** The file of the target directory that names the tree whose build ran there last. */
+export const CLAIM_FILE = '.faulk-build-tree'
+
+/**
+ * Makes cargo rebuild the workspace members of `tree` when the last build in `targetDir` came from another tree (or
+ * from no known tree); call it holding the lock, right before the build. Returns true when it invalidated.
+ * @param {string} targetDir
+ * @param {string} tree the root of the checkout that is about to build
+ * @param {{ files?: (tree: string) => string[], touch?: (path: string, time: Date) => void, now?: () => Date, read?: (path: string) => string, write?: (path: string, text: string) => void, canonical?: (path: string) => string }} [deps] injected by the tests
+ * @returns {boolean}
+ */
+export function claimTree(targetDir, tree, deps = {}) {
+  const {
+    files = rustFiles,
+    touch = (p, t) => utimesSync(p, t, t),
+    now = () => new Date(),
+    read = (p) => readFileSync(p, 'utf8'),
+    write = (p, text) => writeFileSync(p, text),
+    canonical = (p) => realpathSync.native(p),
+  } = deps
+  const me = canonical(tree)
+  const claim = join(targetDir, CLAIM_FILE)
+  let last = ''
+  try {
+    last = read(claim).trim()
+  } catch {
+    /* no claim yet: any artifact there may be another tree's */
+  }
+  if (last === me) return false
+  const time = now()
+  for (const file of files(me)) {
+    try {
+      touch(join(me, file), time)
+    } catch (e) {
+      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'ENOENT') throw e // deleted since it was listed: not built
+    }
+  }
+  write(claim, me) // after every touch: an interrupted touch leaves the claim to the other tree
+  return true
+}
+
+/**
+ * Takes the lock of the target directory, waiting for it, and returns the function that releases it. With `tree`
+ * (the root of the checkout about to run cargo), also claims the directory for that tree (`claimTree`).
+ * @param {string} targetDir
+ * @param {{ tree?: string }} [options]
+ * @returns {() => void}
+ */
+export function acquireTargetLock(targetDir, { tree } = {}) {
   mkdirSync(targetDir, { recursive: true })
   const lock = join(targetDir, '.faulk-build.lock')
   const started = Date.now()
@@ -82,12 +145,35 @@ export function withTargetLock(targetDir, fn) {
       else sleep(500)
     }
   }
-  const release = () => rmSync(lock, { recursive: true, force: true })
-  process.once('exit', release) // an interrupted script leaves nothing behind
+  const remove = () => rmSync(lock, { recursive: true, force: true })
+  process.once('exit', remove) // an interrupted script leaves nothing behind
+  const release = () => {
+    process.removeListener('exit', remove)
+    remove()
+  }
+  try {
+    if (tree) claimTree(targetDir, tree)
+  } catch (e) {
+    release()
+    throw e
+  }
+  return release
+}
+
+/**
+ * Runs `fn` while holding the lock of the target directory; releases it whatever happens. Pass `{ tree }`, the root
+ * of the checkout, when `fn` runs cargo (`claimTree`).
+ * @template T
+ * @param {string} targetDir
+ * @param {() => T} fn
+ * @param {{ tree?: string }} [options]
+ * @returns {T}
+ */
+export function withTargetLock(targetDir, fn, options) {
+  const release = acquireTargetLock(targetDir, options)
   try {
     return fn()
   } finally {
-    process.removeListener('exit', release)
     release()
   }
 }

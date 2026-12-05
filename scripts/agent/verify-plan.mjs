@@ -56,6 +56,16 @@ export function rootSteps(d) {
   return steps
 }
 
+/**
+ * True when a root step builds into the target directory: it then runs under the target lock with the tree claim
+ * (#1115, `web/scripts/target-lock.mjs`), or a target shared with another checkout may hand it that checkout's
+ * artifacts (test binaries, clippy results). `cargo fmt` builds nothing; a step that is not cargo never builds.
+ * @param {{command: string, args: string[]}} step
+ */
+export function buildsIntoTarget(step) {
+  return step.command === 'cargo' && step.args[0] !== 'fmt'
+}
+
 /** The text to give to `record.mjs verified --rust`: what the run covered. */
 export function evidenceLine({ mode, base, decision }) {
   const wasm = [decision.rustWasmEngine && 'engine', decision.rustWasmProject && 'project'].filter(Boolean).join('+') || 'none'

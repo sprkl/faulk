@@ -66,4 +66,14 @@ for (const [file, shape] of BUILDERS) {
   test(`${file} holds the target lock from the cargo build to the end of the use`, () => {
     assert.match(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), shape)
   })
+  // #1115 (reopened): without the claim, cargo judges another checkout's build fresh for this one (shared-target.test.mjs).
+  test(`${file} claims the target directory for its own tree`, () => {
+    assert.match(readFileSync(new URL(`../../${file}`, import.meta.url), 'utf8'), /withTargetLock\([^]*?\{ tree: (root|ROOT) \},?\s*\)/)
+  })
 }
+
+test("verify.mjs runs each cargo step that builds under the lock, claimed for its tree", () => {
+  const text = readFileSync(new URL('./verify.mjs', import.meta.url), 'utf8')
+  assert.match(text, /buildsIntoTarget\(s\) \? acquireTargetLock\(env\.CARGO_TARGET_DIR, \{ tree: root \}\)/)
+  assert.match(text, /await run\(s\.name[^]*?finally \{\s*release\(\)/)
+})

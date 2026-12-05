@@ -3,7 +3,7 @@ import { readdirSync } from 'node:fs'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { planE2e, specNames } from '../ci/e2e-plan.mjs'
-import { evidenceLine, planVerify, rootSteps } from './verify-plan.mjs'
+import { buildsIntoTarget, evidenceLine, planVerify, rootSteps } from './verify-plan.mjs'
 
 // A miniature of the real workspace (names, dependency edges, dev-only edges).
 const WS = [
@@ -86,6 +86,16 @@ test('nothing to run for a docs-only change; scripts run the agent scripts tests
   const names = rootSteps(plan(['crates/engine/src/lib.rs']).decision).map((s) => s.name)
   assert.ok(names.includes('proto fmt') && names.includes('wasm project'))
   assert.ok(rootSteps(plan(['crates/engine/src/lib.rs']).decision).filter((s) => s.cwd).every((s) => s.cwd === 'web/src/lib/engine/proto/crate'))
+})
+
+test('every cargo step that builds runs under the target lock with the tree claim; fmt and node do not (#1115)', () => {
+  const steps = rootSteps(plan(['crates/engine/src/lib.rs', 'scripts/agent/x.mjs']).decision)
+  const locked = steps.filter(buildsIntoTarget).map((s) => s.name)
+  assert.deepEqual(locked, ['clippy', 'cargo test', 'wasm engine', 'wasm engine u', 'wasm project', 'proto clippy web', 'proto clippy wasi'])
+  assert.deepEqual(
+    steps.filter((s) => !buildsIntoTarget(s)).map((s) => s.name),
+    ['fmt', 'proto fmt', 'agent scripts'],
+  )
 })
 
 test('the evidence line names the mode and what ran', () => {
