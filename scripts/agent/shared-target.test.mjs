@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { acquireTargetLock, claimTree, withTargetLock } from '../../web/scripts/target-lock.mjs'
+import { acquireTargetLock, claimTree, rustFiles, withTargetLock } from '../../web/scripts/target-lock.mjs'
 
 const cargoMissing = spawnSync('cargo', ['--version'], { stdio: 'ignore' }).status !== 0
 const skip = cargoMissing && 'cargo is not installed'
@@ -135,6 +135,19 @@ test('a file deleted since it was listed is skipped; any other touch error keeps
   const denied = fakeClaim('B', { failOn: { 'gone.rs': 'EPERM' } })
   assert.throws(() => claimTree('T', 'A', denied.deps), /EPERM/)
   assert.equal(denied.claim(), 'B', 'an interrupted touch must not claim the directory')
+})
+
+test('a tree git cannot list (no .git: a source archive, a build copy) is walked for its .rs files', () => {
+  const tree = mkdtempSync(join(tmpdir(), 'faulk-no-git-'))
+  try {
+    for (const file of ['crates/x/src/lib.rs', 'crates/x/build.rs', 'target/debug/build/out.rs', 'web/node_modules/p/a.rs', 'crates/x/Cargo.toml']) {
+      mkdirSync(join(tree, file, '..'), { recursive: true })
+      writeFileSync(join(tree, file), '')
+    }
+    assert.deepEqual(rustFiles(tree).sort(), [join('crates', 'x', 'build.rs'), join('crates', 'x', 'src', 'lib.rs')])
+  } finally {
+    rmSync(tree, { recursive: true, force: true })
+  }
 })
 
 test('a claim that fails releases the lock it was taken under', () => {

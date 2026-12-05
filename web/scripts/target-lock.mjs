@@ -13,13 +13,15 @@
 // The lock is a folder holding the pid of its owner. A waiter takes it over when that process is gone
 // (a build killed by force cannot clean up) or, when no pid was written, when it is older than 15 minutes; the
 // takeover renames the folder first, which only one waiter can do. A waiter gives up when one holder keeps the lock
-// for more than 30 minutes (each new holder starts a new 30 minutes).
+// for more than 60 minutes (each new holder starts a new 60 minutes).
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const STALE_MS = 15 * 60 * 1000
-const WAIT_MS = 30 * 60 * 1000
+// A live holder is never taken over: this only stops a wait behind a hung one. A whole `cargo test` of verify.mjs,
+// with the rebuild of the workspace members after a change of tree, is one hold (#1115).
+const WAIT_MS = 60 * 60 * 1000
 
 /** @param {number} ms */
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)
@@ -58,18 +60,47 @@ function ownerOf(lock) {
   }
 }
 
+/** Folders never searched for sources when git cannot list them: build outputs, dependencies, git's own. */
+const NOT_SOURCES = new Set(['.git', 'node_modules', 'target'])
+
 /**
- * The `.rs` files of a tree, tracked or untracked but not ignored: every crate root of the tree is one of them.
+ * The `.rs` files of a tree, tracked or untracked but not ignored: every crate root of the tree is one of them. A tree
+ * git cannot list (no `.git`: a source archive, a build copy; git missing or refusing the folder) is walked instead.
  * @param {string} tree
  * @returns {string[]} paths relative to `tree`
  */
-function rustFiles(tree) {
-  const out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.rs'], {
-    cwd: tree,
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  })
+export function rustFiles(tree) {
+  let out
+  try {
+    out = execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', '*.rs'], {
+      cwd: tree,
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'ignore'],
+    })
+  } catch {
+    return walkRustFiles(tree)
+  }
   return [...new Set(out.split('\0').filter(Boolean))]
+}
+
+/**
+ * @param {string} tree
+ * @returns {string[]} the `.rs` files under `tree`, relative to it, outside `NOT_SOURCES` folders
+ */
+function walkRustFiles(tree) {
+  const found = []
+  const stack = ['']
+  while (stack.length) {
+    const rel = /** @type {string} */ (stack.pop())
+    for (const entry of readdirSync(join(tree, rel), { withFileTypes: true })) {
+      const path = rel ? join(rel, entry.name) : entry.name
+      if (entry.isDirectory()) {
+        if (!NOT_SOURCES.has(entry.name)) stack.push(path)
+      } else if (entry.isFile() && entry.name.endsWith('.rs')) found.push(path)
+    }
+  }
+  return found
 }
 
 /** The file of the target directory that names the tree whose build ran there last. */
