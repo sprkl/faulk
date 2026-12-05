@@ -7,8 +7,8 @@
 //! renders finite audio. (The device itself is tested in `crates/engine/tests/it/cascade.rs`.)
 
 use commands::testing::{context, fixture};
-use commands::{Command, Output, clip, device, live, transport};
-use project::{DeviceId, Note, Tick, TrackId};
+use commands::{Command, Output, automation, clip, device, live, transport};
+use project::{AutomationTarget, DeviceId, Note, Shape, Tick, TrackId};
 use test_support::{Render, Session, parity, render_native};
 
 fn set(s: &mut Session, fx: &DeviceId, param: &str, value: f64) {
@@ -40,6 +40,11 @@ fn session() -> (Session, DeviceId, TrackId) {
 
 /// A C major chord of one second (1920 ticks at 120 BPM) at the start of the arrangement.
 fn chord(s: &mut Session, track: &TrackId) {
+    chord_for(s, track, Tick(1920));
+}
+
+/// The chord held for `length` ticks, in a clip of 7680 ticks.
+fn chord_for(s: &mut Session, track: &TrackId, length: Tick) {
     let Output::Clip(clip::Output::Create { clip: c, .. }) =
         s.exec(Command::Clip(clip::Command::Create {
             track: track.clone(),
@@ -55,7 +60,7 @@ fn chord(s: &mut Session, track: &TrackId) {
         .map(|pitch| Note {
             start: Tick(0),
             pitch,
-            length: Tick(1920),
+            length,
             velocity: 100,
             cents: 0,
             chance: Note::DEFAULT_CHANCE,
@@ -272,5 +277,102 @@ fn every_parameter_at_its_bounds_renders_finite_bounded_audio_alike_on_both_targ
             r.assert_no_denormals();
             assert!(r.peak() <= 1.0, "{key} at {value}: peak {}", r.peak());
         }
+    }
+}
+
+/// A project with a lane on Cascade's `rate` (a choice) from quarter notes (bar 1) to sixteenth
+/// notes (bar 2), both points asked as straight lines, and a chord held for four seconds. With
+/// `legacy`, the lane is reopened as an older file wrote it: the points stored as `linear` (the
+/// commands now store a `step`), which the engine plays as a step all the same.
+fn division_lane(legacy: bool) -> Session {
+    let (mut s, fx, track) = session();
+    // Short notes, so that a silence separates the attacks.
+    set(&mut s, &fx, "gate", 20.0);
+    let Output::Automation(automation::Output::LaneCreate { lane }) =
+        s.exec(Command::Automation(automation::Command::LaneCreate {
+            track: Some(track.clone()),
+            master: false,
+            target: AutomationTarget::Device {
+                device: fx.clone(),
+                param: "rate".into(),
+            },
+        }))
+    else {
+        panic!("a lane")
+    };
+    // Bar 2 of 4/4 at 120 BPM is 2 s: 3840 ticks.
+    let point = |tick, value| automation::Point {
+        tick: Tick(tick),
+        value,
+        shape: Shape::Linear,
+    };
+    s.run(Command::Automation(automation::Command::PointsAdd {
+        lane: lane.clone(),
+        points: vec![point(0, 2.0), point(3840, 4.0)],
+    }));
+    if legacy {
+        let mut state = s.state().clone();
+        let stored = state.project.tracks.get_mut(&track).unwrap();
+        for p in stored
+            .automation
+            .get_mut(&lane)
+            .unwrap()
+            .points
+            .values_mut()
+        {
+            assert_eq!(p.shape, Shape::Step, "the command stores a step");
+            p.shape = Shape::Linear;
+        }
+        s = Session::from_state(state, context());
+    }
+    chord_for(&mut s, &track, Tick(7680));
+    s.run(Command::Transport(transport::Command::Play {}));
+    s.render_secs(4.5);
+    s.run(Command::Transport(transport::Command::Stop {}));
+    s.render_secs(1.0);
+    s
+}
+
+/// #984: the division changes at the first beat of bar 2, 2 s in, not before. A line that
+/// rounded would pass through the eighth note (value 3) a quarter of the way, 0.5 s in. The
+/// same natively and in WASM, for points stored as a step and for an older file's curves.
+#[test]
+fn a_division_lane_between_two_points_changes_at_the_second_point_not_before() {
+    let by_command = parity(division_lane(false).scenario());
+    by_command.assert_clean();
+    by_command.write_wav("cascade-division-lane");
+    division_changes_at_bar_2(&by_command);
+    // The older file's linear points: the same attacks, natively and in WASM.
+    let reopened = parity(division_lane(true).scenario());
+    reopened.assert_clean();
+    division_changes_at_bar_2(&reopened);
+}
+
+fn division_changes_at_bar_2(by_command: &Render) {
+    // Quarter notes up to bar 2: the attack of each, and the next one half a second later (an
+    // eighth would attack sooner).
+    for (i, at) in [0.0f32, 0.5, 1.0, 1.5].into_iter().enumerate() {
+        let found = by_command
+            .onset(0.002, (at - 0.005).max(0.0))
+            .expect("a note");
+        assert!(
+            (found - at).abs() < 0.0015,
+            "quarter {i} attacks at {found}"
+        );
+        let next = by_command.onset(0.002, at + 0.2).expect("a note");
+        let expected = at + 0.5;
+        assert!(
+            (next - expected).abs() < 0.0015,
+            "after the quarter at {at} s the next attack is at {next} s, not {expected} s"
+        );
+    }
+    // From the first beat of bar 2, sixteenth notes: 2.0, 2.125, 2.25 ...
+    for i in 0..8 {
+        let at = 2.0 + i as f32 * 0.125;
+        let found = by_command.onset(0.002, at - 0.005).expect("a note");
+        assert!(
+            (found - at).abs() < 0.0015,
+            "sixteenth {i} attacks at {found}"
+        );
     }
 }

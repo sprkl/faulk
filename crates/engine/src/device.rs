@@ -734,6 +734,10 @@ pub enum Unit {
     Octaves,
 }
 
+/// The widest range (`max - min`) of an integer parameter that still counts as a choice among
+/// a few options ([`ParamDescriptor::is_discrete`], #984).
+pub const MAX_DISCRETE_SPAN: f64 = 15.0;
+
 /// How a control maps its travel to the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
@@ -774,6 +778,21 @@ pub struct ParamDescriptor {
 }
 
 impl ParamDescriptor {
+    /// Whether the parameter takes only whole options, never a value in between (#984): a
+    /// choice (it names its values), or an integer (a plain number moving by a whole step or
+    /// more over a handful of options, at most [`MAX_DISCRETE_SPAN`] apart, such as an octave
+    /// count). A percentage or another unit moving by 1, and a wide integer heard as a
+    /// quantity (a velocity from 1 to 127, a seed), is continuous: a ramp over it means
+    /// something. An automation lane of such a parameter
+    /// holds each point's value until the next one, whatever the curve of the point
+    /// (`crate::automation::Knob::Steps`).
+    pub fn is_discrete(&self) -> bool {
+        !self.values.is_empty()
+            || (self.unit == Unit::None
+                && self.step >= 1.0
+                && self.max - self.min <= MAX_DISCRETE_SPAN)
+    }
+
     /// A value as the device applies it: `None` when not finite, else clamped to the range
     /// and rounded to the step.
     pub fn sanitize(&self, value: f32) -> Option<f32> {
