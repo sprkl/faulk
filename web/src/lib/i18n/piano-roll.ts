@@ -40,6 +40,11 @@ export const pianoRoll = defineFeature(
     'pianoRoll.loopHint': 'Loop the whole clip. Drag on the ruler to loop a part of it.',
     'pianoRoll.others': 'Others',
     'pianoRoll.othersHint': 'Show the notes of the other tracks at the same time range, as outlines. They cannot be edited.',
+    'pianoRoll.follow': 'Follow',
+    'pianoRoll.followHint':
+      'The view follows the play position in the clip and turns the page, at each pass of its loop. Scrolling by hand stops it; Play or this button starts it again.',
+    'pianoRoll.playheadBefore': 'The play position is before the visible part of the clip.',
+    'pianoRoll.playheadAfter': 'The play position is after the visible part of the clip.',
     'pianoRoll.delete': 'Delete',
     'pianoRoll.edit': 'Edit the selected notes',
     'pianoRoll.duplicate': 'Duplicate',
@@ -255,6 +260,11 @@ export const pianoRoll = defineFeature(
     'pianoRoll.loopHint': 'Boucle sur tout le clip. Glisse sur la règle pour boucler une partie.',
     'pianoRoll.others': 'Autres',
     'pianoRoll.othersHint': 'Affiche en contour les notes des autres pistes sur la même plage de temps. Elles ne se modifient pas.',
+    'pianoRoll.follow': 'Suivre',
+    'pianoRoll.followHint':
+      'La vue suit la position de lecture dans le clip et tourne la page, à chaque passage de sa boucle. Faire défiler à la main l’arrête ; Lecture ou ce bouton la relance.',
+    'pianoRoll.playheadBefore': 'La position de lecture est avant la partie visible du clip.',
+    'pianoRoll.playheadAfter': 'La position de lecture est après la partie visible du clip.',
     'pianoRoll.delete': 'Supprimer',
     'pianoRoll.edit': 'Modifier les notes sélectionnées',
     'pianoRoll.duplicate': 'Dupliquer',

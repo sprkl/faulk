@@ -45,6 +45,7 @@
     zoomAt,
     type View,
   } from '../../lib/components/timegrid/grid'
+  import { PAGE_LEAD, isScrollKey, isScrollWheel, pageTo } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import { arrangementShortcut, isTextTarget, lengthenShortcut, repeatShortcut } from '../../lib/keyboard'
   import { ARRANGEMENT_GESTURES } from '../../lib/palette-gestures'
@@ -674,17 +675,12 @@
 
   // --- following the play position, the scrollbar and the zoom -----------------------------------------
   const totalTicks = $derived(totalTicksOf(totalBars, meter))
-  /** Share of the window kept before the play position when the view turns the page. */
-  const PAGE_LEAD = 0.05
   const ZOOM_STEP = 1.25
 
   /** Brings the play position into the window, as a page: it lands near the left edge. Does nothing while it is visible. */
   function showPosition() {
-    const tick = shownTick
-    if (tick === null || stageW === 0) return
-    const [from, to] = visibleRange(shown, stageW)
-    if (tick >= from && tick <= to) return
-    view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
+    const next = pageTo(shown, shownTick, stageW, totalTicks)
+    if (next) view = next
   }
   $effect(() => {
     void shownTick
@@ -743,7 +739,16 @@
   /** The tick the playhead stands on: a jump not reported yet, else the report's, else the start. */
   const headTick = () => Math.max(0, jumpedTo ?? shownTick ?? 0)
   function addMarkerHere() {
-    run(addMarker(barFloorOf(meter, headTick())))
+    void placeMarker(barFloorOf(meter, headTick()))
+  }
+  /** Adds a marker at a tick, says its name and where it stands (#1082). Returns the new marker's id (the caller puts the keyboard on it), or null when refused. */
+  function placeMarker(at: number): string | null {
+    const before = new Set(markers.map((m) => m.id))
+    if (!run(addMarker(at))) return null
+    const added = markers.find((m) => !before.has(m.id))
+    const where = barBeat(at)
+    if (added) announce(t(where.beat === 1 ? 'arrangement.saidMarkerPlaced' : 'arrangement.saidMarkerPlacedBeat', { name: added.name, ...where }))
+    return added?.id ?? null
   }
   /** Puts the playhead on a tick (`transport.seek`); the next marker jump starts from there even before the engine reports it. */
   function placeHead(tick: number) {
@@ -820,7 +825,9 @@
   /** Removes a marker from its key or its menu: the keyboard goes to the neighbouring marker, else to the time grid. */
   function removeMarkerFocused(marker: MarkerView) {
     const next = neighbourMarker(marker)
-    if (run(deleteMarker(marker.id))) void focusMarker(next)
+    if (!run(deleteMarker(marker.id))) return
+    announce(t('arrangement.saidMarkerRemoved', { name: marker.name }))
+    void focusMarker(next)
   }
   /** Puts the playhead on a marker, as a click on it does. */
   function goToMarker(marker: MarkerView) {
@@ -1037,10 +1044,8 @@
           label: t('arrangement.addMarkerHere'),
           detail: positionText(t, meter, at),
           run: () => {
-            const before = new Set(markers.map((m) => m.id))
-            if (!run(addMarker(at))) return
-            announce(t('arrangement.saidMarkerAdded', barBeat(at)))
-            void focusMarker(markers.find((m) => !before.has(m.id))?.id ?? null)
+            const id = placeMarker(at)
+            if (id !== null) void focusMarker(id)
           },
         },
         {
@@ -1402,11 +1407,10 @@
       // The arrows on a clip's cell move between clips: the view moves only when the clip is out of sight (`focusItem`).
       // The same on the ruler's items: they walk between items, and the view moves only to reveal one (`focusRuler`).
       if ((event.target as Element | null)?.closest?.('[data-block],[data-ruler]')) return
-      if (!event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) follow = false
+      if (isScrollKey(event)) follow = false
       return
     }
-    if (event.ctrlKey || event.metaKey) return
-    if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) follow = false
+    if (isScrollWheel(event)) follow = false
   }
 
   let grid: ReturnType<typeof TimeGrid> | undefined = $state()

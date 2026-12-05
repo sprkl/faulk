@@ -5643,6 +5643,12 @@ at?: (string | null)
  */
 count: number
 /**
+ * The value `value` replaced, for the changes that say both (#1082): a volume in dB
+ * (silence is the lowest gain, -96) and a pan. A group of such changes of one object
+ * keeps the first one's `from` and the last one's `value`.
+ */
+from?: (number | null)
+/**
  * Their names, distinct, in the order met (at most [`MAX_NAMES`]): a track, a clip, a
  * device, a scene. Empty for objects without a name (notes, points).
  */
