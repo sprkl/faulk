@@ -88,8 +88,10 @@ export function valueLabel(ref: ParamRef, value: number, t: T): string {
 /** A gain as the history writes it: one decimal at most, a true minus sign, "−∞" for silence (the lowest gain). */
 function gainText(gainDb: number, t: T): string {
   if (gainDb <= MIN_GAIN_DB) return '−∞'
-  const text = String(Math.abs(Math.round(gainDb * 10) / 10)).replace('.', t('history.time.decimal'))
-  return gainDb < 0 && Number.parseFloat(text) !== 0 ? `−${text}` : text
+  const rounded = Math.round(gainDb * 10) / 10
+  const text = String(Math.abs(rounded)).replace('.', t('history.time.decimal'))
+  // The sign comes from the number, never from the localised text ("0,5" does not parse as 0.5).
+  return rounded < 0 ? `−${text}` : text
 }
 
 /** What a mixer parameter went from and to ("−7 → −9 dB", "C → L30"): the fader's and the pan knob's own words. */

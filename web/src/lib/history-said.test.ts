@@ -117,6 +117,25 @@ describe('undo and redo in words (#494)', () => {
     expect(fr.said).toEqual(['Annulé : Volume de Vocals : −9,3 → −∞ dB', 'Annulé : Volume de Vocals : −7 → −9 dB'])
   })
 
+  it('keeps the minus sign of a small gain in French (#1082)', () => {
+    const subject = {
+      count: 1,
+      objects: ['Chant'],
+      within: [],
+      unnamed: [],
+      within_unnamed: [],
+      param: { kind: null, device: null, key: 'gain' },
+      from: -0.5,
+      value: -2,
+    }
+    const fr = announcer('fr')
+    runHistory(host([{ ...entry(1, 'mixer.set_volume'), subject }], []), fr, 'undo')
+    expect(fr.said).toEqual(['Annulé : Volume de Chant : −0,5 → −2 dB'])
+    const en = announcer()
+    runHistory(host([{ ...entry(1, 'mixer.set_volume'), subject: { ...subject, from: -0.04 } }], []), en, 'undo')
+    expect(en.said).toEqual(['Undone: Volume of Chant: 0 → −2 dB'])
+  })
+
   it('says the master volume and pan, and a pan, before and after in both languages (#1082)', () => {
     const master = (key: string, from: number, value: number) => ({
       count: 0,
