@@ -475,7 +475,8 @@ export function lastPassCut(block: Block): boolean {
   const { start, end } = cycleOf(block)
   const first = end - clipPosition(block, block.offset)
   const span = end - start
-  if (span <= 0 || first <= 0 || block.length <= first) return false
+  // A first pass that starts inside the content is itself partial: the sentence "N times, then part of it again" would not be true.
+  if (span <= 0 || first <= 0 || first < span || block.length <= first) return false
   return (block.length - first) % span !== 0
 }
 
