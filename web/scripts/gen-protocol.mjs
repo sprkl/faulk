@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process'
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { compile } from 'json-schema-to-typescript'
+import { withTargetLock } from './target-lock.mjs'
 import { commandCatalog } from './command-catalog.mjs'
 import { mergeRoots } from './schema-merge.mjs'
 import { checkSchemaSize } from './schema-size.mjs'
@@ -13,13 +14,20 @@ const root = fileURLToPath(new URL('../..', import.meta.url))
 const out = fileURLToPath(new URL('../src/lib/generated/', import.meta.url))
 const cargo = process.env.CARGO ?? 'cargo'
 
-const json = execFileSync(cargo, ['run', '-q', '-p', 'protocol', '--bin', 'export-schema'], {
-  cwd: root,
-  encoding: 'utf8',
-  // Above the 1 MB default of execFileSync since the clip commands; far above the cap of
-  // `schema-size.mjs`, so that an oversized bundle reaches the check and its message.
-  maxBuffer: 256 * 1024 * 1024,
-})
+// `cargo run` builds, then executes the binary it leaves at one fixed path of the target directory: two runs
+// building into one directory (a shared CARGO_TARGET_DIR, #1115) hold the lock of the WASM builds around both steps.
+const targetDir = JSON.parse(
+  execFileSync(cargo, ['metadata', '--no-deps', '--format-version', '1'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }),
+).target_directory
+const json = withTargetLock(targetDir, () =>
+  execFileSync(cargo, ['run', '-q', '-p', 'protocol', '--bin', 'export-schema'], {
+    cwd: root,
+    encoding: 'utf8',
+    // Above the 1 MB default of execFileSync since the clip commands; far above the cap of
+    // `schema-size.mjs`, so that an oversized bundle reaches the check and its message.
+    maxBuffer: 256 * 1024 * 1024,
+  }),
+)
 const bundle = JSON.parse(json)
 const schemaText = JSON.stringify(bundle, null, 2) + '\n'
 // Refused before writing: the file is committed, and GitHub refuses a file over 100 MB (#559).

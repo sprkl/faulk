@@ -31,6 +31,7 @@ export const SHORTCUT_SCOPES = [
   'grid',
   'control.slider',
   'control.tempo',
+  'device.presets',
 ] as const
 export type ShortcutScope = (typeof SHORTCUT_SCOPES)[number]
 
@@ -85,6 +86,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', '3'],
         ],
       },
+      { label: 'shortcut.presetList', scope: 'device.presets', chords: [['Enter']] },
       { label: 'shortcut.panel', chords: [['Alt', 'M']] },
       { label: 'shortcut.tap', chords: [['Alt', 'T']] },
       { label: 'shortcut.browser', chords: [['Alt', 'B']] },

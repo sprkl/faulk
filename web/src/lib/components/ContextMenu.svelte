@@ -14,13 +14,14 @@
    * right. It only reports the pick: the owner's `run` sends the command.
    */
   import { onMount, tick } from 'svelte'
-  import { clampMenu, nextEnabled, type MenuItem } from '../context-menu'
+  import { clampMenu, nextEnabled, typeaheadIndex, type MenuItem } from '../context-menu'
 
   let {
     x,
     y,
     items,
     label,
+    typeahead = false,
     testid = 'context-menu',
     onclose,
   }: {
@@ -28,6 +29,7 @@
     y: number
     items: readonly MenuItem[]
     label?: string
+    typeahead?: boolean
     testid?: string
     onclose: () => void
   } = $props()
@@ -38,7 +40,14 @@
   let buttons = $state<HTMLButtonElement[]>([])
   let opener: Element | null = null
 
-  const first = () => nextEnabled(items, -1, 1)
+  const first = () => {
+    // A list that stands on an entry (the preset a device shows) opens on it.
+    const checked = items.findIndex((i) => i.checked && !i.disabled)
+    return checked >= 0 ? checked : nextEnabled(items, -1, 1)
+  }
+  /** The letters typed in quick succession (a list to choose from). */
+  let typed = ''
+  let typedAt = 0
 
   onMount(() => {
     // A second list opened from the first one inherits its opener: the focus was on the first menu's entry.
@@ -112,8 +121,18 @@
         // Leaves the menu like any popup; the key keeps its own move.
         close(true)
         return
-      default:
+      default: {
+        // A letter goes to the entry that starts with it; the page behind does not play a note.
+        if (!typeahead || event.key.length !== 1 || event.ctrlKey || event.altKey || event.metaKey || event.code === 'Space') return
+        const now = performance.now()
+        typed = now - typedAt < 800 ? typed + event.key : event.key
+        typedAt = now
+        event.preventDefault()
+        event.stopPropagation()
+        const found = typeaheadIndex(items, current, typed)
+        if (found >= 0) buttons[found]?.focus()
         return
+      }
     }
     // The menu holds the keys it uses: the page behind does not scroll or move a note.
     event.preventDefault()
@@ -141,14 +160,20 @@
     {#if item.separator && i > 0}<div class="sep" role="separator"></div>{/if}
     <button
       bind:this={buttons[i]}
-      role="menuitem"
+      role={item.checked === undefined ? 'menuitem' : 'menuitemradio'}
+      aria-checked={item.checked === undefined ? undefined : item.checked}
+      data-checked={item.checked === true ? 'true' : undefined}
       type="button"
       disabled={item.disabled}
       data-testid={item.testid ?? `ctx-${item.id}`}
       onclick={() => pick(item)}
     >
       <span class="entry-label"
-        >{#if item.swatch}<span class="swatch" style:background={item.swatch} aria-hidden="true"></span>{/if}{item.label}</span
+        >{#if item.checked !== undefined}<span class="mark" aria-hidden="true">{item.checked ? '✓' : ''}</span>{/if}{#if item.swatch}<span
+            class="swatch"
+            style:background={item.swatch}
+            aria-hidden="true"
+          ></span>{/if}{item.label}</span
       >
       {#if item.detail}<span class="detail">{item.detail}</span>{:else if item.shortcut}<kbd>{item.shortcut}</kbd>{/if}
     </button>
@@ -195,6 +220,11 @@
     display: inline-flex;
     align-items: center;
     gap: var(--fk-space-2);
+  }
+  .mark {
+    display: inline-block;
+    width: 1em;
+    text-align: center;
   }
   .swatch {
     width: 10px;

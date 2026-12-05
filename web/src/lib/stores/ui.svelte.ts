@@ -208,8 +208,8 @@ export class UiStore {
     this.openMenuAt(event.clientX, event.clientY, items, label)
   }
   /** Opens a menu at a point, in place of the one that is open (a menu whose entry leads to a second list). */
-  openMenuAt(x: number, y: number, items: readonly MenuItem[], label?: string) {
-    this.contextMenu = items.length === 0 ? null : { x, y, items, label }
+  openMenuAt(x: number, y: number, items: readonly MenuItem[], label?: string, options?: { typeahead?: boolean }) {
+    this.contextMenu = items.length === 0 ? null : { x, y, items, label, typeahead: options?.typeahead }
   }
   closeMenu() {
     this.contextMenu = null
