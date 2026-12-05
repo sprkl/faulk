@@ -20,6 +20,7 @@ import {
   lengthenShortcut,
   paletteShortcut,
   repeatShortcut,
+  rowHeightShortcut,
   saveShortcut,
   spaceTogglesTransport,
   trackFocusOrigin,
@@ -926,6 +927,54 @@ describe('the lettered Alt shortcuts follow the character of the layout (#1090)'
     ]) {
       bindMnemonicKeys(layout)
       expect(new Set(MNEMONIC_LETTERS.map(mnemonicCode)).size).toBe(MNEMONIC_LETTERS.length)
+    }
+  })
+})
+
+describe('the piano roll row height keys (#1102)', () => {
+  const key = (code: string, mods: Record<string, unknown> = {}) =>
+    ({ code, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null, ...mods }) as unknown as KeyboardEvent
+  afterEach(() => bindMnemonicKeys(null))
+
+  it('makes the rows taller on Alt+Equal and shorter on Alt+Minus, by position', () => {
+    expect(rowHeightShortcut(key('Equal'))).toBe(1)
+    expect(rowHeightShortcut(key('Minus'))).toBe(-1)
+    // A held key goes on, as the track height's does.
+    expect(rowHeightShortcut(key('Equal', { repeat: true }))).toBe(1)
+  })
+
+  it('wants Alt alone, and reads nothing else', () => {
+    for (const mods of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      expect(rowHeightShortcut(key('Equal', mods)), JSON.stringify(mods)).toBeNull()
+      expect(rowHeightShortcut(key('Minus', mods)), JSON.stringify(mods)).toBeNull()
+    }
+    for (const code of ['KeyM', 'Period', 'Comma', 'BracketLeft', 'Digit1', 'NumpadAdd']) expect(rowHeightShortcut(key(code)), code).toBeNull()
+  })
+
+  it('does nothing in a text field', () => {
+    const field = document.createElement('input')
+    field.type = 'text'
+    expect(rowHeightShortcut(key('Equal', { target: field }))).toBeNull()
+  })
+
+  it('is never a lettered shortcut: a letter a layout puts on those keys keeps its position', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['Minus', 'm'],
+        ['Equal', 'z'],
+      ]),
+    )
+    expect(mnemonicCode('M')).toBe('KeyM')
+    expect(mnemonicCode('Z')).toBe('KeyZ')
+  })
+
+  it('shares no key with the arrangement or the layout shortcuts', () => {
+    for (const code of ['Equal', 'Minus']) {
+      expect(arrangementShortcut(key(code)), code).toBeNull()
+      expect(layoutShortcut(key(code)), code).toBeNull()
+      expect(generateShortcut(key(code)), code).toBe(false)
+      expect(placementShortcut(key(code)), code).toBe(false)
+      expect(selectBarShortcut(key(code)), code).toBe(false)
     }
   })
 })

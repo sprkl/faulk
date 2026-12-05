@@ -313,6 +313,24 @@ describe('the lettered Alt shortcuts are named by their letter, never by the key
     expect(lettered).toEqual([])
     expect(find('shortcut.trackTaller').chords).toEqual([['Alt', 'Period']])
   })
+  it('writes the row height keys as the keys carry them, by position (#1102)', () => {
+    const chords = find('shortcut.noteRows').chords
+    expect(chords).toEqual([
+      ['Alt', 'Minus'],
+      ['Alt', 'Equal'],
+    ])
+    expect(chords.map((c) => chordLabels(c, false, null))).toEqual([
+      ['Alt', '-'],
+      ['Alt', '='],
+    ])
+    // On a layout that has other characters there, the key is named as it is read.
+    const map = new Map([
+      ['Minus', ')'],
+      ['Equal', '='],
+    ])
+    expect(chordLabels(['Alt', 'Minus'], false, map)).toEqual(['Alt', ')'])
+    expect(chordLabels(['Alt', 'Minus'], true, null)).toEqual(['Option', '-'])
+  })
 })
 
 describe('the registry has no two shortcuts on one chord in one scope (#109)', () => {

@@ -152,6 +152,8 @@ const RESERVED_CODES: ReadonlySet<string> = new Set([
   'Comma',
   'BracketLeft',
   'BracketRight',
+  'Minus',
+  'Equal',
   'PageUp',
   'PageDown',
   ...'0123456789'.split('').map((d) => `Digit${d}`),
@@ -422,6 +424,18 @@ export const selectBarShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' 
   timeSelection(event, mnemonicCode('R'))
 export const selectChordShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
   timeSelection(event, mnemonicCode('C'))
+
+/**
+ * The piano roll's row height (#1102): Alt+Equal makes the rows taller, Alt+Minus shorter (1 or -1; the keys of the plus and the
+ * minus signs, by position, as the arrangement's Alt+Period and Alt+Comma make its tracks taller and shorter). Alt alone (never a bare
+ * key), nothing from a text field; a held key goes on, as the track height's does. Playing ignores every Alt event (`ignoreKeyEvent`).
+ */
+export function rowHeightShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 1 | -1 | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTextTarget(event.target)) return null
+  return ROW_HEIGHT_CODES[event.code] ?? null
+}
+/** The codes of `rowHeightShortcut`, always with Alt (so not bare shortcuts). */
+const ROW_HEIGHT_CODES: Readonly<Record<string, 1 | -1>> = { Equal: 1, Minus: -1 }
 
 /** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
