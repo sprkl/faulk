@@ -234,6 +234,29 @@ export function parseBarBeat(text: string, m: Meterish): number | null {
 }
 
 /**
+ * Why a "Go to" text names a beat its bar does not have (#1084): a bar and a beat where the beat is past the beats of that bar's
+ * signature (bar 64 in 2/4 has 2). `null` for anything else, which `parseBarBeat` reads or the general message covers.
+ */
+export function gotoShortBar(text: string, m: Meterish): { bar: number; beats: number } | null {
+  const found = /^(\d{1,6})[.,:](\d{1,3})(?:[.,:](\d{1,3}))?$/.exec(text.trim())
+  if (!found) return null
+  const bar = Number(found[1])
+  if (bar < 1 || bar > MAX_GOTO_BAR) return null
+  const beats = signatureAt(m, barStartOf(m, bar - 1)).numerator
+  return Number(found[2]) > beats ? { bar, beats } : null
+}
+
+/** The signature a field's text means, "6/8" (a slash, a space or a dot between), or `null` when it is none: numerator 1 to 32, denominator a power of two to 32. */
+export function parseSignature(text: string): Signature | null {
+  const found = /^(\d{1,3})\s*[/\s.]\s*(\d{1,3})$/.exec(text.trim())
+  if (!found) return null
+  const numerator = parseNumerator(found[1]!)
+  const denominator = Number(found[2])
+  if (numerator === null || !(DENOMINATORS as readonly number[]).includes(denominator)) return null
+  return { numerator, denominator }
+}
+
+/**
  * The tick an "end at" field's text means (#1105: "Lengthen to"): `N` is the end of bar N and `N.B` the end of beat B of bar N
  * (B from 1 to that bar's beats; a dot, a comma or a colon between them, as "Go to" reads its text). One rule of end for what
  * is typed and what is read ("bars 45 to 48", "bar 45 beat 1 to 48 beat 3"), the one of the piano roll's "Repeat until": the
