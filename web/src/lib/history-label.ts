@@ -6,6 +6,7 @@
  */
 import { DEVICES, type ParamRef, type Subject } from './generated/protocol'
 import { formatValue, isChoice, labelKey, snap } from './devices'
+import { formatPan, MIN_GAIN_DB } from './project/tracks'
 import { COMMAND_LABEL_PREFIX, PHRASE_PREFIX } from './i18n/history'
 import { messages, type MessageKey } from './i18n/app'
 
@@ -84,6 +85,19 @@ export function valueLabel(ref: ParamRef, value: number, t: T): string {
   return formatValue(param, snap(param, value))
 }
 
+/** A gain as the history writes it: one decimal at most, a true minus sign, "−∞" for silence (the lowest gain). */
+function gainText(gainDb: number, t: T): string {
+  if (gainDb <= MIN_GAIN_DB) return '−∞'
+  const text = String(Math.abs(Math.round(gainDb * 10) / 10)).replace('.', t('history.time.decimal'))
+  return gainDb < 0 && Number.parseFloat(text) !== 0 ? `−${text}` : text
+}
+
+/** What a mixer parameter went from and to ("−7 → −9 dB", "C → L30"): the fader's and the pan knob's own words. */
+export function changeLabel(ref: ParamRef, from: number, value: number, t: T): string {
+  if (ref.key === 'gain') return `${gainText(from, t)} → ${gainText(value, t)} dB`
+  return `${formatPan(from)} → ${formatPan(value)}`
+}
+
 /** The generic label of a command: its translated `history.cmd.<name>`, else its name in words. */
 export function generic(name: string, t: T): string {
   const key = COMMAND_LABEL_PREFIX + name
@@ -144,7 +158,9 @@ function phrase(name: string, subject: Subject | null | undefined, t: T): string
   const switched = subject.on == null ? null : `${PHRASE_PREFIX}${name}.${subject.on ? 'on' : 'off'}`
   // A parameter named with its value, or alone when the entry holds several values (a drag, a group).
   const valued = subject.param ? `${PHRASE_PREFIX}${name}.${subject.value != null ? 'value' : 'param'}` : null
-  const key = switched && has(switched) ? switched : valued && has(valued) ? valued : `${PHRASE_PREFIX}${name}`
+  // A mixer change says the value before and the value after (#1082).
+  const changed = subject.param && subject.from != null && subject.value != null ? `${PHRASE_PREFIX}${name}.change` : null
+  const key = switched && has(switched) ? switched : changed && has(changed) ? changed : valued && has(valued) ? valued : `${PHRASE_PREFIX}${name}`
   if (!has(key)) return null
   const text = messages.en[key]
   if (text.includes('{to}') && subject.to == null) return null
@@ -163,5 +179,6 @@ function phrase(name: string, subject: Subject | null | undefined, t: T): string
     lane: lane && param ? [paramPath(param, t), ...(around.length > 0 ? [list(around)] : [])].join(', ') : '',
     param: param ? paramLabel(param, t) : '',
     value: param && subject.value != null ? valueLabel(param, subject.value, t) : '',
+    change: param && subject.from != null && subject.value != null ? changeLabel(param, subject.from, subject.value, t) : '',
   })
 }

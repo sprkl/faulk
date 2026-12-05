@@ -37273,6 +37273,14 @@
               "minimum": 0,
               "type": "integer"
             },
+            "from": {
+              "description": "The value `value` replaced, for the changes that say both (#1082): a volume in dB\n(silence is the lowest gain, -96) and a pan. A group of such changes of one object\nkeeps the first one's `from` and the last one's `value`.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
             "objects": {
               "description": "Their names, distinct, in the order met (at most [`MAX_NAMES`]): a track, a clip, a\ndevice, a scene. Empty for objects without a name (notes, points).",
               "items": {

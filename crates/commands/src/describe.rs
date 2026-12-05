@@ -47,6 +47,10 @@ pub struct Subject {
     /// The value a parameter was set to, in the unit the device declares; for inserted
     /// time, its length in bars of the signature in force before its position.
     pub value: Option<f64>,
+    /// The value `value` replaced, for the changes that say both (#1082): a volume in dB
+    /// (silence is the lowest gain, -96) and a pan. A group of such changes of one object
+    /// keeps the first one's `from` and the last one's `value`.
+    pub from: Option<f64>,
     /// Where a time edit happened (#978), as a position in bars and beats the way the page
     /// types it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the
     /// command: the start of the inserted time or of the deleted range (whose end is `to`).
@@ -109,6 +113,11 @@ impl Subject {
         self
     }
 
+    fn from(mut self, from: f64) -> Self {
+        self.from = Some(from);
+        self
+    }
+
     fn on(mut self, on: bool) -> Self {
         self.on = Some(on);
         self
@@ -127,7 +136,17 @@ impl Subject {
     /// Joins a later command of the same name into this subject (an entry of a history
     /// group): counts add up, names gather, a switch or a value is kept only when both agree.
     pub fn merge(&mut self, other: &Subject) {
-        self.count = self.count.saturating_add(other.count);
+        // A gesture on one object (a fader drag) reads from where it started to where it ended.
+        let span = self.from.is_some()
+            && other.from.is_some()
+            && self.param == other.param
+            && self.objects == other.objects
+            && self.unnamed == other.unnamed;
+        let last = other.value;
+        // The same object again is still one object: a drag of one fader names one track.
+        if !span {
+            self.count = self.count.saturating_add(other.count);
+        }
         for name in &other.objects {
             push_name(&mut self.objects, name);
         }
@@ -153,8 +172,13 @@ impl Subject {
         if self.param != other.param {
             self.param = None;
         }
-        if self.value != other.value {
-            self.value = None;
+        if span {
+            self.value = last;
+        } else {
+            if self.value != other.value {
+                self.value = None;
+            }
+            self.from = None;
         }
     }
 }
@@ -301,6 +325,25 @@ fn device_param(p: &Project, id: &DeviceId, key: &str) -> Option<ParamRef> {
     })
 }
 
+/// A mixer parameter (`gain` or `pan`), which no device holds.
+fn mixer_param(key: &str) -> ParamRef {
+    ParamRef {
+        kind: None,
+        device: None,
+        key: key.to_owned(),
+    }
+}
+
+/// A gain for a subject: silence (`-inf`) is the lowest gain a command accepts, so that it
+/// stays a number.
+fn gain_value(gain_db: f64) -> f64 {
+    if gain_db.is_finite() {
+        gain_db
+    } else {
+        project::MIN_GAIN_DB
+    }
+}
+
 /// What an automation lane drives.
 fn target_param(p: &Project, target: &project::AutomationTarget) -> Option<ParamRef> {
     match target {
@@ -377,9 +420,38 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             _ => None,
         },
         Command::Mixer(c) => match c {
-            mx::Command::SetVolume { track: id, .. } | mx::Command::SetPan { track: id, .. } => {
-                Some(Subject::one(track(p, id), None))
+            mx::Command::SetVolume {
+                track: id, gain_db, ..
+            } => {
+                let from = p.tracks.get(id)?.mixer.gain_db;
+                Some(
+                    Subject::one(track(p, id), None)
+                        .param(Some(mixer_param("gain")))
+                        .from(gain_value(from))
+                        .value(gain_value(gain_db.unwrap_or(f64::NEG_INFINITY))),
+                )
             }
+            mx::Command::SetPan { track: id, pan } => {
+                let from = p.tracks.get(id)?.mixer.pan;
+                Some(
+                    Subject::one(track(p, id), None)
+                        .param(Some(mixer_param("pan")))
+                        .from(from)
+                        .value(*pan),
+                )
+            }
+            mx::Command::SetMasterVolume { gain_db } => Some(
+                Subject::default()
+                    .param(Some(mixer_param("gain")))
+                    .from(gain_value(p.master.gain_db))
+                    .value(gain_value(gain_db.unwrap_or(f64::NEG_INFINITY))),
+            ),
+            mx::Command::SetMasterPan { pan } => Some(
+                Subject::default()
+                    .param(Some(mixer_param("pan")))
+                    .from(p.master.pan)
+                    .value(*pan),
+            ),
             mx::Command::SetMute { track: id, mute } => {
                 Some(Subject::one(track(p, id), None).on(*mute))
             }
