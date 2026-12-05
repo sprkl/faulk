@@ -113,6 +113,10 @@
     {#each tabs as tab (tab.id)}
       <button aria-pressed={ui.panel === tab.id} data-testid="panel-{tab.id}" onclick={() => ui.showPanel(tab.id)}>{ui.t(tab.label)}</button>
     {/each}
+    <!-- What the shown view puts in the tab bar (the piano roll's zoom, #1102). -->
+    {#if ui.panelTools && !collapsed}
+      <div class="tools" data-testid="panel-tools">{@render ui.panelTools()}</div>
+    {/if}
     <!-- Step entry armed with no clip to write into (#916): the roll's button is not on screen, so the panel says it. -->
     {#if ui.stepEntry && !ui.stepWriting}
       <span class="armed" data-testid="panel-step-armed" title={ui.t(engine.started ? 'panel.stepArmedHint' : 'panel.stepArmedMuteHint')}
@@ -214,6 +218,13 @@
   button[aria-pressed='true'] {
     background: var(--fk-surface-2);
     color: var(--fk-text);
+  }
+  .tools {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--fk-space-2) var(--fk-space-3);
+    margin-left: var(--fk-space-3);
   }
   .armed {
     align-self: center;

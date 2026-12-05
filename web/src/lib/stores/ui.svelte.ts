@@ -1,3 +1,4 @@
+import type { Snippet } from 'svelte'
 import type { Note } from '../generated/protocol'
 import { defaultLang, LANG_STORAGE_KEY, type Lang, type MessageKey, translate } from '../i18n/index'
 import type { MainViewId, PanelViewId } from '../../views/registry'
@@ -99,6 +100,11 @@ export class UiStore {
    * so the roll reports it and the panel's minimum grows by it, which keeps an octave of rows whatever the font. 0 when the roll is not shown.
    */
   rollToolbarExtra = $state(0)
+  /**
+   * What the view shown in the bottom panel puts in the panel's tab bar (#1102): the piano roll's zoom, which would otherwise wrap its
+   * toolbar onto another row and take it from the notes. Set by the view while it is shown, null otherwise.
+   */
+  panelTools = $state.raw<Snippet | null>(null)
   /** The bottom panel is folded to its tabs. */
   panelCollapsed = $state(read(COLLAPSED_KEY) === '1')
   /** The bottom panel takes all the room it may (session state, not kept): one key toggles it. */

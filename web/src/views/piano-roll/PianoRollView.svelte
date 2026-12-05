@@ -33,7 +33,18 @@
   import { clipLengthText, lengthText as gestureLength, positionText, snapText } from '../../lib/gesture-label'
   import type { MenuItem } from '../../lib/context-menu'
   import { chordText, positionKey, stepKeyParams, withShortcut } from '../../lib/shortcuts'
-  import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
+  import {
+    DEFAULT_PX_PER_TICK,
+    MAX_PX_PER_TICK,
+    ROLL_SNAP_SETTINGS,
+    clampView,
+    minPxPerTick,
+    snapStep,
+    snapTick,
+    xToTick,
+    zoomAt,
+    type View,
+  } from '../../lib/components/timegrid/grid'
   import { isScrollKey, isScrollWheel, pageTo, sideOf } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import {
@@ -42,6 +53,7 @@
     isTextTarget,
     noteForKey,
     placementShortcut,
+    rowHeightShortcut,
     playsNote,
     QUANTIZE_CODE,
     repeatShortcut,
@@ -86,10 +98,12 @@
     type MidiClip,
   } from './clips'
   import { drawKeys, drawLane, drawRoll } from './draw'
+  import { fitRows, fitTime, parseRowHeight, soundsKey, stepRowHeight, wholeClip, zoomRowsAt } from './zoom'
   import { pitchClasses, scaleAt, usesFlats } from '../../lib/scale'
   import {
-    DEFAULT_ROW_HEIGHT,
     DEFAULT_VELOCITY,
+    MAX_ROW_HEIGHT,
+    MIN_ROW_HEIGHT,
     acceptable,
     DRAW_LENGTHS,
     parseDrawLength,
@@ -165,7 +179,6 @@
   /** The keyboard column of a drum kit, wide enough for the names of its sounds. */
   const NAMED_KEYS_WIDTH = 96
   const LANE_HEIGHT = 56
-  const ROW = DEFAULT_ROW_HEIGHT
 
   type Tool = 'draw' | 'select'
   type Gesture =
@@ -288,9 +301,11 @@
   const snap = $derived(project.snap.piano_roll)
   $effect(() => ui.remember('piano-roll-tool', tool))
   // Zoom and scroll of the clip come back when the panel returns to the roll (it is torn down when another tab is shown).
-  const left = ui.recall<{ clip: string | null; view: View; scrollY: number }>('piano-roll')
+  // The height of the rows is that zoom too (#1102): the roll is built again with the height it had.
+  const left = ui.recall<{ clip: string | null; view: View; scrollY: number; rowHeight?: number }>('piano-roll')
   let view = $state<View>(left?.view ?? { pxPerTick: DEFAULT_PX_PER_TICK, scrollTick: 0 })
   let scrollY = $state(left?.scrollY ?? 0)
+  let rowHeight = $state(parseRowHeight(left?.rowHeight))
   let stageW = $state(0)
   let stageH = $state(0)
   let laneH = $state(LANE_HEIGHT)
@@ -319,7 +334,7 @@
   const drawing = $derived(drawStep(snap === 'auto', step))
   /** The length of the next note written by a click or Enter (#623): the "Length" field, or with "Snap" the step and the last length. */
   const nextLength = $derived(writeLength(drawLength, lastLength, drawing, bar))
-  const layout = $derived<Layout>({ rowHeight: ROW, scrollY: clampScrollY(scrollY, stageH, { rowHeight: ROW, top: RULER_HEIGHT }), top: RULER_HEIGHT })
+  const layout = $derived<Layout>({ rowHeight, scrollY: clampScrollY(scrollY, stageH, { rowHeight, top: RULER_HEIGHT }), top: RULER_HEIGHT })
   const chosenNotes = $derived(picked.size === 0 ? [] : notes.filter((n) => picked.has(noteKey(n))))
   const chosenKeys = $derived<ReadonlySet<string>>(new Set(chosenNotes.map(noteKey)))
   // What the command palette fills its forms with (#926): the open clip and the notes selected in it.
@@ -474,6 +489,7 @@
 
   let grid: ReturnType<typeof TimeGrid> | undefined = $state()
   let stage: HTMLDivElement | undefined = $state()
+  let board: HTMLDivElement | undefined = $state()
 
   /** The note whose resize handle is drawn: the hovered one, or the one being resized (as it would be). */
   const handleNow = $derived.by(() => {
@@ -553,7 +569,7 @@
       barPick = null
       gesture = null
       // Centred for the notes' area as the inspector's row leaves it (#1086): the first selection must not cover the rows that were in sight.
-      scrollY = initialScrollY(notes, Math.max(0, stageH - ROLL_INSPECTOR_ROOM), { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+      scrollY = initialScrollY(notes, Math.max(0, stageH - ROLL_INSPECTOR_ROOM), { rowHeight, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
   })
 
@@ -611,7 +627,7 @@
   }
 
   onDestroy(() => {
-    ui.remember('piano-roll', { clip: openedFor, view, scrollY })
+    ui.remember('piano-roll', { clip: openedFor, view, scrollY, rowHeight })
     // The roll is gone: step entry stays armed (#916) but writes nothing, so the letters play until a roll with a clip is back.
     // Said where the page listens, as this roll no longer does.
     ui.stepWriting = false
@@ -843,6 +859,9 @@
     } else if (target === document.body && selectChordShortcut(event)) {
       event.preventDefault()
       selectChordAt(target)
+    } else if (target === document.body && rowHeightShortcut(event) !== null) {
+      event.preventDefault()
+      if (edited) stepRows(rowHeightShortcut(event)!)
     } else if (editShortcut(event)) event.preventDefault()
   }
 
@@ -995,7 +1014,7 @@
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, item.start - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
     }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
-      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight, top: RULER_HEIGHT })
   }
 
   async function focusNote(key: string) {
@@ -1084,7 +1103,7 @@
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, cursorPos.tick - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
     }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
-      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight, top: RULER_HEIGHT })
     await tick()
     itemsEl?.querySelector<HTMLElement>('[data-cursor]')?.focus()
   }
@@ -1688,6 +1707,96 @@
 
   // --- wheel, toolbar ---------------------------------------------------------------------------
 
+  // --- zoom (#1102): the page's own view state, no command ---------------------------------------------
+
+  /** One step of the time axis's zoom, around the middle of the stage (the buttons' and the keys'). */
+  const ZOOM_STEP = 1.25
+  const totalTicks = $derived(totalBars * bar)
+  const timeMin = $derived(minPxPerTick(stageW, totalTicks))
+  const atZoomOut = $derived(shown.pxPerTick <= timeMin * 1.0001)
+  const atZoomIn = $derived(shown.pxPerTick >= MAX_PX_PER_TICK * 0.9999)
+  function zoomTime(direction: 1 | -1) {
+    view = zoomAt(shown, direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, stageW / 2, stageW, totalTicks)
+  }
+
+  /** The rows by one step (the buttons, Alt+Minus and Alt+Equal), around the middle of the stage; said, with the bound when it is reached. */
+  function stepRows(direction: 1 | -1) {
+    const next = stepRowHeight(rowHeight, direction)
+    const bound = direction > 0 ? MAX_ROW_HEIGHT : MIN_ROW_HEIGHT
+    if (next !== rowHeight) setRows(next, RULER_HEIGHT + (stageH - RULER_HEIGHT) / 2)
+    announce(t(next === bound ? (direction > 0 ? 'pianoRoll.saidRowsTallest' : 'pianoRoll.saidRowsShortest') : 'pianoRoll.saidRows', { n: next }))
+  }
+  /** The rows `height` tall, the row under `anchorY` staying where it is. */
+  function setRows(height: number, anchorY: number) {
+    const next = zoomRowsAt(layout, height, anchorY, stageH)
+    rowHeight = next.rowHeight
+    scrollY = next.scrollY
+  }
+  /** "Whole clip": the clip from its start to its end; the view no longer follows the playhead, which would turn the page away. */
+  function showWholeClip() {
+    if (!edited) return
+    view = wholeClip(clipLength, stageW, totalTicks)
+    follow = false
+    announce(t('pianoRoll.saidWholeClip'))
+  }
+  /** "Fit to notes": the pitches and the time of all the notes of the clip; with none, nothing moves and it says so. */
+  function fitToNotes() {
+    if (!edited) return
+    const rows = fitRows(notes, keyNames ? [...keyNames.keys()] : [], stageH, RULER_HEIGHT)
+    if (!rows) return announce(t('pianoRoll.saidFitNone'))
+    rowHeight = rows.rowHeight
+    scrollY = rows.scrollY
+    // An empty clip on a drum kit: the sounds are framed, there is no time to frame.
+    const time = fitTime(notes, stageW, totalTicks)
+    if (time) view = time
+    follow = false
+    announce(t('pianoRoll.saidFitNotes'))
+  }
+
+  // The panel's tab bar shows the zoom while a clip is open and the roll is shown; gone with the roll.
+  $effect(() => {
+    if (!edited) return
+    ui.panelTools = viewTools
+    return () => {
+      if (ui.panelTools === viewTools) ui.panelTools = null
+    }
+  })
+
+  // The instrument of the open clip changed (#310): its keys are other rows, so the roll frames them as it does a clip it opens.
+  let soundsSeen = untrack(() => soundsKey(keyNames))
+  $effect(() => {
+    const now = soundsKey(keyNames)
+    if (now === soundsSeen) return
+    soundsSeen = now
+    untrack(() => {
+      if (stageH > 0 && openedFor === (edited?.id ?? null))
+        scrollY = initialScrollY(notes, stageH, { rowHeight, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+    })
+  })
+
+  // Ctrl or Cmd + Shift + wheel: the height of the rows around the pointer, over the keyboard and the velocity lane as over the stage.
+  // Taken before the grid's own Ctrl + wheel, which zooms the time.
+  $effect(() => {
+    const element = board
+    if (!element) return
+    const onZoomWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      // A browser may turn a Shift + wheel into a horizontal one.
+      const delta = (event.deltaY || event.deltaX) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stageH : 1)
+      if (delta === 0) return
+      const target = rowHeight * Math.exp(-delta * 0.002)
+      // At least a pixel per notch, so that a small wheel still moves between the bounds.
+      const next = Math.round(target) === rowHeight ? rowHeight + (delta < 0 ? 1 : -1) : target
+      // Over the lane, under the stage: the row at the stage's foot.
+      const anchor = event.clientY - (stage?.getBoundingClientRect().top ?? 0)
+      setRows(next, Math.min(stageH, Math.max(RULER_HEIGHT, anchor)))
+    }
+    element.addEventListener('wheel', onZoomWheel, { passive: false, capture: true })
+    return () => element.removeEventListener('wheel', onZoomWheel, { capture: true })
+  })
+
   // A plain vertical wheel scrolls the pitches; the grid keeps Shift and Ctrl for time and zoom.
   $effect(() => {
     const element = stage
@@ -1696,7 +1805,7 @@
       if (event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
       event.preventDefault()
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stageH : 1
-      scrollY = clampScrollY(layout.scrollY + event.deltaY * scale, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + event.deltaY * scale, stageH, { rowHeight, top: RULER_HEIGHT })
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
@@ -2041,6 +2150,13 @@
       else selectChordAt(event.target)
       return
     }
+    const rows = rowHeightShortcut(event)
+    if (rows !== null) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (edited) stepRows(rows)
+      return
+    }
     if (generateShortcut(event)) {
       event.preventDefault()
       event.stopPropagation()
@@ -2249,6 +2365,32 @@
 
 <svelte:window onblur={silence} onkeydown={onWindowKeyDown} onkeyup={onWindowKeyUp} />
 <svelte:document onvisibilitychange={silence} />
+
+<!-- The zoom of the time axis, "Whole clip" and "Fit to notes" (#1102): in the panel's tab bar (`ui.panelTools`), where there is room, so that
+     the toolbar does not take another row from the notes. -->
+{#snippet viewTools()}
+  <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
+    <span aria-hidden="true" title={t('pianoRoll.zoomTime')}>↔</span>
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomOut')}
+      title={t('pianoRoll.zoomOutHint')}
+      data-testid="roll-zoom-out"
+      disabled={atZoomOut}
+      onclick={() => zoomTime(-1)}>−</button
+    >
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomIn')}
+      title={t('pianoRoll.zoomInHint')}
+      data-testid="roll-zoom-in"
+      disabled={atZoomIn}
+      onclick={() => zoomTime(1)}>+</button
+    >
+  </div>
+  <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
+  <button title={t('pianoRoll.fitNotesHint')} data-testid="roll-fit-notes" onclick={fitToNotes}>{t('pianoRoll.fitNotes')}</button>
+{/snippet}
 
 {#if !track}
   <div class="empty" data-testid="roll-empty">
@@ -2487,7 +2629,7 @@
       />
     {/if}
 
-    <div class="board" style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
+    <div class="board" bind:this={board} style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
       <div
         class="keys"
         bind:this={keys}
@@ -2499,6 +2641,27 @@
         onpointercancel={keysUp}
         onlostpointercapture={keysUp}
       >
+        <!-- A press on these buttons is not a press on the keyboard under them (it would sound a note). -->
+        <div class="keys-tools" role="group" onpointerdown={(e) => e.stopPropagation()} aria-label={t('pianoRoll.rowsGroup')}>
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsShorter')}
+            aria-keyshortcuts="Alt+Minus"
+            title={withShortcut(t('pianoRoll.rowsShorterHint'), ['Alt', 'Minus'])}
+            data-testid="roll-rows-shorter"
+            disabled={rowHeight <= MIN_ROW_HEIGHT}
+            onclick={() => stepRows(-1)}>−</button
+          >
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsTaller')}
+            aria-keyshortcuts="Alt+Equal"
+            title={withShortcut(t('pianoRoll.rowsTallerHint'), ['Alt', 'Equal'])}
+            data-testid="roll-rows-taller"
+            disabled={rowHeight >= MAX_ROW_HEIGHT}
+            onclick={() => stepRows(1)}>+</button
+          >
+        </div>
         <Surface
           label={t('pianoRoll.keyboard')}
           draw={(ctx, w, h, colors, font) => drawKeys(ctx, w, h, layout, colors, font, activePitches, keyNames, rollScale)}
@@ -2512,6 +2675,7 @@
         role="presentation"
         data-testid="roll-stage"
         data-scroll-y={layout.scrollY}
+        data-row-height={rowHeight}
         data-cursor={gesture ? undefined : cursor}
         onpointerdown={onPointerDown}
         onpointermove={onPointerMove}
@@ -2619,7 +2783,11 @@
         onleave={leaveInspector}
         bind:height={inspectorH}
       />
-      <div class="corner"></div>
+      <!-- The lane's name and its rule, in sight: the tooltip is out of reach of a touch and of the keyboard. -->
+      <div class="corner" data-testid="roll-lane-caption">
+        <span class="lane-name">{t('pianoRoll.laneName')}</span>
+        <span class="lane-rule" data-testid="roll-lane-rule">{t('pianoRoll.laneRule')}</span>
+      </div>
       <div
         class="lane"
         bind:this={lane}
@@ -2807,9 +2975,24 @@
     grid-template-rows: minmax(0, 1fr) auto var(--lane);
   }
   .keys {
+    position: relative;
     border-right: 1px solid var(--fk-line);
     cursor: pointer;
     touch-action: none;
+  }
+  /* The height of the rows (#1102): at the head of the keyboard, in the ruler's height, so that the toolbar does not grow by a row. */
+  .keys-tools {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+    cursor: default;
+  }
+  .keys-tools button {
+    width: 24px;
+    height: 24px;
   }
   .stage {
     /* The notes' cells (#471) are placed in the stage's own coordinates. */
@@ -2850,8 +3033,21 @@
   }
   .corner {
     grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    padding: var(--fk-space-1);
     border-top: 1px solid var(--fk-line);
     background: var(--fk-surface);
+    color: var(--fk-text-muted);
+    font-size: 10px;
+    line-height: 1.15;
+    user-select: none;
+  }
+  .lane-name {
+    color: var(--fk-text);
+    font-weight: 600;
   }
   /* No border on the lane: the pointer's y and the drawn bars share one origin (its top line is drawn on the canvas). */
   .lane {

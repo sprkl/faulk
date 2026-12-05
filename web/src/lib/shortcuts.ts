@@ -253,6 +253,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.noteQuantize', chords: [['KeyQ']] },
       { label: 'shortcut.stepEntry', scope: 'pianoRoll.cursor', chords: [['Alt', 'E']] },
       { label: 'shortcut.clipPlacement', chords: [['Alt', 'P']] },
+      {
+        label: 'shortcut.noteRows',
+        chords: [
+          ['Alt', 'Minus'],
+          ['Alt', 'Equal'],
+        ],
+      },
       { label: 'shortcut.stepRest', scope: 'pianoRoll.step', chords: [['Period']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepLengthen', scope: 'pianoRoll.step', chords: [['Comma']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepBack', scope: 'pianoRoll.step', chords: [['Backspace']] },
@@ -438,6 +445,8 @@ export function positionKey(code: string, layout: KeyLayout | null = null): stri
   if (code === 'Comma') return ','
   if (code === 'BracketLeft') return '['
   if (code === 'BracketRight') return ']'
+  if (code === 'Minus') return '-'
+  if (code === 'Equal') return '='
   return code.replace(/^Key/, '')
 }
 
@@ -469,7 +478,7 @@ export function keyHelpParams(layout: KeyLayout | null): Record<string, string> 
 export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLayout | null = null): string {
   if (token === 'Mod') return mac ? 'Cmd' : 'Ctrl'
   if (token === 'Alt') return mac ? 'Option' : 'Alt'
-  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight)$/.test(token)) return positionKey(token, layout)
+  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight|Minus|Equal)$/.test(token)) return positionKey(token, layout)
   return token
 }
 
