@@ -7,7 +7,7 @@
    */
   import { seek } from '../../lib/transport-commands'
   import { useStores } from '../../lib/stores'
-  import { parseBarBeat, signatureAt } from '../transport/time'
+  import { gotoShortBar, parseBarBeat, signatureAt } from '../transport/time'
 
   const { project, dispatcher, ui, engine } = useStores()
   const t = ui.t
@@ -16,6 +16,8 @@
   let field = $state<HTMLInputElement | null>(null)
   let text = $state('')
   let invalid = $state(false)
+  /** The bar a beat was asked of that has fewer beats (#1084), when that is why the text was refused. */
+  let shortBar = $state<{ bar: number; beats: number } | null>(null)
 
   /** The meter (#990): a bar's beats are those of the signature in force there; the label names the playhead's. */
   const meter = $derived(project.view?.project.meter ?? [])
@@ -27,6 +29,7 @@
     if (ui.gotoOpen && !dialog.open) {
       text = ''
       invalid = false
+      shortBar = null
       dialog.showModal()
       field?.focus()
     } else if (!ui.gotoOpen && dialog.open) dialog.close()
@@ -37,6 +40,7 @@
     const tick = parseBarBeat(text, meter)
     if (tick === null) {
       invalid = true
+      shortBar = gotoShortBar(text, meter)
       field?.focus()
       return
     }
@@ -77,7 +81,9 @@
       data-testid="goto-field"
       oninput={() => (invalid = false)}
     />
-    {#if invalid}<p id="goto-error" class="error" role="alert" data-testid="goto-error">{t('goto.invalid', { beats: signature.numerator })}</p>{/if}
+    {#if invalid}<p id="goto-error" class="error" role="alert" data-testid="goto-error">
+        {#if shortBar}{t(shortBar.beats === 1 ? 'goto.shortBarOne' : 'goto.shortBar', shortBar)}{:else}{t('goto.invalid', { beats: signature.numerator })}{/if}
+      </p>{/if}
     <div class="actions">
       <button type="button" class="ghost" onclick={() => (ui.gotoOpen = false)}>{t('goto.cancel')}</button>
       <button type="submit" data-testid="goto-submit">{t('goto.go')}</button>

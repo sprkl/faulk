@@ -43,6 +43,12 @@ export function scaleShort(scale: Scale | null | undefined, t: T): string {
   return t(`scale.short.${scale.mode}`, { root: rootName(scale.root, t) })
 }
 
+/** The mark of a key change on the ruler (#1084): the tonic and an abbreviated mode, "E♭ maj", "A min", "D dor" ("Mi♭ maj", "La min", "Ré dor"); the full name goes in its tooltip. */
+export function scaleMark(scale: Scale | null | undefined, t: T): string {
+  if (!scale) return t('scale.noneShort')
+  return t(`scale.mark.${scale.mode}`, { root: rootName(scale.root, t) })
+}
+
 /** A root's name, "F", "Fa". */
 export const rootLabel = rootName
 
