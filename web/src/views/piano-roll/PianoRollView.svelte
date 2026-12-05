@@ -9,7 +9,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
   import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
-  import type { Command, Note } from '../../lib/generated/protocol'
+  import type { Command, Note, Scale } from '../../lib/generated/protocol'
   import {
     addNotes,
     auditionOff,
@@ -23,6 +23,7 @@
     setClipLength,
     setClipLoop,
     transposeNotes,
+    transposeNotesByDegrees,
     updateNotes,
   } from '../../lib/clip-commands'
   import { parseSnap, setSnap } from '../../lib/snap'
@@ -47,7 +48,19 @@
     selectBarShortcut,
     selectChordShortcut,
   } from '../../lib/keyboard'
-  import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
+  import {
+    accentVelocity,
+    advanceTo,
+    barBeat,
+    beforeZoom,
+    dropLast,
+    isStepEntryToggle,
+    lengthenLast,
+    movedVelocity,
+    neighbourLength,
+    stepEntryKey,
+    type EntryStep,
+  } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
   import EuclideanPanel from './EuclideanPanel.svelte'
@@ -129,6 +142,8 @@
     sendWithRoom,
     toBoard,
     transposeChanges,
+    transposeDegreeChanges,
+    offScaleKeys,
     type QuantizeGrid,
     type Change,
     type Layout,
@@ -183,6 +198,19 @@
     const classes = keyNames ? null : pitchClasses(value)
     return value && classes ? { classes, root: value.root, flats: usesFlats(value, t) } : null
   })
+  /**
+   * Where the clip's own tick 0 falls on the timeline for the placement the roll is on (#1096): its start less its head cut. A
+   * clip with no placement reads the starting key, as the command does.
+   */
+  const rollOrigin = $derived.by(() => {
+    const placed = placement ? track?.track.placements[placement.id] : null
+    if (!placed) return 0
+    return 'ticks' in placed.span ? placed.start - placed.span.ticks.offset : placed.start
+  })
+  /** The scale in force at a note's own tick (#1096: a key change inside the clip counts); none on a drum kit, whose rows are its sounds. */
+  const scaleOfNote = (n: Note): Scale | null => (keyNames ? null : scaleAt(project.view?.project, Math.max(0, rollOrigin + n.start)))
+  /** The notes out of the scale in force at their tick (#1096): hatched, counted in the status line, never moved on their own. */
+  const offScale = $derived(offScaleKeys(notes, scaleOfNote))
   /** A key's name in this roll: the drum kit's sound, else the note, with flats in a key that has them (#943). */
   const nameOf = (pitch: number): string => keyNames?.get(pitch) ?? pitchName(pitch, rollScale?.flats)
   // The notes of the clip are drawn in the track's colour; the other tracks' notes at the same time range show hollow (#470).
@@ -491,6 +519,7 @@
       loop: loopShown,
       names: keyNames,
       scale: rollScale,
+      offScale,
       trackColor,
       others,
       taking,
@@ -499,7 +528,7 @@
 
   // The grid draws in its own frame and cannot see this state: tell it when something it draws changed.
   $effect(() => {
-    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, trackColor, others, taking, handleNow]
+    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, offScale, trackColor, others, taking, handleNow]
     grid?.invalidate()
   })
 
@@ -536,7 +565,11 @@
   /** Sounds `pitch` on the edited track (or silences with `null`), one note at a time. */
   function sound(pitch: number | null, velocity = drawVelocity) {
     soundSeq++
-    if (sounding && pitch !== null && sounding.pitch === pitch) return
+    endChordSound()
+    if (sounding && pitch !== null && sounding.pitch === pitch) {
+      activePitches = new Set([sounding.pitch])
+      return
+    }
     if (sounding) run(auditionOff(sounding.track, sounding.pitch))
     sounding = null
     if (pitch !== null && track) {
@@ -545,6 +578,25 @@
       soundSince = performance.now()
     }
     activePitches = new Set(sounding ? [sounding.pitch] : [])
+  }
+
+  /** The notes that sound with `sounding` while a chord is written (#1097), on the track they went to. */
+  let chordSounding: { track: string; pitches: Set<number> } | null = null
+
+  /** Another note on top of the one sounding: the letters held together are heard as the chord they write (#1097). Silenced with the rest by `sound`. */
+  function soundAlso(pitch: number, velocity: number) {
+    if (!track || !sounding || sounding.track !== track.id || sounding.pitch === pitch || chordSounding?.pitches.has(pitch)) return
+    soundSeq++
+    run(auditionOn(track.id, pitch, velocity))
+    chordSounding ??= { track: track.id, pitches: new Set() }
+    chordSounding.pitches.add(pitch)
+    activePitches = new Set([sounding.pitch, ...chordSounding.pitches])
+  }
+
+  function endChordSound() {
+    if (!chordSounding) return
+    for (const pitch of chordSounding.pitches) run(auditionOff(chordSounding.track, pitch))
+    chordSounding = null
   }
 
   /** Lets the note go, after it has sounded long enough to be heard. */
@@ -802,6 +854,10 @@
       else picked = new Set()
     } else if (editShortcut(event)) {
       // Handled by editShortcut; the key is consumed below.
+    } else if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      // Ctrl+Alt+Up and Ctrl+Alt+Down (#1096): the selection by a degree of the scale.
+      if (chosenNotes.length === 0) announce(t('pianoRoll.saidNoSelection'))
+      else transposeDegreesOf(chosenNotes, event.key === 'ArrowUp' ? 1 : -1)
     } else if (!event.ctrlKey && !event.metaKey && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       // Alt+Up and Alt+Down (#529): the selection by a semitone, Alt+Shift by an octave; as from a note's cell or the free cursor.
       transposeChosen((event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 12 : 1))
@@ -1129,14 +1185,16 @@
   }
 
   /** A letter went down: its note is written at the cursor (or at the step's start while another letter is held), sounded and said. */
-  function writeStepNote(code: string) {
+  function writeStepNote(code: string, accent = false) {
     if (!edited || heldLetters.has(code)) return
     const pitch = noteForKey(code, player.octave)
     if (pitch === null) return
     if (entryFull && !chordStep) return announce(t('pianoRoll.saidStepEnd'))
     const start = chordStep?.start ?? entryHere()
-    const note = drawnNote(start, null, pitch, drawVelocity, null, nextLength, clipLength)
-    if (!note || !fits(note, clipLength) || notes.some((n) => noteKey(n) === noteKey(note))) return announce(t('pianoRoll.saidNoRoom'))
+    // Shift: the writing velocity raised by an accent, for this note only (#1097).
+    const velocity = accent ? accentVelocity(drawVelocity) : drawVelocity
+    const note = drawnNote(start, null, pitch, velocity, null, nextLength, clipLength)
+    if (!note || !fits(note, clipLength) || notes.some((n) => n.start === note.start && n.pitch === note.pitch)) return announce(t('pianoRoll.saidNoRoom'))
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
@@ -1144,15 +1202,37 @@
     chordStep = chordStep
       ? { ...chordStep, length: Math.max(chordStep.length, note.length), notes: [...chordStep.notes, note] }
       : { start, length: note.length, notes: [note] }
-    sound(note.pitch, note.velocity)
+    // A chord is heard whole (#1097): the first letter sounds, the others join it until the last one is released.
+    if (chordStep && chordStep.notes.length > 1) soundAlso(note.pitch, note.velocity)
+    else sound(note.pitch, note.velocity)
     revealNote({ start: note.start, note })
-    announce(
-      t('pianoRoll.saidStepNote', {
-        pitch: nameOf(note.pitch),
-        ...place(note.start),
-        ...cursorWords(note.start + note.length),
-      }),
-    )
+    const said = t(accent ? 'pianoRoll.saidStepAccent' : 'pianoRoll.saidStepNote', {
+      pitch: nameOf(note.pitch),
+      velocity: note.velocity,
+      ...place(note.start),
+      ...cursorWords(note.start + note.length),
+    })
+    // A drum kit has no sound on this key (#1097): the note is written all the same, and that is said.
+    announce(keyNames && !keyNames.has(note.pitch) ? `${said}. ${t('pianoRoll.saidStepNoSound', { pitch: nameOf(note.pitch) })}` : said)
+  }
+
+  /** "[" and "]" (#1097): the writing velocity down or up by a step, kept in the toolbar's field and remembered; the value is said. */
+  function changeWriteVelocity(delta: number) {
+    const next = movedVelocity(drawVelocity, delta)
+    if (next === drawVelocity) return announce(t('pianoRoll.saidVelocityLimit', { n: drawVelocity }))
+    drawVelocity = next
+    ui.remember('piano-roll-draw-velocity', drawVelocity)
+    announce(t('pianoRoll.saidDrawVelocity', { n: next }))
+  }
+
+  /** Shift + "[" and "]" (#1097): the previous or next value of the "Length" list, from the length written now; the value is said. */
+  function stepDrawLength(direction: -1 | 1) {
+    const next = neighbourLength(nextLength, bar, direction)
+    if (next === null)
+      return announce(t(direction > 0 ? 'pianoRoll.saidStepLengthMax' : 'pianoRoll.saidStepLengthMin', { length: gestureLength(t, signature, nextLength) }))
+    drawLength = next
+    ui.remember('piano-roll-draw-length', drawLength)
+    announce(t('pianoRoll.saidStepLength', { length: t(`pianoRoll.drawLength.${next}`) }))
   }
 
   /** The last letter held went up (or the roll lost the keyboard): the step is complete and the cursor advances by its length. */
@@ -1170,8 +1250,8 @@
 
   function onWindowKeyUp(event: KeyboardEvent) {
     if (!heldLetters.delete(event.code)) return
+    // A letter let go while others are held leaves the chord sounding (#1097): it ends with the last one.
     if (heldLetters.size === 0) endChord()
-    else release()
   }
 
   function restStep() {
@@ -1226,12 +1306,14 @@
     const key = stepEntryKey(event)
     if (!key) return false
     if (key.kind === 'note') {
-      writeStepNote(key.code)
+      writeStepNote(key.code, key.accent)
       return true
     }
     // Another key while letters are held does nothing: the step is not complete.
     if (heldLetters.size > 0) return true
-    if (key.kind === 'rest') restStep()
+    if (key.kind === 'velocity') changeWriteVelocity(key.delta)
+    else if (key.kind === 'length') stepDrawLength(key.direction)
+    else if (key.kind === 'rest') restStep()
     else if (key.kind === 'lengthen') lengthenStep()
     else return backStep()
     return true
@@ -1239,6 +1321,12 @@
 
   /** Backspace ahead of the stage's own (it would remove the selection): in the mode, with a step written, it removes that step. */
   function onRollKeyCapture(event: KeyboardEvent) {
+    // The velocity and length keys go before the grid's zoom, which reads the character ("+" is on the key of "]" on a German layout) (#1097).
+    if (ui.stepEntry && edited && !isTextTarget(event.target) && beforeZoom(event) && playsNote(event) && stepKeyDown(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (event.code !== 'Backspace' || !ui.stepEntry || liveSteps().length === 0 || event.ctrlKey || event.metaKey || event.altKey || isTextTarget(event.target))
       return
     // A held key is no new step, but it must not fall through to "remove the selection" either.
@@ -1284,7 +1372,8 @@
       // Alt+Up and Alt+Down transpose the selection from the free cursor too (#529); Alt+Left and Alt+Right move it by the drawing step (#550).
       if (action.direction === 'up' || action.direction === 'down') {
         if (chosenNotes.length === 0) return announce(t('pianoRoll.saidNoSelection'))
-        transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
+        if (action.degrees) transposeDegreesOf(chosenNotes, action.direction === 'up' ? 1 : -1)
+        else transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
       } else if (event.shiftKey) resizeChosen(action.direction === 'left' ? -1 : 1)
       else nudgeChosen(action.direction === 'left' ? -1 : 1)
       return
@@ -1410,6 +1499,13 @@
         // Alt+Shift+Left and Right (#623): the end of the focused note, or of each note of the selection; the focus stays on it.
         const ok = resizeChosen(action.direction === 'left' ? -1 : 1, chosen, current.note)
         const mine = ok?.find((c) => noteKey(c.from) === current.id)
+        if (mine) void focusNote(noteKey(mine.to))
+        return
+      }
+      if (action.degrees) {
+        // Ctrl+Alt+Up and Down (#1096): a degree of the scale; the focus follows the note.
+        const done = transposeDegreesOf(chosen, action.direction === 'up' ? 1 : -1, current.note)
+        const mine = done?.find((c) => noteKey(c.from) === current.id)
         if (mine) void focusNote(noteKey(mine.to))
         return
       }
@@ -1752,6 +1848,32 @@
     picked = afterChanges(picked, changes)
     sound(changes[0]!.to.pitch, changes[0]!.to.velocity)
     release()
+  }
+
+  /**
+   * Moves notes by `degrees` of the scale (#1096), as one `clip.notes.transpose`: each note in the key in force at its own tick, a
+   * note out of the scale following its neighbour. Said when no note has a scale, or when one would leave the keyboard (the
+   * command would refuse the whole batch). The moved notes are the selection afterwards; `focus` is the note the move was
+   * asked from, whose new pitch is said and heard. Returns the changes, or null when nothing moved.
+   */
+  function transposeDegreesOf(chosen: readonly Note[], degrees: number, focus: Note | null = null): Change[] | null {
+    if (!edited) return null
+    if (!chosen.some((n) => scaleOfNote(n))) {
+      announce(t('pianoRoll.saidNoScale'))
+      return null
+    }
+    const changes = transposeDegreeChanges(chosen, degrees, scaleOfNote)
+    if (!changes || changes.length === 0) {
+      announce(t('pianoRoll.saidCannotMove'))
+      return null
+    }
+    run(transposeNotesByDegrees(edited.id, [...chosen], degrees, placement?.id ?? null))
+    picked = afterChanges(new Set(chosen.map(noteKey)), changes)
+    const mine = (focus && changes.find((c) => noteKey(c.from) === noteKey(focus))) || changes[0]!
+    announce(t(degrees > 0 ? 'pianoRoll.saidDegreeUp' : 'pianoRoll.saidDegreeDown', { pitch: nameOf(mine.to.pitch) }))
+    sound(mine.to.pitch, mine.to.velocity)
+    release()
+    return changes
   }
 
   /**
@@ -2144,6 +2266,7 @@
     data-taking={taking.length}
     data-selected-count={chosenNotes.length}
     data-clip-length={clipLength}
+    data-sounding={[...activePitches].sort((a, b) => a - b).join(',')}
     data-key-names={keyNames ? JSON.stringify(Object.fromEntries(keyNames)) : ''}
     data-scale={rollScale ? [...rollScale.classes].sort((a, b) => a - b).join(',') : ''}
     data-flats={rollScale?.flats ? 'true' : 'false'}
@@ -2344,8 +2467,14 @@
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >
-      <span class="count" data-testid="roll-count" title={chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
-        >{t('pianoRoll.count', { n: notes.length })}</span
+      <!-- "64 notes · 12 out of scale" (#1096): a status, so that a change (an edit, an undo) is read out by assistive technology. -->
+      <span
+        class="count"
+        role="status"
+        data-testid="roll-count"
+        data-off-scale={offScale.size}
+        title={offScale.size > 0 ? t('pianoRoll.offScaleHint') : chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
+        >{offScale.size > 0 ? t('pianoRoll.countOffScale', { n: notes.length, off: offScale.size }) : t('pianoRoll.count', { n: notes.length })}</span
       >
     </div>
 

@@ -104,6 +104,8 @@ describe('the keys of musical typing are named by position, from one source (#90
     ['KeyZ', 'w'],
     ['Period', ':'],
     ['Comma', ';'],
+    ['BracketLeft', '^'],
+    ['BracketRight', '$'],
   ])
   const find = (label: string) => SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === label)!
 
@@ -126,8 +128,8 @@ describe('the keys of musical typing are named by position, from one source (#90
   })
 
   it('shows the layout character for the rest and lengthen keys of the step entry, never a word', () => {
-    expect(stepKeyParams(azertyMap)).toEqual({ rest: ':', lengthen: ';' })
-    expect(stepKeyParams(null)).toEqual({ rest: '.', lengthen: ',' })
+    expect(stepKeyParams(azertyMap)).toEqual({ rest: ':', lengthen: ';', velDown: '^', velUp: '$' })
+    expect(stepKeyParams(null)).toEqual({ rest: '.', lengthen: ',', velDown: '[', velUp: ']' })
     for (const lang of ['en', 'fr'] as const) {
       for (const label of ['shortcut.stepRest', 'shortcut.stepLengthen'] as const) {
         expect(translate(lang, label, find(label).params!(azertyMap))).toMatch(/\([:;]\)$/)

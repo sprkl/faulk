@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url'
 
 const crate = fileURLToPath(new URL('../src/lib/engine/proto/crate/', import.meta.url))
 const dest = fileURLToPath(new URL('../src/lib/engine/proto/build/', import.meta.url))
+// The checkout the crate belongs to, for the tree claim of a shared target directory (#1115, `target-lock.mjs`).
+const root = fileURLToPath(new URL('../..', import.meta.url))
 const cargo = process.env.CARGO ?? 'cargo'
 
 // The crate is outside the workspace: cargo says where its output goes (its own target/, or CARGO_TARGET_DIR).
@@ -26,13 +28,17 @@ const builds = [
 
 mkdirSync(dest, { recursive: true })
 for (const { target, out, rustflags } of builds) {
-  withTargetLock(targetDir, () => {
-    execFileSync(cargo, ['build', '-q', '--release', '--target', target], {
-      cwd: crate,
-      stdio: 'inherit',
-      env: { ...process.env, RUSTFLAGS: rustflags },
-    })
-    copyFileSync(join(targetDir, target, 'release', 'engine_proto.wasm'), dest + out)
-  })
+  withTargetLock(
+    targetDir,
+    () => {
+      execFileSync(cargo, ['build', '-q', '--release', '--target', target], {
+        cwd: crate,
+        stdio: 'inherit',
+        env: { ...process.env, RUSTFLAGS: rustflags },
+      })
+      copyFileSync(join(targetDir, target, 'release', 'engine_proto.wasm'), dest + out)
+    },
+    { tree: root },
+  )
   console.log(`built src/lib/engine/proto/build/${out}`)
 }

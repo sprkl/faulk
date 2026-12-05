@@ -137,6 +137,8 @@ test('grid to arrangement: a clip copy is independent, a linked one follows the 
   await head.hover()
   await head.getByTestId('scene-more').click({ force: true })
   await page.getByTestId('scene-send').click()
+  // The playhead moves to the end of the section just placed (one bar: bar 5 to the start of bar 6, #1085).
+  await expect(page.getByTestId('feedback')).toHaveAttribute('data-tick', String(5 * BAR))
   await page.getByTestId('nav-arrangement').click()
   await expect.poll(async () => (await blocks(page)).length).toBe(4)
   const afterScene = await blocks(page)

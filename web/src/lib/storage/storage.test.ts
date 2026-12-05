@@ -649,6 +649,8 @@ describe('save as', () => {
     w.stores.set(broken, Object.assign(new FakeStore('broken'), { fail: new StoreError('io', 'nope') }))
     expect(await w.storage.saveAs()).toBe(false)
     expect(w.storage.notice).toBe('storage.saveFailed')
+    // The notice says why, as the store said it.
+    expect(w.storage.noticeReason).toBe('nope')
     expect(w.storage.folder).toBeNull()
     expect(w.host.clean).toBe(0)
     expect(w.host.dirty()).toBe(true)
@@ -704,6 +706,34 @@ describe('autosave', () => {
     expect(store.files.get('project.json')).toBe('rev 6')
     expect(w.storage.status).toBe('saved')
     expect(w.storage.unsaved).toBe(false)
+  })
+
+  it('does not call a change to the session (a click on a track, a solo) "unsaved changes": it is written silently', async () => {
+    const { w, store } = await saved()
+    let release = () => {}
+    expect(w.storage.status).toBe('saved')
+    w.host.sessionOnly = true
+    w.edit()
+    expect(w.storage.status).toBe('saved')
+    expect(w.storage.unsaved).toBe(false)
+    // It is still written, with the next autosave, and the write shows nothing either.
+    store.hold = new Promise<void>((resolve) => (release = resolve))
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS)
+    expect(w.storage.saving).toBe(true)
+    expect(w.storage.status).toBe('saved')
+    expect(w.storage.unsaved).toBe(false)
+    release()
+    store.hold = null
+    await vi.advanceTimersByTimeAsync(0)
+    expect(store.applied.length).toBe(2)
+    expect(w.storage.status).toBe('saved')
+    // A change to the project is shown as pending.
+    w.host.sessionOnly = false
+    w.edit()
+    expect(w.storage.status).toBe('pending')
+    expect(w.storage.unsaved).toBe(true)
+    await vi.advanceTimersByTimeAsync(AUTOSAVE_DELAY_MS)
+    expect(w.storage.status).toBe('saved')
   })
 
   it('waits longer when a write costs the main thread a lot: about a thirtieth of it at most', async () => {

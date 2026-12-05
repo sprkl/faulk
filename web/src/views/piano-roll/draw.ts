@@ -39,6 +39,8 @@ export interface RollFrame {
   handle?: { note: Note; strong: boolean } | null
   /** The project's scale (#695, #511): its pitch classes and its root, or null for none (and for a drum kit). */
   scale?: { classes: ReadonlySet<number>; root: number } | null
+  /** The keys of the notes out of the scale in force at their tick (#1096): hatched. */
+  offScale?: ReadonlySet<string>
 }
 
 /** Whether a pitch's row is shaded as off the keys: the black keys without a scale, the notes out of it with one. */
@@ -210,6 +212,30 @@ function drawNotes(ctx: CanvasRenderingContext2D, roll: RollFrame, frame: BodyFr
   outline([...visible, ...taking])
   paint(chosen, true)
   paint(roll.ghosts, true)
+  // A note out of the scale (#1096) is hatched, in the background colour so that it reads on any track hue and on a selected note.
+  const off = roll.offScale
+  if (off && off.size > 0) {
+    ctx.save()
+    ctx.beginPath()
+    for (const n of [...visible, ...chosen]) {
+      if (!off.has(noteKey(n))) continue
+      const x = tickToX(n.start, view)
+      const w = Math.max(MIN_NOTE_PX, n.length * view.pxPerTick - 1)
+      ctx.rect(x, pitchTop(n.pitch, layout) + 1, w, rows - 1)
+    }
+    ctx.clip()
+    ctx.globalAlpha = 0.7
+    ctx.strokeStyle = colors.bg
+    ctx.lineWidth = 1.5
+    ctx.beginPath()
+    const reach = width + height
+    for (let d = -height; d < reach; d += 5) {
+      ctx.moveTo(d, height)
+      ctx.lineTo(d + height, 0)
+    }
+    ctx.stroke()
+    ctx.restore()
+  }
   // A bright edge on the selected notes and the notes of a gesture, so that they read on any fill.
   ctx.globalAlpha = 1
   ctx.strokeStyle = colors.accent

@@ -8,7 +8,6 @@ import { engineUp, watch } from './support'
 
 const TEXTS = {
   en: {
-    track: (n: number) => `Track ${n}`,
     mute: (name: string) => `Mute ${name}`,
     solo: (name: string) => `Solo ${name}`,
     volume: (name: string) => `Volume of ${name}`,
@@ -20,7 +19,6 @@ const TEXTS = {
     audioTrack: 'Audio track',
   },
   fr: {
-    track: (n: number) => `Piste ${n}`,
     mute: (name: string) => `Couper ${name}`,
     solo: (name: string) => `Solo ${name}`,
     volume: (name: string) => `Volume de ${name}`,
@@ -92,36 +90,36 @@ for (const lang of ['en', 'fr'] as const) {
 
       // Each instrument; the new track is selected.
       await addTrack(page, 'Drums')
-      await expect(header(page, x.track(2))).toContainText(`${x.midi} · Drums`)
-      await expect(header(page, x.track(2))).toHaveAttribute('aria-current', 'true')
+      await expect(header(page, 'Drums')).toContainText(`${x.midi} · Drums`)
+      await expect(header(page, 'Drums')).toHaveAttribute('aria-current', 'true')
       await addTrack(page, 'Oscillator')
-      await expect(header(page, x.track(3))).toContainText(`${x.midi} · Oscillator`)
+      await expect(header(page, 'Oscillator')).toContainText(`${x.midi} · Oscillator`)
       await expect(page.getByTestId('track-header')).toHaveCount(3)
       await expect(page.getByTestId('stream-error')).toHaveCount(0)
       await expect(page.locator('[data-testid=track-header][aria-current=true]')).toHaveCount(1)
 
       // Rename from the keyboard: F2 on the inspector's name, type, Enter; the keyboard stays on the name.
-      await header(page, x.track(2)).getByTestId('arr-track').click()
+      await header(page, 'Drums').getByTestId('arr-track').click()
       await page.getByTestId('inspector-name').focus()
       await page.keyboard.press('F2')
       await expect(page.getByRole('textbox', { name: x.rename, exact: true })).toBeFocused()
       await page.keyboard.type('Kit')
       await page.keyboard.press('Enter')
-      expect(await names(page)).toEqual(['Synth', 'Kit', x.track(3)])
+      expect(await names(page)).toEqual(['Synth', 'Kit', 'Oscillator'])
       await expect(page.getByTestId('inspector-name')).toBeFocused()
       // Escape gives the edit up.
       await page.keyboard.press('F2')
       await page.keyboard.type(' and more')
       await page.keyboard.press('Escape')
-      expect(await names(page)).toEqual(['Synth', 'Kit', x.track(3)])
+      expect(await names(page)).toEqual(['Synth', 'Kit', 'Oscillator'])
 
       // Mute is in the project, solo in the session; solo adds up.
       const kit = header(page, 'Kit')
       await kit.getByRole('button', { name: x.mute('Kit'), exact: true }).click()
       await expect(kit.getByRole('button', { name: x.mute('Kit'), exact: true })).toHaveAttribute('aria-pressed', 'true')
       await kit.getByRole('button', { name: x.solo('Kit'), exact: true }).click()
-      await header(page, x.track(3))
-        .getByRole('button', { name: x.solo(x.track(3)), exact: true })
+      await header(page, 'Oscillator')
+        .getByRole('button', { name: x.solo('Oscillator'), exact: true })
         .click()
       await expect(page.locator('.solo[aria-pressed=true]')).toHaveCount(2)
 
@@ -162,7 +160,7 @@ for (const lang of ['en', 'fr'] as const) {
       await page.keyboard.up('KeyA')
       await expect(page.getByTestId('voices')).toContainText(/\b0\b/)
       // A created track sounds too: the oscillator, then the drums.
-      await header(page, x.track(3)).getByTestId('track-name').click()
+      await header(page, 'Oscillator').getByTestId('track-name').click()
       await page.keyboard.down('KeyA')
       await expect(page.getByTestId('voices')).toContainText(/\b1\b/)
       await page.keyboard.up('KeyA')
@@ -174,7 +172,7 @@ for (const lang of ['en', 'fr'] as const) {
       await page.keyboard.up('KeyA')
       // A held note survives a change elsewhere in the project, and a click on a control of another
       // track neither selects it nor moves the keyboard.
-      await header(page, x.track(3)).getByTestId('track-name').click()
+      await header(page, 'Oscillator').getByTestId('track-name').click()
       await page.keyboard.down('KeyA')
       await expect(page.getByTestId('voices')).toContainText(/\b1\b/)
       await header(page, 'Kit')
@@ -183,7 +181,7 @@ for (const lang of ['en', 'fr'] as const) {
       await header(page, 'Kit')
         .getByRole('button', { name: x.solo('Kit'), exact: true })
         .click()
-      await expect(header(page, x.track(3))).toHaveAttribute('aria-current', 'true')
+      await expect(header(page, 'Oscillator')).toHaveAttribute('aria-current', 'true')
       await expect(header(page, 'Kit')).not.toHaveAttribute('aria-current', 'true')
       await expect(page.getByTestId('voices')).toContainText(/\b1\b/)
       await page.keyboard.up('KeyA')
@@ -202,10 +200,10 @@ for (const lang of ['en', 'fr'] as const) {
 
       // Delete, then undo: the track comes back with its name and mute, in place.
       await removeTrack(kit)
-      expect(await names(page)).toEqual(['Synth', x.track(2)])
+      expect(await names(page)).toEqual(['Synth', 'Oscillator'])
       await expect(page.locator('.solo[aria-pressed=true]')).toHaveCount(1)
       await page.getByRole('button', { name: x.undo, exact: true }).click()
-      expect(await names(page)).toEqual(['Synth', 'Kit', x.track(3)])
+      expect(await names(page)).toEqual(['Synth', 'Kit', 'Oscillator'])
       await expect(header(page, 'Kit').getByRole('button', { name: x.mute('Kit'), exact: true })).toHaveAttribute('aria-pressed', 'true')
       // Deleting every track leaves an empty list that says so; undo brings the last one back.
       for (let n = 3; n > 0; n--) await removeTrack(page.getByTestId('track-header').first())

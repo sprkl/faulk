@@ -1,7 +1,26 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
 import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE, bindMnemonicKeys, mnemonicCode } from '../../lib/keyboard'
-import { advanceTo, barBeat, dropLast, isStepEntryToggle, LENGTHEN_CODE, lengthenLast, REST_CODE, stepEntryKey, type EntryStep } from './step-entry'
+import { PPQ } from '../transport/time'
+import {
+  ACCENT_FLOOR,
+  accentVelocity,
+  advanceTo,
+  beforeZoom,
+  barBeat,
+  dropLast,
+  isStepEntryToggle,
+  LENGTHEN_CODE,
+  lengthenLast,
+  movedVelocity,
+  neighbourLength,
+  REST_CODE,
+  stepEntryKey,
+  VELOCITY_DOWN_CODE,
+  VELOCITY_STEP,
+  VELOCITY_UP_CODE,
+  type EntryStep,
+} from './step-entry'
 
 const key = (over: Partial<Parameters<typeof stepEntryKey>[0]> = {}) => ({
   code: 'KeyA',
@@ -17,7 +36,7 @@ const note = (over: Partial<Note> = {}): Note => ({ start: 0, pitch: 60, length:
 
 describe('stepEntryKey', () => {
   it('takes every musical-typing letter as a note', () => {
-    for (const code of PLAYING_KEYS) expect(stepEntryKey(key({ code }))).toEqual({ kind: 'note', code })
+    for (const code of PLAYING_KEYS) expect(stepEntryKey(key({ code }))).toEqual({ kind: 'note', code, accent: false })
   })
 
   it('maps rest, lengthen and Backspace', () => {
@@ -46,6 +65,82 @@ describe('stepEntryKey', () => {
     expect(BARE_SHORTCUT_CODES).not.toContain(REST_CODE)
     expect(BARE_SHORTCUT_CODES).not.toContain(LENGTHEN_CODE)
     expect([REST_CODE, LENGTHEN_CODE, QUANTIZE_CODE]).toEqual(['Period', 'Comma', 'KeyQ'])
+  })
+})
+
+describe('accent, velocity and length keys (#1097)', () => {
+  it('Shift + a letter is an accented note, any other letter is not', () => {
+    for (const code of PLAYING_KEYS) {
+      expect(stepEntryKey(key({ code, shiftKey: true }))).toEqual({ kind: 'note', code, accent: true })
+      expect(stepEntryKey(key({ code }))).toEqual({ kind: 'note', code, accent: false })
+    }
+  })
+
+  it('"[" and "]" lower and raise the velocity, Shift + them take the previous and the next length', () => {
+    expect(stepEntryKey(key({ code: VELOCITY_DOWN_CODE }))).toEqual({ kind: 'velocity', delta: -VELOCITY_STEP })
+    expect(stepEntryKey(key({ code: VELOCITY_UP_CODE }))).toEqual({ kind: 'velocity', delta: VELOCITY_STEP })
+    expect(stepEntryKey(key({ code: VELOCITY_DOWN_CODE, shiftKey: true }))).toEqual({ kind: 'length', direction: -1 })
+    expect(stepEntryKey(key({ code: VELOCITY_UP_CODE, shiftKey: true }))).toEqual({ kind: 'length', direction: 1 })
+  })
+
+  it('leaves them to others with Ctrl, Cmd, Alt or a repeat', () => {
+    for (const code of [VELOCITY_DOWN_CODE, VELOCITY_UP_CODE])
+      for (const over of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { repeat: true }]) expect(stepEntryKey(key({ code, ...over }))).toBeNull()
+  })
+
+  it('uses keys that play nothing, are no bare shortcut and are not the zoom or the help', () => {
+    for (const code of [VELOCITY_DOWN_CODE, VELOCITY_UP_CODE]) {
+      expect(PLAYING_KEYS).not.toContain(code)
+      expect(BARE_SHORTCUT_CODES).not.toContain(code)
+      expect([REST_CODE, LENGTHEN_CODE, QUANTIZE_CODE, 'Backspace', 'Minus', 'Equal']).not.toContain(code)
+    }
+  })
+
+  it('gives an accent of at least 100 and at most 127', () => {
+    expect(accentVelocity(60)).toBe(100)
+    expect(accentVelocity(1)).toBe(ACCENT_FLOOR)
+    expect(accentVelocity(100)).toBe(120)
+    expect(accentVelocity(115)).toBe(127)
+    expect(accentVelocity(127)).toBe(127)
+  })
+
+  it('moves the velocity by a step, kept between 1 and 127', () => {
+    expect(movedVelocity(100, VELOCITY_STEP)).toBe(110)
+    expect(movedVelocity(100, -VELOCITY_STEP)).toBe(90)
+    expect(movedVelocity(124, VELOCITY_STEP)).toBe(127)
+    expect(movedVelocity(5, -VELOCITY_STEP)).toBe(1)
+  })
+
+  it('finds the previous and the next length by size, null at the ends', () => {
+    const bar = 4 * PPQ
+    expect(neighbourLength(PPQ, bar, 1)).toBe('half')
+    expect(neighbourLength(PPQ, bar, -1)).toBe('eighth')
+    // A length that is no value of the list (a snap step, a last length) goes to the nearest on each side.
+    expect(neighbourLength(PPQ * 0.4, bar, 1)).toBe('eighth')
+    expect(neighbourLength(PPQ * 0.4, bar, -1)).toBe('eighth-triplet')
+    expect(neighbourLength(4 * bar, bar, 1)).toBeNull()
+    expect(neighbourLength(PPQ / 8, bar, -1)).toBeNull()
+    expect(neighbourLength(bar, bar, 1)).toBe('two-bars')
+  })
+})
+
+describe('the velocity and length keys come before the zoom (#1097)', () => {
+  // A simulated German layout: the key at BracketRight writes "+" ("*" with Shift), and the zoom reads that character.
+  const german = (code: string, shiftKey = false) => ({
+    ...key({ code, shiftKey }),
+    key: code === 'BracketRight' ? (shiftKey ? '*' : '+') : shiftKey ? 'Ü' : 'ü',
+  })
+
+  it('takes the key that writes "+" on that layout, by position, with and without Shift', () => {
+    expect(german(VELOCITY_UP_CODE).key).toBe('+')
+    expect(beforeZoom(german(VELOCITY_UP_CODE))).toBe(true)
+    expect(beforeZoom(german(VELOCITY_UP_CODE, true))).toBe(true)
+    expect(beforeZoom(german(VELOCITY_DOWN_CODE))).toBe(true)
+  })
+
+  it('leaves the zoom keys of the other positions, the letters and the modified keys alone', () => {
+    for (const code of ['Equal', 'Minus', 'NumpadAdd', 'Home', 'KeyA', REST_CODE]) expect(beforeZoom(key({ code }))).toBe(false)
+    expect(beforeZoom(key({ code: VELOCITY_UP_CODE, ctrlKey: true }))).toBe(false)
   })
 })
 

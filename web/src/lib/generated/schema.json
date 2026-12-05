@@ -2030,7 +2030,7 @@
         "undo": "none"
       },
       {
-        "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; empty by default) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
+        "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; by default the English name of the instrument, or \"Audio n\", numbered when taken (\"Drums 2\"), the same in every language) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -3923,7 +3923,7 @@
         "undo": "none"
       },
       {
-        "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names.\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
+        "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names, except the default names of the source (\"Drums 1\"), which follow the copy (\"Drums 2 1\").\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -9313,7 +9313,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Transpose notes of a MIDI clip by `semitones` (positive up, negative down), in one\nbatch (one history entry, all or nothing). Each note is addressed by its whole\nvalue and must be in the clip. A transposition that would take one note outside\npitch 0 to 127 is refused for the whole batch, never clamped. Notes that end up\nequal merge into one. 0 semitones changes nothing. Undo: transpose back (the\nprevious content of the clip when notes merged).",
+        "description": "Transpose notes of a MIDI clip, in one batch (one history entry, all or nothing), by\n`semitones` (positive up, negative down) or, with `degrees`, by steps of the project's\nscale (#1096). Give one or the other: `degrees` with a `semitones` other than 0 is\nrefused. Each note is addressed by its whole value and must be in the clip. By\ndegrees, each note moves in the key in force at its own tick (key changes count, the\ntick being the clip's origin plus the note's start): a note of the scale goes to the\nnote of the scale that many degrees along, a note out of the scale follows its\nneighbour (it keeps its distance below the nearest scale note above it): the move does not\nsnap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The\nclip's origin is where its tick 0 falls for its `placement` (the placement's start less\nits head cut), else for its earliest placement, else tick 0 (the starting key); a\nlooping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that\nwould take one note outside pitch 0 to 127 is refused for the whole batch, never\nclamped. Notes that end up equal merge into one. 0 semitones or degrees changes\nnothing. Undo: transpose back (the previous content of the clip when notes merged).",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -9382,6 +9382,10 @@
               ],
               "type": "object"
             },
+            "PlacementId": {
+              "$ref": "#/$defs/Id",
+              "description": "Identifier of a placement in a track's arrangement."
+            },
             "Tick": {
               "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
               "format": "int64",
@@ -9393,21 +9397,41 @@
             "clip": {
               "$ref": "#/$defs/ClipId"
             },
+            "degrees": {
+              "description": "Degrees of the project's scale to move instead of semitones.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "notes": {
               "items": {
                 "$ref": "#/$defs/Note"
               },
               "type": "array"
             },
+            "placement": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlacementId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The placement of the clip whose start is the origin of its time in the project."
+            },
             "semitones": {
+              "default": 0,
+              "description": "Semitones to move, 0 by default.",
               "format": "int32",
               "type": "integer"
             }
           },
           "required": [
             "clip",
-            "notes",
-            "semitones"
+            "notes"
           ],
           "type": "object"
         },
@@ -19088,11 +19112,16 @@
         "undo": "none"
       },
       {
-        "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+        "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null`. Without `bars` (or with `bars: false`) it is the name of the song\nor the loop: the name it replaces is kept as the dialog's second choice, and `null`\nclears both, so the dialog proposes the project's name. With `bars: true` it is the name\nof a range of bars (a try-out), kept apart from the song's, with no second choice:\n`null` clears only that name, and the dialog then proposes the song's name followed by\nthe bars (for example `Song-5-8`); the song's names are left as they are. The page sets\nthem when an export has written its file; a bars export keeps its name only when the user\nchose it, not the one the dialog made from the song's name and the bars. It is not the\nname of any file: it renders nothing and writes nothing. At most 100 characters, none a\ncontrol character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
           "properties": {
+            "bars": {
+              "default": false,
+              "description": "`true`: the name of a range of bars (a try-out), kept apart from the song's and\nwithout a second name; absent or `false`: the name of the song or the loop, which\nkeeps the name it replaces as the dialog's second choice.",
+              "type": "boolean"
+            },
             "name": {
               "anyOf": [
                 {
@@ -19121,6 +19150,153 @@
                 "string",
                 "null"
               ]
+            }
+          },
+          "required": [],
+          "type": "object"
+        },
+        "undo": "none"
+      },
+      {
+        "description": "Set the range the export dialog opens on (#1083): the whole song, the loop, or some\nbars (`from_bar` to `to_bar`, counted from 1, the last one included and not before the\nfirst; `bars` needs both, the other ranges take none), or clear it with `null` (the dialog\nthen opens on the song). The page sets it when an export has written its file. It renders\nnothing and writes nothing. A range that is not well formed is refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+        "destructive": false,
+        "input_schema": {
+          "$defs": {
+            "ExportRangeKind": {
+              "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+              "oneOf": [
+                {
+                  "const": "song",
+                  "description": "The whole arrangement.",
+                  "type": "string"
+                },
+                {
+                  "const": "loop",
+                  "description": "The loop region.",
+                  "type": "string"
+                },
+                {
+                  "const": "bars",
+                  "description": "Some bars, `from_bar` to `to_bar`.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "range": {
+              "anyOf": [
+                {
+                  "additionalProperties": false,
+                  "properties": {
+                    "from_bar": {
+                      "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+                      "format": "uint32",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "region": {
+                      "$ref": "#/$defs/ExportRangeKind"
+                    },
+                    "to_bar": {
+                      "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+                      "format": "uint32",
+                      "minimum": 0,
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "region"
+                  ],
+                  "type": "object"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Required: `null` clears it, a missing field is an error."
+            }
+          },
+          "required": [
+            "range"
+          ],
+          "type": "object"
+        },
+        "kind": "live",
+        "name": "view.set_export_range",
+        "output_schema": {
+          "$defs": {
+            "ExportRange": {
+              "additionalProperties": false,
+              "description": "The range the export dialog last used (#1083).",
+              "properties": {
+                "from_bar": {
+                  "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "region": {
+                  "$ref": "#/$defs/ExportRangeKind"
+                },
+                "to_bar": {
+                  "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "region"
+              ],
+              "type": "object"
+            },
+            "ExportRangeKind": {
+              "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+              "oneOf": [
+                {
+                  "const": "song",
+                  "description": "The whole arrangement.",
+                  "type": "string"
+                },
+                {
+                  "const": "loop",
+                  "description": "The loop region.",
+                  "type": "string"
+                },
+                {
+                  "const": "bars",
+                  "description": "Some bars, `from_bar` to `to_bar`.",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "properties": {
+            "previous": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ExportRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The remembered range before the command."
             }
           },
           "required": [],
@@ -21589,10 +21765,18 @@
             },
             {
               "additionalProperties": false,
-              "description": "Transpose notes of a MIDI clip by `semitones` (positive up, negative down), in one\nbatch (one history entry, all or nothing). Each note is addressed by its whole\nvalue and must be in the clip. A transposition that would take one note outside\npitch 0 to 127 is refused for the whole batch, never clamped. Notes that end up\nequal merge into one. 0 semitones changes nothing. Undo: transpose back (the\nprevious content of the clip when notes merged).",
+              "description": "Transpose notes of a MIDI clip, in one batch (one history entry, all or nothing), by\n`semitones` (positive up, negative down) or, with `degrees`, by steps of the project's\nscale (#1096). Give one or the other: `degrees` with a `semitones` other than 0 is\nrefused. Each note is addressed by its whole value and must be in the clip. By\ndegrees, each note moves in the key in force at its own tick (key changes count, the\ntick being the clip's origin plus the note's start): a note of the scale goes to the\nnote of the scale that many degrees along, a note out of the scale follows its\nneighbour (it keeps its distance below the nearest scale note above it): the move does not\nsnap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The\nclip's origin is where its tick 0 falls for its `placement` (the placement's start less\nits head cut), else for its earliest placement, else tick 0 (the starting key); a\nlooping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that\nwould take one note outside pitch 0 to 127 is refused for the whole batch, never\nclamped. Notes that end up equal merge into one. 0 semitones or degrees changes\nnothing. Undo: transpose back (the previous content of the clip when notes merged).",
               "properties": {
                 "clip": {
                   "$ref": "#/$defs/ClipId"
+                },
+                "degrees": {
+                  "description": "Degrees of the project's scale to move instead of semitones.",
+                  "format": "int32",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "notes": {
                   "items": {
@@ -21600,7 +21784,20 @@
                   },
                   "type": "array"
                 },
+                "placement": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PlacementId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The placement of the clip whose start is the origin of its time in the project."
+                },
                 "semitones": {
+                  "default": 0,
+                  "description": "Semitones to move, 0 by default.",
                   "format": "int32",
                   "type": "integer"
                 },
@@ -21612,8 +21809,7 @@
               "required": [
                 "type",
                 "clip",
-                "notes",
-                "semitones"
+                "notes"
               ],
               "type": "object",
               "x-destructive": false,
@@ -22558,6 +22754,26 @@
             {
               "const": "float32",
               "description": "32-bit floats. The output protection (#402) holds every format, floats included, under\n−0.3 dBFS, so no format clips; the choice is only size and precision, not headroom.",
+              "type": "string"
+            }
+          ]
+        },
+        "ExportRangeKind": {
+          "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+          "oneOf": [
+            {
+              "const": "song",
+              "description": "The whole arrangement.",
+              "type": "string"
+            },
+            {
+              "const": "loop",
+              "description": "The loop region.",
+              "type": "string"
+            },
+            {
+              "const": "bars",
+              "description": "Some bars, `from_bar` to `to_bar`.",
               "type": "string"
             }
           ]
@@ -25634,7 +25850,7 @@
           "oneOf": [
             {
               "additionalProperties": false,
-              "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; empty by default) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
+              "description": "Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track\nplays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the\ndefault); an audio track plays the clip player and takes no `instrument`. `name`\nis optional (trimmed, at most 200 characters; by default the English name of the instrument, or \"Audio n\", numbered when taken (\"Drums 2\"), the same in every language) and so is `color`\n(`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored\nwith the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.\nUndo: `track.delete`.",
               "properties": {
                 "color": {
                   "anyOf": [
@@ -25990,7 +26206,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names.\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
+              "description": "Duplicate a track right after the source (after any track that shares its order\nkey), with new identifiers for the track, its\ndevices, clips, placements and automation lanes. The clips are new, independent\nclips with the same content and the same names, except the default names of the source (\"Drums 1\"), which follow the copy (\"Drums 2 1\").\n`name` is optional (trimmed, at most 200\ncharacters): the copy has the source's name and colour by default\n(recolour it with `track.set_color`). The copy is never muted\n(volume and pan are copied); solo and arming are session state of the source and\nare not copied. Refused with `limit` at\nthe safety limit of tracks, notes or automation points. Undo: `track.delete` of\nthe copy.",
               "properties": {
                 "name": {
                   "type": [
@@ -26517,8 +26733,13 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+              "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null`. Without `bars` (or with `bars: false`) it is the name of the song\nor the loop: the name it replaces is kept as the dialog's second choice, and `null`\nclears both, so the dialog proposes the project's name. With `bars: true` it is the name\nof a range of bars (a try-out), kept apart from the song's, with no second choice:\n`null` clears only that name, and the dialog then proposes the song's name followed by\nthe bars (for example `Song-5-8`); the song's names are left as they are. The page sets\nthem when an export has written its file; a bars export keeps its name only when the user\nchose it, not the one the dialog made from the song's name and the bars. It is not the\nname of any file: it renders nothing and writes nothing. At most 100 characters, none a\ncontrol character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
               "properties": {
+                "bars": {
+                  "default": false,
+                  "description": "`true`: the name of a range of bars (a try-out), kept apart from the song's and\nwithout a second name; absent or `false`: the name of the song or the loop, which\nkeeps the name it replaces as the dialog's second choice.",
+                  "type": "boolean"
+                },
                 "name": {
                   "anyOf": [
                     {
@@ -26538,6 +26759,62 @@
               "required": [
                 "type",
                 "name"
+              ],
+              "type": "object",
+              "x-destructive": false,
+              "x-kind": "live",
+              "x-undo": "none"
+            },
+            {
+              "additionalProperties": false,
+              "description": "Set the range the export dialog opens on (#1083): the whole song, the loop, or some\nbars (`from_bar` to `to_bar`, counted from 1, the last one included and not before the\nfirst; `bars` needs both, the other ranges take none), or clear it with `null` (the dialog\nthen opens on the song). The page sets it when an export has written its file. It renders\nnothing and writes nothing. A range that is not well formed is refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+              "properties": {
+                "range": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "from_bar": {
+                          "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        },
+                        "region": {
+                          "$ref": "#/$defs/ExportRangeKind"
+                        },
+                        "to_bar": {
+                          "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+                          "format": "uint32",
+                          "minimum": 0,
+                          "type": [
+                            "integer",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "region"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "Required: `null` clears it, a missing field is an error."
+                },
+                "type": {
+                  "const": "view.set_export_range",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type",
+                "range"
               ],
               "type": "object",
               "x-destructive": false,
@@ -28969,6 +29246,57 @@
             {
               "const": "float32",
               "description": "32-bit floats. The output protection (#402) holds every format, floats included, under\n−0.3 dBFS, so no format clips; the choice is only size and precision, not headroom.",
+              "type": "string"
+            }
+          ]
+        },
+        "ExportRange": {
+          "additionalProperties": false,
+          "description": "The range the export dialog last used (#1083).",
+          "properties": {
+            "from_bar": {
+              "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "region": {
+              "$ref": "#/$defs/ExportRangeKind"
+            },
+            "to_bar": {
+              "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "region"
+          ],
+          "type": "object"
+        },
+        "ExportRangeKind": {
+          "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+          "oneOf": [
+            {
+              "const": "song",
+              "description": "The whole arrangement.",
+              "type": "string"
+            },
+            {
+              "const": "loop",
+              "description": "The loop region.",
+              "type": "string"
+            },
+            {
+              "const": "bars",
+              "description": "Some bars, `from_bar` to `to_bar`.",
               "type": "string"
             }
           ]
@@ -32626,6 +32954,30 @@
                 },
                 "type": {
                   "const": "view.set_export_name",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "previous": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ExportRange"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The remembered range before the command."
+                },
+                "type": {
+                  "const": "view.set_export_range",
                   "type": "string"
                 }
               },
@@ -38183,6 +38535,57 @@
             }
           ]
         },
+        "ExportRange": {
+          "additionalProperties": false,
+          "description": "The range the export dialog last used (#1083).",
+          "properties": {
+            "from_bar": {
+              "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "region": {
+              "$ref": "#/$defs/ExportRangeKind"
+            },
+            "to_bar": {
+              "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "region"
+          ],
+          "type": "object"
+        },
+        "ExportRangeKind": {
+          "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+          "oneOf": [
+            {
+              "const": "song",
+              "description": "The whole arrangement.",
+              "type": "string"
+            },
+            {
+              "const": "loop",
+              "description": "The loop region.",
+              "type": "string"
+            },
+            {
+              "const": "bars",
+              "description": "Some bars, `from_bar` to `to_bar`.",
+              "type": "string"
+            }
+          ]
+        },
         "FrameLoop": {
           "additionalProperties": false,
           "description": "An audio clip's loop `[start, end)` in source frames, relative to the clip's start,\nwithin `[0, frames]`.",
@@ -38822,12 +39225,37 @@
               "type": "array",
               "uniqueItems": true
             },
+            "export_bars_name": {
+              "description": "The name the export dialog last used for a range of bars (#1083), kept apart from the song's\nso that a try-out is never proposed as the song's name, and is not typed again. Written and\nread like `export_name`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "export_name": {
               "description": "The file name the export dialog last used for this project (#1078), without `.wav`:\nthe dialog proposes it again. The screen's, so never in the project nor the history.\nNot written when there is none, so that a build from before it reads the file; with a\nname, that build uses the default session, as for every field added. Read leniently:\na value that is not a valid name (a later build's, a hand edit) is no name, and the\nrest of the session stays.",
               "type": [
                 "string",
                 "null"
               ]
+            },
+            "export_name_before": {
+              "description": "The name the export dialog used before [`export_name`](Self::export_name) (#1083): the\ndialog offers both, so that alternating two exports (the whole song, then without the\nlead) does not mean typing a name each time. Always another name than `export_name`,\nand none when `export_name` is none. Written and read like `export_name`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "export_range": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ExportRange"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The range the export dialog last used (#1083): it opens on it again. The screen's, so\nnever in the project nor the history. Not written when there is none; read leniently:\na value that is not a valid range is none, and the rest of the session stays."
             },
             "folded": {
               "description": "The tracks folded to one line in the arrangement (#198): what a producer is not\nworking on. The screen's, so never in the project nor the history. Not written when\nno track is folded, so that a build from before it reads the file; with one, that build\ntakes the file for unreadable and uses the default session, as for every field added.",
@@ -41818,6 +42246,57 @@
             }
           ]
         },
+        "ExportRange": {
+          "additionalProperties": false,
+          "description": "The range the export dialog last used (#1083).",
+          "properties": {
+            "from_bar": {
+              "description": "First bar of the `bars` range, from 1; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "region": {
+              "$ref": "#/$defs/ExportRangeKind"
+            },
+            "to_bar": {
+              "description": "Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "region"
+          ],
+          "type": "object"
+        },
+        "ExportRangeKind": {
+          "description": "Which part of the song an export covers (the session's copy of `project.export_audio`'s region).",
+          "oneOf": [
+            {
+              "const": "song",
+              "description": "The whole arrangement.",
+              "type": "string"
+            },
+            {
+              "const": "loop",
+              "description": "The loop region.",
+              "type": "string"
+            },
+            {
+              "const": "bars",
+              "description": "Some bars, `from_bar` to `to_bar`.",
+              "type": "string"
+            }
+          ]
+        },
         "ExportRegion": {
           "description": "Which part of the project is rendered.",
           "oneOf": [
@@ -43821,7 +44300,7 @@
             },
             {
               "additionalProperties": false,
-              "description": "The export dialog's remembered file name changed (session state).",
+              "description": "The export dialog's remembered file name changed (session state): the song's, or the name of a range of bars.",
               "properties": {
                 "name": {
                   "type": [
@@ -43831,6 +44310,30 @@
                 },
                 "type": {
                   "const": "export_name_changed",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "description": "The export dialog's remembered range changed (session state).",
+              "properties": {
+                "range": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ExportRange"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": {
+                  "const": "export_range_changed",
                   "type": "string"
                 }
               },
@@ -46809,6 +47312,30 @@
               "additionalProperties": false,
               "properties": {
                 "previous": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ExportRange"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The remembered range before the command."
+                },
+                "type": {
+                  "const": "view.set_export_range",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "type"
+              ],
+              "type": "object"
+            },
+            {
+              "additionalProperties": false,
+              "properties": {
+                "previous": {
                   "$ref": "#/$defs/SnapSetting",
                   "description": "The view's setting before the command."
                 },
@@ -46961,7 +47488,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 72,
+  "protocol_version": 74,
   "scale_intervals": [
     {
       "intervals": [

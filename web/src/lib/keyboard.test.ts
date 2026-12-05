@@ -508,9 +508,12 @@ describe('playing and shortcuts never meet (UI-3)', () => {
       'views/piano-roll/PianoRollView.svelte': [
         'ArrowDown',
         'ArrowDown',
+        'ArrowDown',
         'ArrowLeft',
         'ArrowLeft',
         'ArrowRight',
+        'ArrowUp',
+        'ArrowUp',
         'ArrowUp',
         'ArrowUp',
         'ArrowUp',
@@ -527,7 +530,7 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'PageDown',
         'PageUp',
         'Space',
-      ], // Page Up and Down: the selection's velocity (#494); Space on a note selects it (#771); Backspace ahead of the stage in step entry (#882), no letter
+      ], // Page Up and Down: the selection's velocity (#494); Space on a note selects it (#771); Ctrl+Alt+Up and Down: a degree of the scale (#1096); Backspace ahead of the stage in step entry (#882), no letter
       'views/piano-roll/NoteInspector.svelte': ['Enter', 'Escape'], // the fields of the selected notes (#192): Enter applies and goes back to the notes, Escape drops the text; every other key stays in the field
       'views/piano-roll/EuclideanPanel.svelte': ['Enter', 'Escape'], // the euclidean generator's fields (#694): Enter places, Escape closes; every other key stays in the field
       'views/shell/BottomPanel.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Enter', 'Home'],
@@ -899,6 +902,16 @@ describe('the lettered Alt shortcuts follow the character of the layout (#1090)'
     expect(mnemonicCode('M')).toBe('KeyM')
   })
 
+  it('never takes the bracket keys of step entry (velocity and length, #1127)', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['BracketLeft', 'm'],
+        ['BracketRight', 'z'],
+      ]),
+    )
+    expect(mnemonicCode('M')).toBe('KeyM')
+    expect(mnemonicCode('Z')).toBe('KeyZ')
+  })
   it('never gives two lettered shortcuts the same key', () => {
     for (const layout of [
       azerty,

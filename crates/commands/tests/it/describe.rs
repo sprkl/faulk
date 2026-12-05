@@ -285,7 +285,7 @@ fn go(s: &mut State, ctx: &mut Context, command: Command) -> Output {
 }
 
 #[test]
-fn a_track_with_no_name_is_said_by_its_position_and_its_instrument() {
+fn a_new_track_is_said_by_its_instrument_name_and_an_old_unnamed_one_by_its_position() {
     let f = fixture();
     let mut s = f.state.clone();
     let mut ctx = context();
@@ -303,11 +303,17 @@ fn a_track_with_no_name_is_said_by_its_position_and_its_instrument() {
     }
     let (name, subject, _) = top(&s);
     assert_eq!(name, "track.create");
-    assert!(subject.objects.is_empty(), "no name to say");
-    assert_eq!(subject.unnamed, [3], "the third track of the project");
+    assert_eq!(
+        subject.objects,
+        ["Oscillator 2"],
+        "the name its instrument gave it (#1100)"
+    );
+    assert!(subject.unnamed.is_empty());
     assert_eq!(subject.within, ["Oscillator"], "the instrument it plays");
-    // A clip made on it names its track by position, never by an empty name.
+    // A project saved before #1100 holds unnamed tracks: a clip made on one names its track
+    // by position, never by an empty name.
     let track = s.project.tracks_in_order()[2].0.clone();
+    s.project.tracks.get_mut(&track).unwrap().name.clear();
     go(
         &mut s,
         &mut ctx,
@@ -447,6 +453,17 @@ fn an_unnamed_track_is_said_by_its_position_when_deleted_or_renamed() {
                 color: None,
             }),
         );
+    }
+    // Tracks of a project saved before #1100 have no name.
+    let later: Vec<_> = s
+        .project
+        .tracks_in_order()
+        .into_iter()
+        .skip(1)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in later {
+        s.project.tracks.get_mut(&id).unwrap().name.clear();
     }
     let second = s.project.tracks_in_order()[1].0.clone();
     go(
