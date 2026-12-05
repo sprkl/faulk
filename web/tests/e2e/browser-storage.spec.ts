@@ -137,7 +137,7 @@ test.describe('a draft before a folder is chosen', () => {
     await page.reload()
     await expect(tracks(page)).toHaveCount(2)
     await expect(page.getByTestId('reopen-banner')).toHaveCount(0)
-    await expect(state(page)).toHaveText(/^Saved/)
+    await expect(state(page)).toHaveText('Draft')
 
     // A change goes on being written to the same draft (the probe's draft is the other one in the list).
     const before = (await browserDirs(page)).length
@@ -221,7 +221,7 @@ test.describe('a draft before a folder is chosen', () => {
     await expect(state(page)).toHaveText(/^Brouillon enregistré à/, { timeout: 20_000 })
     await page.reload()
     await expect(tracks(page)).toHaveCount(2)
-    await expect(state(page)).toHaveText(/^Enregistré/)
+    await expect(state(page)).toHaveText('Brouillon')
   })
 })
 

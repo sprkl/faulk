@@ -460,6 +460,49 @@ domain! {
         overwritten: u32,
     };
 
+    /// Paste placements that were copied (#1094): new placements at the timeline tick `at`,
+    /// where the earliest start of the list goes; the others keep their distance from it
+    /// (`by` of `arrangement.duplicate` is relative, this one is absolute). `placements`
+    /// must exist when the command runs. `track` (default: every copy stays on its source's
+    /// track) is the track where the highest source track of the list (in the order of the
+    /// tracks) goes: the other tracks of the selection follow with the same gap of rows, so
+    /// a selection that spans several tracks lands on as many. Refused, with nothing changed,
+    /// when a copy would fall off the list of tracks or on a track of the other kind (a MIDI
+    /// placement goes to a MIDI track, an audio one to an audio track). By default each copy
+    /// is independent, as in `arrangement.duplicate`: a new
+    /// clip in the track it lands in, a copy of the source (same name, colour, length,
+    /// loop and notes, or the same file, range, gain and loop; not in the launch grid), one
+    /// per distinct source clip and target track, so placements that were linked stay linked
+    /// among the copies. With `linked: true` the copies are new placements of the same
+    /// clips (`clips` is then empty), which belong to their track: it is refused (field
+    /// `linked`) when `track` moves a placement to another track. The copies win on overlap
+    /// (`overwritten` counts the placements they carved): with the default
+    /// `if_occupied: "replace"` an agent that omits it carves what is there. With
+    /// `if_occupied: "refuse"` it is
+    /// refused, and nothing changes, when a copy would land on a placement the target track
+    /// held; the message names the clip in the way and its track (`skip` is refused). Also
+    /// refused when the list is empty, names a placement twice or an unknown one, or when a
+    /// copy would leave the timeline. One history entry; undo: `arrangement.restore`, which
+    /// removes the copies and the clips created and brings back what they carved.
+    "arrangement.paste" (kind = "edit", undo = "inverse", destructive = false)
+    Paste {
+        placements: Vec<PlacementId>,
+        at: Tick,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        track: Option<TrackId>,
+        #[serde(default)]
+        linked: bool,
+        #[serde(default, skip_serializing_if = "IfOccupied::is_replace")]
+        if_occupied: IfOccupied,
+    } => {
+        /// The new placements, in the order of the list.
+        placements: Vec<PlacementId>,
+        /// The clips created (none when `linked`).
+        clips: Vec<ClipId>,
+        /// How many other placements were carved.
+        overwritten: u32,
+    };
+
     /// Repeat one placement end to end up to the timeline tick `until` (#555): linked
     /// copies, new placements of the same clip, each as long as the placement and with
     /// its offset, the first starting where the placement ends, the next where the last
@@ -1933,6 +1976,24 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             by,
             if_occupied,
         } => duplicate(state, ctx, placements, *linked, *by, *if_occupied),
+        Command::Paste {
+            placements,
+            at,
+            track,
+            linked,
+            if_occupied,
+        } => {
+            no_skip(*if_occupied, "a copy has no other place to go")?;
+            paste(
+                state,
+                ctx,
+                placements,
+                at.get(),
+                track.as_ref(),
+                *linked,
+                *if_occupied,
+            )
+        }
         Command::Repeat {
             placement,
             until,
@@ -3216,6 +3277,167 @@ fn duplicate(
     }
     commit(state, works, || Output::Duplicate {
         // In the order of the list.
+        placements: ids
+            .iter()
+            .filter_map(|id| new_placements.get(id).cloned())
+            .collect(),
+        clips: new_clip_ids,
+        overwritten,
+    })
+}
+
+/// `arrangement.paste` (#1094): the copies of placements at a tick, on their own tracks or
+/// on tracks shifted by a gap of rows, independent or linked.
+fn paste(
+    state: &mut State,
+    ctx: &mut Context,
+    ids: &[PlacementId],
+    at: i64,
+    to: Option<&TrackId>,
+    linked: bool,
+    if_occupied: IfOccupied,
+) -> Result<Out, CommandError> {
+    let project = &state.project;
+    let groups = group_by_track(project, ids, "placements")?;
+    let order: Vec<(&TrackId, &Track)> = project.tracks_in_order();
+    let row_of = |id: &TrackId| order.iter().position(|(t, _)| *t == id);
+    // The earliest start of the list: where `at` falls.
+    let mut first = i64::MAX;
+    for (track_id, list) in &groups {
+        let track = project
+            .tracks
+            .get(track_id)
+            .ok_or_else(|| not_found("track", track_id))?;
+        for id in list {
+            let p = placement_of(track, id)?;
+            let (s, _) = crate::clip::placement_ticks(project.tempo(), track, p)
+                .ok_or_else(|| not_found("clip", &p.clip))?;
+            first = first.min(s);
+        }
+    }
+    if !(0..=MAX_TICK).contains(&at) {
+        return Err(invalid(
+            "at",
+            format!("paste at a tick within [0, {MAX_TICK}]"),
+        ));
+    }
+    let by = at - first;
+    // The gap of rows: the highest source track goes to `to`.
+    let top = groups
+        .keys()
+        .filter_map(&row_of)
+        .min()
+        .ok_or_else(|| invalid("placements", "the placements have no track"))?;
+    let shift = match to {
+        None => 0,
+        Some(target) => {
+            let row = row_of(target).ok_or_else(|| not_found("track", target))?;
+            row as i64 - top as i64
+        }
+    };
+    if linked && shift != 0 {
+        return Err(invalid(
+            "linked",
+            "a linked copy stays in its clip's track: paste an independent copy to go to another track, or name the clip's own track",
+        ));
+    }
+    let mut works = Works::new();
+    let mut overwritten = 0;
+    let mut new_placements: BTreeMap<PlacementId, PlacementId> = BTreeMap::new();
+    let mut new_clip_ids = Vec::new();
+    let mut notes_added = 0usize;
+    let notes_in_project = project_notes(project);
+    for (source_id, list) in groups {
+        let source = project
+            .tracks
+            .get(&source_id)
+            .ok_or_else(|| not_found("track", &source_id))?;
+        let from = row_of(&source_id).ok_or_else(|| not_found("track", &source_id))?;
+        let row = from as i64 + shift;
+        let Some((target_id, target)) = usize::try_from(row).ok().and_then(|r| order.get(r)) else {
+            return Err(invalid(
+                "track",
+                "the selection spans more tracks than there are from that track: a copy would fall off the list of tracks",
+            ));
+        };
+        let target_id = (*target_id).clone();
+        let target: &Track = target;
+        if target.kind != source.kind {
+            return Err(invalid(
+                "track",
+                format!(
+                    "track {target_id} is not of the clip's kind: a MIDI clip only goes to a MIDI track, an audio clip to an audio track"
+                ),
+            ));
+        }
+        let mut work = TrackWork::new(project, &target_id)?;
+        let mut copies: BTreeMap<ClipId, ClipId> = BTreeMap::new();
+        if !linked {
+            for id in &list {
+                let source_clip = &placement_of(source, id)?.clip;
+                if copies.contains_key(source_clip) {
+                    continue;
+                }
+                let clip = source
+                    .clips
+                    .get(source_clip)
+                    .ok_or_else(|| not_found("clip", source_clip))?;
+                let notes = notes_of(clip);
+                notes_added = notes_added.saturating_add(notes);
+                check_total(
+                    "clips per track",
+                    target.clips.len(),
+                    copies.len() + 1,
+                    MAX_CLIPS_PER_TRACK,
+                )?;
+                check_total(
+                    "clips",
+                    project.counts().clips,
+                    new_clip_ids.len() + 1,
+                    project::limits::MAX_CLIPS,
+                )?;
+                check_note_limits(notes, notes_in_project.saturating_add(notes_added))?;
+                let copy_id = ClipId::generate(&mut ctx.ids);
+                let mut copy = clip.clone();
+                copy.slot = None;
+                work.add_clip(copy_id.clone(), copy);
+                new_clip_ids.push(copy_id.clone());
+                copies.insert(source_clip.clone(), copy_id);
+            }
+        }
+        for id in &list {
+            let p = placement_of(source, id)?;
+            let copy = Placement {
+                clip: copies.get(&p.clip).unwrap_or(&p.clip).clone(),
+                ..TrackWork::shifted(p, by, "at")?
+            };
+            let (s, e) = work.checked_span(&copy, "at")?;
+            if if_occupied == IfOccupied::Refuse {
+                // Only what the target track held before counts: copies of one selection may touch each other.
+                for other in target.placements.values() {
+                    let (os, oe) = work.span(other)?;
+                    if os < e && s < oe {
+                        let name = target
+                            .clips
+                            .get(&other.clip)
+                            .map_or("?", |c| c.name.as_str());
+                        return Err(invalid(
+                            "if_occupied",
+                            format!(
+                                "the place is taken by the clip \"{name}\" (track {target_id}, ticks {os} to {oe}): nothing is replaced, nothing was changed"
+                            ),
+                        ));
+                    }
+                }
+            }
+            overwritten += work.carve(&mut ctx.ids, s, e)?;
+            let new_id = PlacementId::generate(&mut ctx.ids);
+            work.placements.insert(new_id.clone(), copy);
+            new_placements.insert(id.clone(), new_id);
+        }
+        works.insert(target_id, work);
+    }
+    commit(state, works, || Output::Paste {
         placements: ids
             .iter()
             .filter_map(|id| new_placements.get(id).cloned())
