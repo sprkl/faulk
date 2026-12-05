@@ -325,6 +325,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         chords: [['Page Up'], ['Page Down'], ['Shift', 'Page Up'], ['Shift', 'Page Down']],
         covers: ['PageUp', 'PageDown'],
       },
+      // The note inspector's fields (#1086): the label says how to type, as there is no key of its own.
+      { label: 'shortcut.noteInspector', chords: [] },
     ],
   },
   {

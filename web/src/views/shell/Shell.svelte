@@ -489,7 +489,7 @@
   /* The piano roll needs rows to draw in: its panel takes more of the height than the device panel. */
   .body[data-panel='piano-roll'] {
     /* In fr, not %: a percentage track resolves to its content height here and pushes the roll's lane off the screen. */
-    grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 392px), 1.2fr));
+    grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 425px), 1.2fr));
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
   .body[data-browser] {
