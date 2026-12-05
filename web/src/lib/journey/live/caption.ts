@@ -3,7 +3,7 @@
  * section, so one line under it reads out the whole name and the bar count of the section being
  * pointed at (the mouse over it, the keyboard on it, a tap on it) or else the one playing
  * (`aria-current`, set by `index.ts`), or nothing. The caption is `aria-hidden`: the list already
- * holds the names for a screen reader. Without the script it stays `hidden` and the strip is as it was.
+ * holds the names for a screen reader. Empty (and aria-hidden) in the prerendered page, its line already reserved.
  *
  * DOM contract: `ol[data-fk-form]` whose `li` hold a `.name` and a `.count`, and a
  * `[data-fk-caption]` in the same section.
@@ -85,7 +85,6 @@ export function bindCaption(form: HTMLElement): () => void {
 
   const watch = new MutationObserver(render)
   watch.observe(form, { attributes: true, attributeFilter: ['aria-current'], subtree: true })
-  caption.hidden = false
   render()
   return () => {
     watch.disconnect()
@@ -94,7 +93,6 @@ export function bindCaption(form: HTMLElement): () => void {
       li.removeAttribute('tabindex')
       li.removeAttribute('data-pointed')
     }
-    caption.hidden = true
     caption.textContent = ''
   }
 }

@@ -121,8 +121,11 @@ test('journey: without JavaScript the page reads, with the native audio controls
   await expect(audio).toHaveAttribute('controls', '')
   await expect(audio).toHaveAttribute('crossorigin', 'anonymous')
   await expect(page.locator('[data-fk-controls]').first()).toBeHidden()
-  // The form's caption needs the script: without it, it takes no room and is not read out (#1146).
-  await expect(page.locator('[data-fk-caption]').first()).toBeHidden()
+  // The form's caption needs the script: without it, it is empty and not read out, its two lines already kept (#1146).
+  const caption = page.locator('[data-fk-caption]').first()
+  await expect(caption).toHaveText('')
+  await expect(caption).toHaveAttribute('aria-hidden', 'true')
+  expect((await caption.boundingBox())!.height).toBeGreaterThan(30)
   await context.close()
 })
 
@@ -441,6 +444,16 @@ for (const [lang, size, touch] of [
     else await page.mouse.move(0, 0)
     await expect(caption).toHaveText(await full(0))
     if (!touch) {
+      // The keyboard: Tab onto a section points it (a real :focus-visible), Tab on moves the caption along.
+      await page.mouse.move(0, 0)
+      await items.nth(0).focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(items.nth(0)).toBeFocused()
+      await expect(caption).toHaveText(await full(0))
+      await page.keyboard.press('Tab')
+      await expect(caption).toHaveText(await full(1))
+      await items.nth(1).blur()
       // A mouse click focuses the section: moving away must still give the caption back to the playing one.
       await items.nth(1).click()
       await page.mouse.move(0, 0)

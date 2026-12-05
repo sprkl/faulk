@@ -10,7 +10,7 @@ function strip(): { form: HTMLElement; caption: HTMLElement; items: HTMLElement[
       <li><span class="name">The false ending</span><span class="count">8 bars</span></li>
       <li><span class="name">Outro</span><span class="count">2 bars</span></li>
     </ol>
-    <p data-fk-caption aria-hidden="true" hidden></p>
+    <p data-fk-caption aria-hidden="true"></p>
   </section><p id="elsewhere">x</p>`
   return {
     form: document.querySelector('ol')!,
@@ -40,7 +40,6 @@ describe('form caption', () => {
   afterEach(() => undo())
 
   it('is shown, empty, and the sections can take focus', () => {
-    expect(s.caption.hidden).toBe(false)
     expect(s.caption.textContent).toBe('')
     expect(s.items.every((li) => li.tabIndex === 0)).toBe(true)
   })
@@ -114,10 +113,16 @@ describe('form caption', () => {
     expect(s.caption.textContent).toBe('Outro · 2 bars')
   })
 
+  it("a tap's pin goes when its section loses focus", () => {
+    tap(s.items[1])
+    expect(s.caption.textContent).toBe('The false ending · 8 bars')
+    s.items[1].dispatchEvent(new FocusEvent('blur'))
+    expect(s.caption.textContent).toBe('')
+  })
+
   it('undoes everything', () => {
     tap(s.items[0])
     undo()
-    expect(s.caption.hidden).toBe(true)
     expect(s.caption.textContent).toBe('')
     expect(s.items.some((li) => li.hasAttribute('tabindex') || li.hasAttribute('data-pointed'))).toBe(false)
     tap(s.items[1])

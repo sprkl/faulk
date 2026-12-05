@@ -78,7 +78,7 @@
           {/each}
         </ol>
         <!-- The full name of the section pointed at or playing (live/caption.ts); the list above is what a screen reader reads. -->
-        <p class="caption" data-fk-caption aria-hidden="true" hidden></p>
+        <p class="caption" data-fk-caption aria-hidden="true"></p>
       </section>
       <section>
         <svelte:element this={sub} class="label">{j('entry.tested')}</svelte:element>
@@ -411,9 +411,9 @@
       background: var(--fk-accent);
     }
   }
-  /* One line, its height kept whether it is filled or not, so the page never jumps. */
+  /* Two lines, kept whether it is filled or not (even before the script runs), so the page never jumps: a long name wraps. */
   .caption {
-    min-height: 1.4em;
+    min-height: 2.8em;
     font-family: var(--fk-font-mono);
     font-size: 13px;
     line-height: 1.4;
@@ -503,10 +503,6 @@
     }
   }
   @media (max-width: 560px) {
-    /* A long name wraps on a phone: two lines are kept for it. */
-    .caption {
-      min-height: 2.8em;
-    }
     .day {
       grid-template-columns: minmax(0, 1fr);
       gap: 16px;
