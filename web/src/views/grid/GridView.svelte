@@ -668,7 +668,7 @@
     const key = copy ? 'grid.dragCopied' : 'grid.dragMoved'
     const text = t(track === home.track ? key : `${key}Track`, vars)
     // The same words twice (two identical drops in a row) are still a new message: an invisible space every other time.
-    dropSaid = dropSaid === text ? `${text}​` : text
+    dropSaid = dropSaid === text ? text + String.fromCharCode(0x200b) : text
   }
 
   function onWindowKey(event: KeyboardEvent) {
