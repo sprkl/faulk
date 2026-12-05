@@ -272,6 +272,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', 'Shift', '↓'],
         ],
       },
+      {
+        label: 'shortcut.noteTransposeDegree',
+        chords: [
+          ['Mod', 'Alt', '↑'],
+          ['Mod', 'Alt', '↓'],
+        ],
+      },
       { label: 'shortcut.noteCursor', scope: 'pianoRoll.cursor', chords: [['←'], ['→'], ['↑'], ['↓'], ['Shift', '↑'], ['Shift', '↓']] },
       { label: 'shortcut.noteCreate', scope: 'pianoRoll.cursor', chords: [['Enter']] },
       { label: 'shortcut.noteCursorEnds', scope: 'pianoRoll.cursor', chords: [['Home'], ['End']] },

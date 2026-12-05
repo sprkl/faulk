@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 73;
+pub const PROTOCOL_VERSION: u32 = 74;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,10 +44,11 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
-// Version 73 (#1083, provisional: the lead reassigns in merge order): the live command `view.set_export_range` (the
+// Version 74 (#1083, provisional: the lead reassigns in merge order): the live command `view.set_export_range` (the
 // range the export dialog opens on), the event `export_range_changed` and the session's optional `export_range`
-// and `export_name_before` (the second name the dialog offers; `view.set_export_name` keeps the name it replaces).
-// A helper of version 72 would not offer the command. No message changes.
+// and `export_name_before` (the second name the dialog offers; `view.set_export_name` keeps the name it replaces), `export_bars_name` (the name of a range of bars) and the field `bars` of `view.set_export_name`.
+// A helper of version 73 would not offer the command. No message changes.
+// Version 73 (#1096, provisional: the lead reassigns in merge order): `clip.notes.transpose` takes `degrees` (steps of the project's scale, in the key in force at each note's tick) and `placement` (which placement of the clip gives its place on the timeline), and `semitones` becomes optional (0). A helper of version 71 would read `degrees` as unknown. No message changes.
 // Version 72 (#1094, provisional: the lead reassigns in merge order): the new command `arrangement.paste`
 // (copied placements put at a tick, on their own tracks or on tracks that keep their gap). A helper of
 // version 71 would refuse it. No message changes.

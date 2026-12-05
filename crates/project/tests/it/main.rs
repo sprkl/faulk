@@ -19,6 +19,7 @@ mod model;
 mod presets;
 mod properties;
 mod scale;
+mod scale_degrees;
 mod signature_changes;
 
 // The load bench's modules (compiled by `load_bench`) name `crate::synth`, as in the bench.

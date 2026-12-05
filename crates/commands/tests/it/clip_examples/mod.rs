@@ -335,6 +335,16 @@ pub fn examples() -> Vec<(Command, State)> {
             clip: f.clip.clone(),
             notes: vec![n(0, 60, 480, 100), n(960, 64, 960, 90)],
             semitones: -12,
+            degrees: None,
+            placement: None,
+        }),
+        // #1096: by degrees of the scale, from the placement the roll shows.
+        on(clip::Command::NotesTranspose {
+            clip: f.placed.clone(),
+            notes: vec![n(480, 72, 480, 100)],
+            semitones: 0,
+            degrees: Some(2),
+            placement: Some(f.placement.clone()),
         }),
         on(clip::Command::NotesDuplicate {
             clip: f.clip.clone(),

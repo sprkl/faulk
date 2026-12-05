@@ -72,7 +72,7 @@ export function zoomKey(event: Pick<KeyboardEvent, 'key' | 'altKey' | 'ctrlKey' 
  * Page Up or Page Down (the selection's velocity, #494: by 10, by 1 with Shift).
  */
 export type RovingKey =
-  | { kind: 'focus' | 'extend' | 'move'; direction: Direction }
+  | { kind: 'focus' | 'extend' | 'move'; direction: Direction; degrees?: boolean }
   | { kind: 'open' }
   | { kind: 'delete' }
   | { kind: 'free' }
@@ -90,8 +90,11 @@ export const VELOCITY_FINE_STEP = 1
  * cursor); Delete and Backspace remove; Escape frees the cursor; Page Up and Page Down change the velocity (Shift: by 1).
  */
 export function rovingKey(event: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'altKey' | 'ctrlKey' | 'metaKey'>): RovingKey {
-  if (event.ctrlKey || event.metaKey) return null
   const direction = ARROWS[event.key]
+  // Ctrl or Cmd with Alt and Up or Down (#1096): the item by a degree of the scale (a semitone with Alt alone).
+  if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && (direction === 'up' || direction === 'down'))
+    return { kind: 'move', direction, degrees: true }
+  if (event.ctrlKey || event.metaKey) return null
   if (direction) return { kind: event.altKey ? 'move' : event.shiftKey ? 'extend' : 'focus', direction }
   if (event.altKey) return null
   if (event.key === 'PageUp' || event.key === 'PageDown')

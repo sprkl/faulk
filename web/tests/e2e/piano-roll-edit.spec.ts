@@ -425,7 +425,7 @@ test('piano roll: Alt+Up and Alt+Down transpose the selection (Alt+Shift: an oct
   // The list and the gesture agree.
   await page.keyboard.press('?')
   const dialog = page.getByRole('dialog')
-  const transpose = dialog.locator('li', { hasText: /Transpose the selected notes/ })
+  const transpose = dialog.locator('li', { hasText: /Transpose the selected notes by a semitone/ })
   await expect(transpose.locator('kbd')).toHaveText(['Alt', '↑', 'Alt', '↓', 'Alt', 'Shift', '↑', 'Alt', 'Shift', '↓'])
   const step = dialog.locator('li', { hasText: /previous or next note in time/ })
   await expect(step.locator('kbd')).toHaveText(['←', '→', '↑', '↓', 'Shift', '←', 'Shift', '→', 'Shift', '↑', 'Shift', '↓'])

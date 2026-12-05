@@ -39,7 +39,7 @@ use project::limits::{
 use project::{
     AudioMedia, Clip, ClipContent, ClipId, Frame, FrameLoop, Hash, Note, Placement, PlacementId,
     Project, Quantize, Rgb, SampleRate, SceneId, Span, Tempo, Tick, TickLoop, Track, TrackId,
-    TrackKind,
+    TrackKind, scale_in, step_degrees,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -603,17 +603,34 @@ domain! {
         quantized: u32,
     };
 
-    /// Transpose notes of a MIDI clip by `semitones` (positive up, negative down), in one
-    /// batch (one history entry, all or nothing). Each note is addressed by its whole
-    /// value and must be in the clip. A transposition that would take one note outside
-    /// pitch 0 to 127 is refused for the whole batch, never clamped. Notes that end up
-    /// equal merge into one. 0 semitones changes nothing. Undo: transpose back (the
-    /// previous content of the clip when notes merged).
+    /// Transpose notes of a MIDI clip, in one batch (one history entry, all or nothing), by
+    /// `semitones` (positive up, negative down) or, with `degrees`, by steps of the project's
+    /// scale (#1096). Give one or the other: `degrees` with a `semitones` other than 0 is
+    /// refused. Each note is addressed by its whole value and must be in the clip. By
+    /// degrees, each note moves in the key in force at its own tick (key changes count, the
+    /// tick being the clip's origin plus the note's start): a note of the scale goes to the
+    /// note of the scale that many degrees along, a note out of the scale follows its
+    /// neighbour (it keeps its distance below the nearest scale note above it): the move does not
+    /// snap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The
+    /// clip's origin is where its tick 0 falls for its `placement` (the placement's start less
+    /// its head cut), else for its earliest placement, else tick 0 (the starting key); a
+    /// looping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that
+    /// would take one note outside pitch 0 to 127 is refused for the whole batch, never
+    /// clamped. Notes that end up equal merge into one. 0 semitones or degrees changes
+    /// nothing. Undo: transpose back (the previous content of the clip when notes merged).
     "clip.notes.transpose" (kind = "edit", undo = "inverse", destructive = false)
     NotesTranspose {
         clip: ClipId,
         notes: Vec<Note>,
+        /// Semitones to move, 0 by default.
+        #[serde(default)]
         semitones: i32,
+        /// Degrees of the project's scale to move instead of semitones.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        degrees: Option<i32>,
+        /// The placement of the clip whose start is the origin of its time in the project.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placement: Option<PlacementId>,
     } => {
         /// How many notes moved.
         transposed: u32,
@@ -1408,7 +1425,9 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             clip,
             notes,
             semitones,
-        } => notes_transpose(state, clip, notes, *semitones),
+            degrees,
+            placement,
+        } => notes_transpose(state, clip, notes, *semitones, *degrees, placement.as_ref()),
         Command::NotesDuplicate {
             clip,
             notes,
@@ -3225,23 +3244,78 @@ fn notes_quantize(
     )
 }
 
+/// The project tick where a clip's own time starts (#1096): that of `placement` (its start less its head cut), else of
+/// the clip's earliest placement, else 0 (a clip in no arrangement reads the starting key).
+fn clip_origin(
+    project: &Project,
+    clip_id: &ClipId,
+    placement: Option<&PlacementId>,
+) -> Result<i64, CommandError> {
+    let track = locate(project, clip_id)?;
+    let mut placements = project.tracks[&track]
+        .placements
+        .iter()
+        .filter(|(_, p)| &p.clip == clip_id);
+    // Where the clip's tick 0 falls on the timeline: a placement cut at its head (`offset`)
+    // starts the clip's time before its own start.
+    let origin = |p: &Placement| match p.span {
+        Span::Ticks { offset, .. } => p.start.get().saturating_sub(offset.get()),
+        Span::Frames { .. } => p.start.get(),
+    };
+    match placement {
+        Some(id) => placements
+            .find(|(k, _)| *k == id)
+            .map(|(_, p)| origin(p))
+            .ok_or_else(|| not_found("placement", id)),
+        None => Ok(placements.map(|(_, p)| origin(p)).min().unwrap_or(0)),
+    }
+}
+
 fn notes_transpose(
     state: &mut State,
     clip_id: &ClipId,
     chosen: &[Note],
     semitones: i32,
+    degrees: Option<i32>,
+    placement: Option<&PlacementId>,
 ) -> Result<Out, CommandError> {
+    if degrees.is_some() && semitones != 0 {
+        return Err(invalid(
+            "semitones",
+            "give semitones or degrees, not both: semitones must be 0 with degrees",
+        ));
+    }
+    let origin = if degrees.is_some() || placement.is_some() {
+        clip_origin(&state.project, clip_id, placement)?
+    } else {
+        0
+    };
+    let (start_key, key_changes) = (state.project.scale, state.project.key_changes.clone());
     let clip = clip_mut(&mut state.project, clip_id)?;
     let (length, looping, notes) = midi_mut(clip)?;
     let targets = present_notes(notes, chosen, "notes")?;
     let mut moves = Vec::with_capacity(targets.len());
     for (i, from) in targets.iter().enumerate() {
-        let pitch = i64::from(from.pitch) + i64::from(semitones);
-        let Some(pitch) = u8::try_from(pitch).ok().filter(|p| *p <= 127) else {
+        let (moved, by) = match degrees {
+            Some(d) => {
+                let at = Tick(origin.saturating_add(from.start.get()).max(0));
+                (
+                    step_degrees(scale_in(start_key, &key_changes, at), from.pitch, d),
+                    format!("{d} degrees"),
+                )
+            }
+            None => (
+                u8::try_from(i64::from(from.pitch) + i64::from(semitones))
+                    .ok()
+                    .filter(|p| *p <= 127),
+                format!("{semitones} semitones"),
+            ),
+        };
+        let Some(pitch) = moved else {
             return Err(invalid(
                 format!("notes[{i}]"),
                 format!(
-                    "transposing pitch {} by {semitones} leaves 0 to 127; nothing is clamped",
+                    "transposing pitch {} by {by} leaves 0 to 127; nothing is clamped",
                     from.pitch
                 ),
             ));

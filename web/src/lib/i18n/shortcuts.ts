@@ -103,6 +103,8 @@ export const shortcuts = defineFeature(
       'Lengthen or shorten the focused note or the selected notes by the drawing step (the snap, a sixteenth at least), never below one step, cut at the end of the clip (from a note, the grid or the free cursor)',
     'shortcut.noteTranspose':
       'Transpose the selected notes by a semitone (Shift: an octave); from a note that is not in the selection, that note alone becomes the selection',
+    'shortcut.noteTransposeDegree':
+      'Transpose the selected notes by a degree of the project’s scale, in the key in force at each note; a note out of the scale follows its neighbour at the same distance, it is not snapped to the scale (the same from a note and from the free cursor; notes with no scale at their place move by a semitone, and nothing moves when none has one)',
     'shortcut.noteCursor': 'Move the free cursor by the drawing step or a semitone (Shift: a bar or an octave)',
     'shortcut.noteCreate': 'Write a note at the free cursor, of the length chosen in the toolbar',
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
@@ -238,6 +240,8 @@ export const shortcuts = defineFeature(
       'Allonger ou raccourcir la note focalisée ou les notes sélectionnées du pas de dessin (le magnétisme, une double croche au moins), jamais sous un pas, coupées à la fin du clip (depuis une note, la grille ou le curseur libre)',
     'shortcut.noteTranspose':
       'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
+    'shortcut.noteTransposeDegree':
+      'Transposer les notes sélectionnées d’un degré de la gamme du projet, dans la tonalité en vigueur à chaque note ; une note hors gamme suit sa voisine à la même distance, sans être ramenée dans la gamme (de même depuis une note et depuis le curseur libre ; les notes sans gamme à leur place bougent d’un demi-ton, et rien ne bouge si aucune n’en a)',
     'shortcut.noteCursor': 'Déplacer le curseur libre du pas de dessin ou d’un demi-ton (Maj : d’une mesure ou d’une octave)',
     'shortcut.noteCreate': 'Écrire une note au curseur libre, de la longueur choisie dans la barre d’outils',
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',
