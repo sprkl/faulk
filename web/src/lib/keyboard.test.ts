@@ -14,6 +14,8 @@ import {
   playsNote,
   generateShortcut,
   placementShortcut,
+  selectBarShortcut,
+  selectChordShortcut,
   gotoShortcut,
   lengthenShortcut,
   paletteShortcut,
@@ -795,5 +797,32 @@ describe('placementShortcut (#944)', () => {
   })
   it('leaves a text field alone', () => {
     expect(placementShortcut(press({ target: document.createElement('input') }))).toBe(false)
+  })
+})
+
+describe('selecting notes by time (#1098)', () => {
+  const press = (code: string, over: object = {}) => ({
+    code,
+    altKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    target: null,
+    ...over,
+  })
+  it('takes the bar on Alt+R and the chord on Alt+C by position, alone, without repeat', () => {
+    expect(selectBarShortcut(press('KeyR'))).toBe(true)
+    expect(selectChordShortcut(press('KeyC'))).toBe(true)
+    expect(selectBarShortcut(press('KeyC'))).toBe(false)
+    expect(selectChordShortcut(press('KeyR'))).toBe(false)
+    for (const over of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) {
+      expect(selectBarShortcut(press('KeyR', over)), JSON.stringify(over)).toBe(false)
+      expect(selectChordShortcut(press('KeyC', over)), JSON.stringify(over)).toBe(false)
+    }
+  })
+  it('leaves a text field alone', () => {
+    expect(selectBarShortcut(press('KeyR', { target: document.createElement('input') }))).toBe(false)
+    expect(selectChordShortcut(press('KeyC', { target: document.createElement('textarea') }))).toBe(false)
   })
 })

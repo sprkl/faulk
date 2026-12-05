@@ -87,6 +87,10 @@ export const shortcuts = defineFeature(
     'shortcut.noteQuantize': 'Quantize the selected notes (all notes if none is selected)',
     'shortcut.noteStep':
       'On a note: go to the previous or next note in time, or the nearest note above or below, the selection unchanged (Shift: add it to the selection)',
+    'shortcut.noteSelectBar':
+      'Select the notes that start in the bar of the focused note or of the free cursor; press again to add the next bar (the selection is said)',
+    'shortcut.noteSelectChord':
+      'Select the notes that start at the same instant as the focused note, the whole chord (from the free cursor: those that start there)',
     'shortcut.noteSelect': 'On a note: select it (and hear it)',
     'shortcut.noteShift': 'Move the selected notes by the drawing step (from a note, the grid or the free cursor)',
     'shortcut.noteResize':
@@ -210,6 +214,10 @@ export const shortcuts = defineFeature(
     'shortcut.noteQuantize': 'Quantifier les notes sélectionnées (toutes les notes si aucune n’est sélectionnée)',
     'shortcut.noteStep':
       'Sur une note : aller à la note précédente ou suivante dans le temps, ou à la note la plus proche au-dessus ou en dessous, sans changer la sélection (Maj : l’ajouter à la sélection)',
+    'shortcut.noteSelectBar':
+      'Sélectionner les notes qui commencent dans la mesure de la note focalisée ou du curseur libre ; une nouvelle pression ajoute la mesure suivante (la sélection est annoncée)',
+    'shortcut.noteSelectChord':
+      'Sélectionner les notes qui commencent au même instant que la note focalisée, tout l’accord (depuis le curseur libre : celles qui commencent là)',
     'shortcut.noteSelect': 'Sur une note : la sélectionner (et l’entendre)',
     'shortcut.noteShift': 'Déplacer les notes sélectionnées du pas de dessin (depuis une note, la grille ou le curseur libre)',
     'shortcut.noteResize':
