@@ -45,6 +45,7 @@
     zoomAt,
     type View,
   } from '../../lib/components/timegrid/grid'
+  import { PAGE_LEAD, isScrollKey, isScrollWheel, pageTo } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
   import { arrangementShortcut, isTextTarget, lengthenShortcut, repeatShortcut } from '../../lib/keyboard'
   import { ARRANGEMENT_GESTURES } from '../../lib/palette-gestures'
@@ -152,6 +153,7 @@
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
   import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
+  import { refusedValue } from './automation/hint'
   import { SHAPE_NAMES } from './automation/shapes'
   import { shiftAmount } from '../../lib/value-entry'
   import {
@@ -673,17 +675,12 @@
 
   // --- following the play position, the scrollbar and the zoom -----------------------------------------
   const totalTicks = $derived(totalTicksOf(totalBars, meter))
-  /** Share of the window kept before the play position when the view turns the page. */
-  const PAGE_LEAD = 0.05
   const ZOOM_STEP = 1.25
 
   /** Brings the play position into the window, as a page: it lands near the left edge. Does nothing while it is visible. */
   function showPosition() {
-    const tick = shownTick
-    if (tick === null || stageW === 0) return
-    const [from, to] = visibleRange(shown, stageW)
-    if (tick >= from && tick <= to) return
-    view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: tick - (stageW / shown.pxPerTick) * PAGE_LEAD }, stageW, totalTicks)
+    const next = pageTo(shown, shownTick, stageW, totalTicks)
+    if (next) view = next
   }
   $effect(() => {
     void shownTick
@@ -742,7 +739,16 @@
   /** The tick the playhead stands on: a jump not reported yet, else the report's, else the start. */
   const headTick = () => Math.max(0, jumpedTo ?? shownTick ?? 0)
   function addMarkerHere() {
-    run(addMarker(barFloorOf(meter, headTick())))
+    void placeMarker(barFloorOf(meter, headTick()))
+  }
+  /** Adds a marker at a tick, says its name and where it stands (#1082). Returns the new marker's id (the caller puts the keyboard on it), or null when refused. */
+  function placeMarker(at: number): string | null {
+    const before = new Set(markers.map((m) => m.id))
+    if (!run(addMarker(at))) return null
+    const added = markers.find((m) => !before.has(m.id))
+    const where = barBeat(at)
+    if (added) announce(t(where.beat === 1 ? 'arrangement.saidMarkerPlaced' : 'arrangement.saidMarkerPlacedBeat', { name: added.name, ...where }))
+    return added?.id ?? null
   }
   /** Puts the playhead on a tick (`transport.seek`); the next marker jump starts from there even before the engine reports it. */
   function placeHead(tick: number) {
@@ -819,7 +825,9 @@
   /** Removes a marker from its key or its menu: the keyboard goes to the neighbouring marker, else to the time grid. */
   function removeMarkerFocused(marker: MarkerView) {
     const next = neighbourMarker(marker)
-    if (run(deleteMarker(marker.id))) void focusMarker(next)
+    if (!run(deleteMarker(marker.id))) return
+    announce(t('arrangement.saidMarkerRemoved', { name: marker.name }))
+    void focusMarker(next)
   }
   /** Puts the playhead on a marker, as a click on it does. */
   function goToMarker(marker: MarkerView) {
@@ -1036,10 +1044,8 @@
           label: t('arrangement.addMarkerHere'),
           detail: positionText(t, meter, at),
           run: () => {
-            const before = new Set(markers.map((m) => m.id))
-            if (!run(addMarker(at))) return
-            announce(t('arrangement.saidMarkerAdded', barBeat(at)))
-            void focusMarker(markers.find((m) => !before.has(m.id))?.id ?? null)
+            const id = placeMarker(at)
+            if (id !== null) void focusMarker(id)
           },
         },
         {
@@ -1401,11 +1407,10 @@
       // The arrows on a clip's cell move between clips: the view moves only when the clip is out of sight (`focusItem`).
       // The same on the ruler's items: they walk between items, and the view moves only to reveal one (`focusRuler`).
       if ((event.target as Element | null)?.closest?.('[data-block],[data-ruler]')) return
-      if (!event.altKey && !event.ctrlKey && !event.metaKey && ['ArrowLeft', 'ArrowRight', 'Home'].includes(event.key)) follow = false
+      if (isScrollKey(event)) follow = false
       return
     }
-    if (event.ctrlKey || event.metaKey) return
-    if (event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) follow = false
+    if (isScrollWheel(event)) follow = false
   }
 
   let grid: ReturnType<typeof TimeGrid> | undefined = $state()
@@ -1913,7 +1918,7 @@
       return
     }
     // The new point takes the curve of the segment it lands in (`shapeAt`), as one added at the keyboard does.
-    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick) })])))
+    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick, ref.info.axis.steps) })])))
       announce(t('automation.saidAdded', { value: ref.info.axis.format(fresh.value), at: atText(fresh.tick) }))
     autoPick = { lane: g.lane, ticks: new Set([fresh.tick]) }
   }
@@ -1929,6 +1934,9 @@
     else inGroup([removePoints(g.lane, plan.remove), addPoints(g.lane, plan.add)])
     autoPick = { lane: g.lane, ticks: new Set(next.map((p) => p.tick)) }
   }
+
+  /** The curves a lane offers: a choice or whole-number parameter only holds (#984), so only the step. */
+  const shapesOf = (lane: string | undefined): readonly Shape[] => (lane !== undefined && laneRefs.get(lane)?.info.axis.steps ? ['step'] : SHAPES)
 
   /** Sets the curve of the selected points. */
   function setCurve(shape: Shape) {
@@ -1970,7 +1978,12 @@
     ui.openMenu(
       event,
       [
-        ...SHAPES.map((shape) => ({ id: `point-${shape}`, label: t(SHAPE_NAMES[shape].menu), testid: `point-menu-${shape}`, run: () => setCurve(shape) })),
+        ...shapesOf(row.lane).map((shape) => ({
+          id: `point-${shape}`,
+          label: t(SHAPE_NAMES[shape].menu),
+          testid: `point-menu-${shape}`,
+          run: () => setCurve(shape),
+        })),
         { id: 'point-delete', label: t('automation.menuDelete'), testid: 'point-menu-delete', separator: true, run: removePicked },
       ],
       t('automation.menu'),
@@ -2105,7 +2118,7 @@
       const value = axis.clamp(parsed!.value)
       limit = parsed!.limit
       // The curve of the segment it lands in: a point inside a held step keeps the hold after it.
-      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick) }]))) {
+      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick, axis.steps) }]))) {
         announce(t('automation.saidAdded', { value: axis.format(value), at }))
         editedTick = e.tick
       }
@@ -2148,7 +2161,10 @@
       initial,
       hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
-      howTo: e.fresh ? undefined : t(axis.signed ? 'automation.pointInvalidSigned' : 'automation.pointInvalid', { example }),
+      howTo:
+        axis.signed && !axis.options && !axis.steps && !e.fresh
+          ? t('automation.pointInvalidSigned', { example })
+          : refusedValue(axis, t, example, !e.fresh && !axis.signed),
     }
   })
 
@@ -2352,7 +2368,7 @@
           disabled: entries.length === 0,
           run: () => ui.openMenuAt(box.left, box.bottom + 2, allHeightItems(stores), t('tracks.heightAll')),
         },
-        ...SHAPES.map((shape, i) => ({
+        ...shapesOf(autoSel?.lane).map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
           disabled: !autoSel,
@@ -3178,7 +3194,7 @@
   function laneValue(lane: string, at: number): number | null {
     const ref = laneRefs.get(lane)
     if (!ref) return null
-    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log)
+    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)
     return value === null ? paramValue(ref.trackId, ref.info) : ref.info.axis.clamp(value)
   }
   /** The keys of a point and of a ramp as written on the user's keyboard (they work by position). */
@@ -3259,13 +3275,15 @@
     if (!r || !ref) return
     const axis = ref.info.axis
     const value = axis.clamp(entry.value)
+    // A lane of a choice or whole number only holds: its ramp is a step, and the dialog's curve is not kept (#984).
+    if (axis.steps) shape = 'step'
     const plan = rampPlan(pointsOf(ref.info.lane), { tick: r.head, value: r.from }, { tick: at, value }, shape)
     if (!plan || !run(restorePoints(r.lane, plan.points, plan.remove))) {
       r.back?.focus()
       return
     }
     // The curve is kept for the next ramp, and the playhead goes to the end point: the next segment starts from there (#918).
-    rampShape = shape
+    if (!axis.steps) rampShape = shape
     // Not while it plays: playback would jump away from what is heard.
     if (!running) placeHead(at)
     const said = [
@@ -3341,6 +3359,7 @@
     }
     if (action.kind === 'curve') {
       // C and Shift+C: the next or the previous curve of the list (#881), one `points.update`.
+      if (axis.steps) return announce(t('automation.saidStepsOnly'))
       const shape = nextShape(point.shape, action.direction)
       if (run(updatePoints(lane, [asPoint({ ...point, shape })]))) announce(t('automation.saidCurve', { shape: t(SHAPE_NAMES[shape].word), at: atText(at) }))
       return
@@ -3406,7 +3425,8 @@
     labels[i] ??= t('automation.pointCell', {
       value: info.axis.format(p.value),
       at: atText(p.tick),
-      curve: t(SHAPE_NAMES[p.shape].word),
+      // A lane of a choice or whole number plays every point as a step, whatever curve an older project stored (#984).
+      curve: t(SHAPE_NAMES[info.axis.steps ? 'step' : p.shape].word),
       i: i + 1,
       n: points.length,
     })
@@ -3819,7 +3839,8 @@
           {:else if row.kind === 'lane'}
             {@const ref = laneRefs.get(row.lane ?? '')}
             {#if ref}
-              {@const live = shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log)}
+              {@const live =
+                shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)}
               {@const count = pointsOf(ref.info.lane).length}
               <!-- The group relays the keys of its buttons: I (Insert), R and Right (#769). -->
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -3844,7 +3865,9 @@
                   ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
-                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value">{live === null ? '' : ref.info.axis.format(live)}</span>
+                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value"
+                  >{live === null ? '' : ref.info.axis.format(ref.info.axis.steps ? ref.info.axis.clamp(live) : live)}</span
+                >
                 <button
                   class="lane-tool"
                   aria-label={t('automation.addPointFor', { title: ref.name.full })}
