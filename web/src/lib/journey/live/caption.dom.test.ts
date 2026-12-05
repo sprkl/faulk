@@ -68,24 +68,39 @@ describe('form caption', () => {
     s.items[0].dispatchEvent(pointer('pointerenter', 'touch'))
     expect(s.caption.textContent).toBe('')
     s.items[0].dispatchEvent(pointer('pointerleave', 'touch'))
-    s.items[1].click()
+    s.items[1].dispatchEvent(pointer('click', 'touch'))
     expect(s.caption.textContent).toBe('The false ending · 8 bars')
     // The touch's own pointerleave after the tap must not clear the pin.
     s.items[1].dispatchEvent(pointer('pointerleave', 'touch'))
     expect(s.caption.textContent).toBe('The false ending · 8 bars')
-    s.items[2].click()
+    s.items[2].dispatchEvent(pointer('click', 'touch'))
     expect(s.caption.textContent).toBe('Outro · 2 bars')
     document.getElementById('elsewhere')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(s.caption.textContent).toBe('')
   })
 
+  it('a mouse click pins nothing: leaving the section lets go', () => {
+    s.items[1].dispatchEvent(pointer('pointerenter', 'mouse'))
+    s.items[1].dispatchEvent(pointer('click', 'mouse'))
+    s.items[1].dispatchEvent(pointer('pointerleave', 'mouse'))
+    expect(s.caption.textContent).toBe('')
+  })
+
+  it('a hover that ends does not drop the keyboard focus on another section', () => {
+    s.items[2].dispatchEvent(new FocusEvent('focus'))
+    s.items[1].dispatchEvent(pointer('pointerenter', 'mouse'))
+    expect(s.caption.textContent).toBe('The false ending · 8 bars')
+    s.items[1].dispatchEvent(pointer('pointerleave', 'mouse'))
+    expect(s.caption.textContent).toBe('Outro · 2 bars')
+  })
+
   it('undoes everything', () => {
-    s.items[0].click()
+    s.items[0].dispatchEvent(pointer('click', 'touch'))
     undo()
     expect(s.caption.hidden).toBe(true)
     expect(s.caption.textContent).toBe('')
     expect(s.items.some((li) => li.hasAttribute('tabindex') || li.hasAttribute('data-pointed'))).toBe(false)
-    s.items[1].click()
+    s.items[1].dispatchEvent(pointer('click', 'touch'))
     expect(s.caption.textContent).toBe('')
   })
 })

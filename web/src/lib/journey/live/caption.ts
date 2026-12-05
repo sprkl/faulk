@@ -22,14 +22,17 @@ export function bindCaption(form: HTMLElement): () => void {
   const items = [...form.querySelectorAll<HTMLElement>(':scope > li')]
   if (!caption || items.length === 0) return () => {}
 
-  let pointed: HTMLElement | undefined
+  // Three ways to point, each with its own slot so that letting go of one never drops another:
+  // the mouse over a section, a tap that pinned it, the keyboard on it.
+  const slot: { hover?: HTMLElement; pin?: HTMLElement; focus?: HTMLElement } = {}
   const render = () => {
+    const pointed = slot.hover ?? slot.pin ?? slot.focus
     const shown = pointed ?? items.find((li) => li.hasAttribute('aria-current'))
     caption.textContent = shown ? sectionCaption(shown) : ''
     for (const li of items) li.toggleAttribute('data-pointed', li === pointed)
   }
-  const point = (li: HTMLElement | undefined) => {
-    pointed = li
+  const point = (way: keyof typeof slot, li: HTMLElement | undefined) => {
+    slot[way] = li
     render()
   }
 
@@ -42,21 +45,26 @@ export function bindCaption(form: HTMLElement): () => void {
     li.tabIndex = 0
     // A mouse (or pen) hovers; a touch has no hover, its tap is the click below.
     on(li, 'pointerenter', (e) => {
-      if ((e as PointerEvent).pointerType !== 'touch') point(li)
+      if ((e as PointerEvent).pointerType !== 'touch') point('hover', li)
     })
     on(li, 'pointerleave', (e) => {
-      if ((e as PointerEvent).pointerType !== 'touch' && pointed === li) point(undefined)
+      if ((e as PointerEvent).pointerType !== 'touch' && slot.hover === li) point('hover', undefined)
     })
-    on(li, 'focus', () => point(li))
+    on(li, 'focus', () => point('focus', li))
     on(li, 'blur', () => {
-      if (pointed === li) point(undefined)
+      if (slot.focus === li) point('focus', undefined)
+      // The tap's pin goes with the focus it gave, unless the tap moved on to another section.
+      if (slot.pin === li) point('pin', undefined)
     })
     // A tap scrolls or it clicks: only the click pins the section, so scrolling is left alone.
-    on(li, 'click', () => point(li))
+    // (A mouse already points by hovering: its click pins nothing, so leaving lets go.)
+    on(li, 'click', (e) => {
+      if ((e as PointerEvent).pointerType === 'touch') point('pin', li)
+    })
   }
   // A tap anywhere else lets go of a pinned section.
   on(document, 'pointerdown', (e) => {
-    if (pointed && !(e.target instanceof Node && form.contains(e.target))) point(undefined)
+    if (slot.pin && !(e.target instanceof Node && form.contains(e.target))) point('pin', undefined)
   })
 
   const watch = new MutationObserver(render)

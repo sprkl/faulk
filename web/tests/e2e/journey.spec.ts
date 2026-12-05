@@ -121,6 +121,8 @@ test('journey: without JavaScript the page reads, with the native audio controls
   await expect(audio).toHaveAttribute('controls', '')
   await expect(audio).toHaveAttribute('crossorigin', 'anonymous')
   await expect(page.locator('[data-fk-controls]').first()).toBeHidden()
+  // The form's caption needs the script: without it, it takes no room and is not read out (#1146).
+  await expect(page.locator('[data-fk-caption]').first()).toBeHidden()
   await context.close()
 })
 
