@@ -36622,7 +36622,7 @@
     {
       "kind": "faulk.sluice",
       "kind_id": 18,
-      "memory_bytes": 49680,
+      "memory_bytes": 49688,
       "midi_output": null,
       "name": "Sluice",
       "named_keys": [],

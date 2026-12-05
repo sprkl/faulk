@@ -84,6 +84,7 @@
     <section aria-labelledby="shortcut-group-mouse">
       <h3 id="shortcut-group-mouse">{t('shortcut.group.mouse')}</h3>
       <p class="mouse">{t('arrangement.help')}</p>
+      <p class="mouse">{t('why.help')}</p>
     </section>
   </div>
 </dialog>

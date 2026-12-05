@@ -891,6 +891,10 @@ impl Device for Latent {
         self.inner.readout()
     }
 
+    fn readout_level(&self) -> Option<(ParamId, f32)> {
+        self.inner.readout_level()
+    }
+
     fn gain_reduction_db(&self) -> f32 {
         self.inner.gain_reduction_db()
     }
