@@ -84,6 +84,10 @@ test('step entry: Shift accents a note, [ and ] move the writing velocity, Shift
   await expect(roll(page)).toHaveAttribute('data-note-count', '5')
   expect((await sorted(page)).at(-1)!.length).not.toBe(base)
 
+  // The ends of the list are said, not passed.
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+BracketLeft')
+  await expect(said(page)).toContainText('already at its shortest')
+
   // A chord is heard whole: the letters held together sound together, until the last is let go.
   await page.keyboard.down('KeyG')
   await page.keyboard.down('KeyH')
@@ -118,6 +122,8 @@ test('step entry (FR): the accent, the velocity and the length keys speak French
   await expect(said(page)).toContainText('Vélocité d’écriture 90')
   await page.keyboard.press('Shift+BracketRight')
   await expect(said(page)).toContainText('Longueur du pas')
+  for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+BracketRight')
+  await expect(said(page)).toContainText('déjà au maximum')
   expect(await page.getByTestId('roll-step-entry').getAttribute('title')).toContain('Maj + une lettre')
   expect(real(seen.errors)).toEqual([])
 })

@@ -548,7 +548,10 @@
   function sound(pitch: number | null, velocity = drawVelocity) {
     soundSeq++
     endChordSound()
-    if (sounding && pitch !== null && sounding.pitch === pitch) return
+    if (sounding && pitch !== null && sounding.pitch === pitch) {
+      activePitches = new Set([sounding.pitch])
+      return
+    }
     if (sounding) run(auditionOff(sounding.track, sounding.pitch))
     sounding = null
     if (pitch !== null && track) {
