@@ -124,6 +124,27 @@ test('from the page itself, the anchor is the first selected note', async ({ pag
   expect(seen.errors).toEqual([])
 })
 
+test("from the free cursor, the bar and the instant are the cursor's", async ({ page }) => {
+  const { seen } = await open(page, 'en')
+  // The copies (second bar) are the selection. Escape on a note frees the cursor there; Home takes it to the clip's start.
+  await page.getByTestId('roll-items').locator('[data-note]').nth(5).focus()
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('roll-items').locator('[data-cursor]')).toBeFocused()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Alt+r')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '5')
+  expect((await selection(page)).every((c) => c.start < 3840)).toBe(true)
+  await expect(said(page)).toContainText('5 notes selected')
+  // The cursor at the start of the chord's step (1920 is a multiple of the drawing step): the two notes that start there.
+  await page.keyboard.press('Escape')
+  await expect(page.getByTestId('roll-items').locator('[data-cursor]')).toBeFocused()
+  for (let i = 0; i < 8; i++) await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Alt+c')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '2')
+  expect((await selection(page)).map((c) => c.start)).toEqual([1920, 1920])
+  expect(seen.errors).toEqual([])
+})
+
 test('the same keys, in French', async ({ page }) => {
   const { seen } = await open(page, 'fr')
   await focusFirstNote(page)

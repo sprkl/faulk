@@ -92,10 +92,12 @@ export const shortcuts = defineFeature(
     'shortcut.noteSelectChord':
       'Select the notes that start at the same instant as the focused note, the whole chord (from the free cursor: those that start there)',
     'shortcut.noteSelect': 'On a note: select it (and hear it)',
-    'shortcut.noteShift': 'Move the selected notes by the drawing step (from a note, the grid or the free cursor)',
+    'shortcut.noteShift':
+      'Move the selected notes by the drawing step (from a note, the grid or the free cursor); from a note that is not in the selection, that note alone becomes the selection',
     'shortcut.noteResize':
       'Lengthen or shorten the focused note or the selected notes by the drawing step (the snap, a sixteenth at least), never below one step, cut at the end of the clip (from a note, the grid or the free cursor)',
-    'shortcut.noteTranspose': 'Transpose the selected notes by a semitone (Shift: an octave)',
+    'shortcut.noteTranspose':
+      'Transpose the selected notes by a semitone (Shift: an octave); from a note that is not in the selection, that note alone becomes the selection',
     'shortcut.noteCursor': 'Move the free cursor by the drawing step or a semitone (Shift: a bar or an octave)',
     'shortcut.noteCreate': 'Write a note at the free cursor, of the length chosen in the toolbar',
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
@@ -219,10 +221,12 @@ export const shortcuts = defineFeature(
     'shortcut.noteSelectChord':
       'Sélectionner les notes qui commencent au même instant que la note focalisée, tout l’accord (depuis le curseur libre : celles qui commencent là)',
     'shortcut.noteSelect': 'Sur une note : la sélectionner (et l’entendre)',
-    'shortcut.noteShift': 'Déplacer les notes sélectionnées du pas de dessin (depuis une note, la grille ou le curseur libre)',
+    'shortcut.noteShift':
+      'Déplacer les notes sélectionnées du pas de dessin (depuis une note, la grille ou le curseur libre) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
     'shortcut.noteResize':
       'Allonger ou raccourcir la note focalisée ou les notes sélectionnées du pas de dessin (le magnétisme, une double croche au moins), jamais sous un pas, coupées à la fin du clip (depuis une note, la grille ou le curseur libre)',
-    'shortcut.noteTranspose': 'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave)',
+    'shortcut.noteTranspose':
+      'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
     'shortcut.noteCursor': 'Déplacer le curseur libre du pas de dessin ou d’un demi-ton (Maj : d’une mesure ou d’une octave)',
     'shortcut.noteCreate': 'Écrire une note au curseur libre, de la longueur choisie dans la barre d’outils',
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',

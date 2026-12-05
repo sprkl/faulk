@@ -241,8 +241,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         label: 'shortcut.noteStep',
         chords: [['←'], ['→'], ['↑'], ['↓'], ['Shift', '←'], ['Shift', '→'], ['Shift', '↑'], ['Shift', '↓']],
       },
-      { label: 'shortcut.noteSelectBar', chords: [['Alt', 'R']] },
-      { label: 'shortcut.noteSelectChord', chords: [['Alt', 'C']] },
+      { label: 'shortcut.noteSelectBar', chords: [['Alt', 'KeyR']] },
+      { label: 'shortcut.noteSelectChord', chords: [['Alt', 'KeyC']] },
       { label: 'shortcut.noteSelect', shadows: true, chords: [['Space'], ['Enter']] },
       {
         label: 'shortcut.noteShift',

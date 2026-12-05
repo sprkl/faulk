@@ -358,7 +358,7 @@ export const selectBarShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' 
 export const selectChordShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
   timeSelection(event, SELECT_CHORD_CODE)
 
-/** Undo or redo asked by the keyboard (Ctrl or Cmd + Z,Shift for redo, Ctrl + Y), or null; never inside a text field. */
+/** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
   if (!(event.ctrlKey || event.metaKey) || event.altKey || isTextTarget(event.target)) return null
   const key = event.key.toLowerCase()

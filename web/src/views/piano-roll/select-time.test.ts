@@ -7,7 +7,6 @@ import { cameBack, selectBars, startingAt, startingInBars, type BarPick } from '
 
 const BAR = 1920
 const note = (start: number, pitch = 60, length = 240): Note => ({ start, pitch, length, velocity: 100 })
-const keysOf = (list: Note[]) => new Set(list.map(noteKey))
 
 // Bar 0: four sixteenths and a long note that rings into bar 1. Bar 1: a chord of three and one more. Bar 3: one note.
 const long = note(1800, 55, 600)
@@ -95,7 +94,6 @@ describe('the bar of a tick, pressed again', () => {
     const bar = 1440
     expect(selectBars([note(bar + 1)], bar, 2, bar, new Set(), null).keys).toHaveLength(1)
     expect(selectBars([], BAR, 1, 0, new Set(), null).keys).toEqual([])
-    expect(keysOf([note(1)]).size).toBe(1)
   })
 })
 
