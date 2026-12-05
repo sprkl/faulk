@@ -232,3 +232,27 @@ export function parseBarBeat(text: string, m: Meterish): number | null {
   if (sixteenth < 1 || (sixteenth - 1) * sixteenthTicks >= beatTicks(sig)) return null
   return start + (beat - 1) * beatTicks(sig) + (sixteenth - 1) * sixteenthTicks
 }
+
+/**
+ * The tick an "end at" field's text means (#1105: "Lengthen to"): a bar `N` (the end of bar N) or `N.B` (the end of beat B of
+ * bar N, B from 1 to that bar's beats; a dot, a comma or a colon between them, as "Go to" reads). It is the end rule of the
+ * piano roll's "Repeat until" and of the cell's reading ("bars 45 to 48", "bar 45 beat 1 to 48 beat 3"). Null for anything else.
+ */
+export function parseEndAt(text: string, m: Meterish): number | null {
+  const found = /^(\d{1,6})(?:[.,:](\d{1,3}))?$/.exec(text.trim())
+  if (!found) return null
+  const bar = Number(found[1])
+  if (bar < 1 || bar > MAX_GOTO_BAR) return null
+  if (found[2] === undefined) return barStartOf(m, bar)
+  const start = barStartOf(m, bar - 1)
+  const sig = signatureAt(m, start)
+  const beat = Number(found[2])
+  if (beat < 1 || beat > sig.numerator) return null
+  return start + beat * beatTicks(sig)
+}
+
+/** The bar and the beat (both from 1) that a placement ending at `end` plays last: the one that holds the tick before `end`. */
+export function lastPlayedBeat(m: Meterish, end: number): { bar: number; beat: number } {
+  const p = barPositionOf(m, Math.max(0, end - 1))
+  return { bar: p.bar + 1, beat: p.beat + 1 }
+}

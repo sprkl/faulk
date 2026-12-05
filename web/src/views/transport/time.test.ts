@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { barTicks, beatTicks, formatPosition, formatTempo, formatTime, parseBarBeat, parseNumerator, parseTempo, secondsOf, stepTempo } from './time'
+import {
+  barTicks,
+  beatTicks,
+  formatPosition,
+  formatTempo,
+  formatTime,
+  lastPlayedBeat,
+  parseBarBeat,
+  parseEndAt,
+  parseNumerator,
+  parseTempo,
+  secondsOf,
+  stepTempo,
+} from './time'
 
 const common = { numerator: 4, denominator: 4 }
 
@@ -115,5 +128,30 @@ describe('parseBarBeat', () => {
       expect(parseBarBeat(text, four), text).toBeNull()
     expect(parseBarBeat('1.4', { numerator: 3, denominator: 8 })).toBeNull()
     expect(parseBarBeat('1.1.3', { numerator: 3, denominator: 8 })).toBeNull()
+  })
+})
+
+describe('parseEndAt (#1105)', () => {
+  it('reads a bar as the end of that bar', () => expect(parseEndAt('48', common)).toBe(48 * 3840))
+  it('reads bar.beat as the end of that beat', () => {
+    expect(parseEndAt('48.3', common)).toBe(47 * 3840 + 3 * 960)
+    expect(parseEndAt('48.4', common)).toBe(48 * 3840)
+    expect(parseEndAt('12,1', common)).toBe(11 * 3840 + 960)
+    expect(parseEndAt('12:2', common)).toBe(11 * 3840 + 1920)
+  })
+  it('refuses a beat the bar does not have, bar 0 and other text', () => {
+    for (const text of ['48.5', '48.0', '0', '0.1', '', 'a', '1.2.3', '100000', '-3']) expect(parseEndAt(text, common)).toBeNull()
+  })
+  it('counts the beats of the signature in force in that bar', () => {
+    expect(parseEndAt('2.3', { numerator: 3, denominator: 8 })).toBe(1440 + 3 * 480)
+    expect(parseEndAt('2.4', { numerator: 3, denominator: 8 })).toBeNull()
+  })
+})
+
+describe('lastPlayedBeat (#1105)', () => {
+  it('names the beat a placement plays last, not the one after', () => {
+    expect(lastPlayedBeat(common, 47 * 3840 + 3 * 960)).toEqual({ bar: 48, beat: 3 })
+    expect(lastPlayedBeat(common, 48 * 3840)).toEqual({ bar: 48, beat: 4 })
+    expect(lastPlayedBeat(common, 47 * 3840 + 3 * 960 + 1)).toEqual({ bar: 48, beat: 4 })
   })
 })

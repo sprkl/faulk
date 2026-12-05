@@ -133,6 +133,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.clipExtend': 'focus',
     'shortcut.clipShift': 'focus',
     'shortcut.clipResize': 'focus',
+    'shortcut.clipEnds': 'focus',
     'shortcut.clipOpen': 'focus',
     'shortcut.clipDuplicate': 'focus',
     'shortcut.clipDuplicateLinked': 'focus',

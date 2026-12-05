@@ -64,6 +64,8 @@
   import { parseSnap, setSnap } from '../../lib/snap'
   import {
     MAX_GOTO_BAR,
+    lastPlayedBeat,
+    parseEndAt,
     barCeilOf,
     barFloorOf,
     barNumberOf,
@@ -110,6 +112,7 @@
     clampRows,
     trackTargets,
     passCount,
+    lastPassCut,
     followsPlacement,
     markerJump,
     openingView,
@@ -2212,64 +2215,82 @@
     repeating = { id: block.id, min: barNumberOf(meter, block.end) }
   }
   // --- lengthen to (#915) -----------------------------------------------------------------------------------------
-  /** The clip being lengthened, and the first bar the field accepts (the one after the clip's end): the rule of "Repeat until". */
-  let lengthening = $state<{ id: string; ids: string[]; min: number } | null>(null)
+  /**
+   * The clips being lengthened or shortened (#1105), the first tick the field accepts (just after the start of the clip that
+   * starts last: a clip is never emptied) and the bar it offers (the one that holds the end of the clip that ends last).
+   */
+  let lengthening = $state<{ id: string; ids: string[]; min: number; initial: number } | null>(null)
   /**
    * Opens the field for the clip the keyboard focus is on when it is not selected (#805), else for the whole selection (#987:
-   * a section sent from the grid is selected whole, and lengthens whole). The first bar it accepts is the one after the end of
-   * the clip that ends last, so that no clip is asked to shrink.
+   * a section sent from the grid is selected whole, and lengthens whole). It offers the end of the bar that holds the end of
+   * the clip that ends last; a bar or a beat before that shortens (#1105).
    */
   function openLengthen() {
     const focusedId = (document.activeElement as HTMLElement | null)?.dataset?.block
     const focused = focusedId && !selectedIds.has(focusedId) ? blocks.find((b) => b.id === focusedId) : undefined
     const targets = focused ? [focused] : [...selection]
     if (targets.length === 0) return announce(t('arrangement.saidLengthenOne'))
-    const min = Math.max(...targets.map((b) => barNumberOf(meter, b.end)))
-    lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min }
+    const min = Math.max(...targets.map((b) => b.start)) + 1
+    const initial = Math.max(...targets.map((b) => barNumberOf(meter, b.end)))
+    lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min, initial }
   }
-  /** The end of the clip goes to the end of the bar, in one `arrangement.resize`: its content repeats, no other clip is carved. */
-  function lengthenTo(barNumber: number) {
+  /** Where a clip ends, said as the field reads it (#1105): the end of a bar, of a beat, or an exact bar and beat. */
+  function endText(tick: number): string {
+    if (isBarStart(meter, tick)) return t('arrangement.endAtBar', { bar: barsUntil(meter, tick) })
+    if (barPositionOf(meter, tick).ticks === 0) return t('arrangement.endAtBeat', lastPlayedBeat(meter, tick))
+    return t('arrangement.endAtTick', barBeat(tick))
+  }
+  /**
+   * The end of the clip goes to `to` (the end of a bar or of a beat, #1105), in one `arrangement.resize`: later, its content
+   * repeats and no other clip is carved; earlier, it is cut.
+   */
+  function lengthenTo(to: number) {
     const target = lengthening
     lengthening = null
     if (!target) return
     // The clip may have gone while the field was open.
     const source = blocks.find((b) => b.id === target.id)
     if (!source) return
-    const to = barStartOf(meter, barNumber)
-    if (target.ids.length > 1) return lengthenMany(target.ids, barNumber)
+    if (target.ids.length > 1) return lengthenMany(target.ids, to)
+    if (to === source.end) return announce(t('arrangement.saidAlreadyEnds', { at: endText(to) }))
+    const shortening = to < source.end
     // Never over another clip (#863): the page names the one in the way and sends nothing. An audio end without a loop stops at
     // its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast). A looped one goes on.
-    const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, blocks)
+    const inTheWay = shortening || (source.audio && !loops(source.audio)) ? null : repeatCovers(source, to, blocks)
     if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     // Whether an empty clip takes the length with its placement, decided before the resize (#898).
     const withClip = followsPlacement(source)
     if (!run(resizePlacement(source.id, 'end', to, 'refuse'))) return
     const now = blocks.find((b) => b.id === source.id)
     if (!now || now.end === source.end) return announce(t('arrangement.saidCannotResize'))
-    // The bar actually reached: an audio clip stops at its file's last frame.
-    announce(t(withClip ? 'arrangement.saidLengthenedWithClip' : 'arrangement.saidLengthened', { bar: barsOf(now).to }))
+    // The end actually reached: an audio clip stops at its file's last frame.
+    const key = shortening ? 'saidShortened' : 'saidLengthened'
+    announce(t(withClip ? `arrangement.${key}WithClip` : `arrangement.${key}`, { at: endText(now.end) }))
   }
   /**
    * "Lengthen to" for several clips (#987): one `arrangement.resize` each, in one history entry, all or nothing. Nothing is
    * sent when a clip of the selection would run over another clip that is not part of it (#863), the one in the way is named.
    */
-  function lengthenMany(ids: string[], barNumber: number) {
-    const to = barStartOf(meter, barNumber)
+  function lengthenMany(ids: string[], to: number) {
     const sources = ids.map((id) => blocks.find((b) => b.id === id)).filter((b): b is Block => !!b)
     if (sources.length === 0) return
+    const at = endText(to)
+    if (sources.every((b) => b.end === to)) return announce(t('arrangement.saidAlreadyEnds', { at }))
     const rest = blocks.filter((b) => !ids.includes(b.id))
     for (const source of sources) {
-      const inTheWay = source.audio && !loops(source.audio) ? null : repeatCovers(source, to, rest)
+      const inTheWay = to <= source.end || (source.audio && !loops(source.audio)) ? null : repeatCovers(source, to, rest)
       if (inTheWay) return announce(t('arrangement.saidLengthenBlocked', blockerVars(inTheWay)))
     }
     const done = inGroup(sources.map((b) => resizePlacement(b.id, 'end', to, 'refuse')))
     if (!done.ok) return
-    // An audio clip without a loop stops at the end of its file: only the clips that reached the bar are counted.
+    // An audio clip without a loop stops at the end of its file: only the clips that reached the end are counted.
     const reached = sources.filter((b) => (current(b.id)?.end ?? 0) >= to).length
     announce(
-      reached === sources.length
-        ? t('arrangement.saidLengthenedMany', { n: reached, bar: barNumber })
-        : t('arrangement.saidLengthenedSome', { n: reached, total: sources.length, bar: barNumber }),
+      reached < sources.length
+        ? t('arrangement.saidLengthenedSome', { n: reached, total: sources.length, at })
+        : sources.some((b) => b.end > to)
+          ? t('arrangement.saidEndedMany', { n: reached, at })
+          : t('arrangement.saidLengthenedMany', { n: reached, at }),
     )
   }
   /**
@@ -2759,7 +2780,8 @@
   /** Where a clip starts and ends, said in bars when both fall on a bar line, else with the beats (#805): two clips never read alike. */
   function whereText(b: Block): string {
     if (isBarStart(meter, b.start) && isBarStart(meter, b.end)) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
-    const [from, to] = [barBeat(b.start), barBeat(b.end)]
+    // The end is the last bar and beat played, as "bars 45 to 48" names the last bar played, not the next one (#1105).
+    const [from, to] = [barBeat(b.start), lastPlayedBeat(meter, b.end)]
     return t('arrangement.clipBeats', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
   }
   function clipText(b: Block): string {
@@ -2771,7 +2793,9 @@
     if (b.uses > 1) parts.push(t('arrangement.clipLinked'))
     const passes = b.audio ? 1 : passCount(b)
     // An empty clip has no content to play again (#898): its placement is its length.
-    if (passes > 1 && b.notes.length > 0) parts.push(t('arrangement.clipPasses', { n: passes }))
+    // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105).
+    if (passes > 1 && b.notes.length > 0)
+      parts.push(!b.audio && lastPassCut(b) ? t('arrangement.clipPassesCut', { n: passes - 1 }) : t('arrangement.clipPasses', { n: passes }))
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')
   }
@@ -2812,6 +2836,52 @@
   /** The step of a keyboard move from `tick` (#1000): the snap step, else a bar, of the signature in force where the move goes. */
   const nudgeAt = (tick: number, direction: 1 | -1) => keyStepAt(meter, snap, shown.pxPerTick, tick, direction)
 
+  /**
+   * Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap
+   * off). From a placement (`current`) it acts on the selection it is in, or on it alone; from the free cursor (`current` null)
+   * on the selection (#1105), and says why when there is none. A group is said as a group.
+   */
+  function resizeEnds(chosen: Block[], sign: 1 | -1, current: Block | null) {
+    const back = () => (current ? void focusItem(current.id) : void focusCursor())
+    if (chosen.length === 0) return announce(t('arrangement.saidResizeNoSelection'))
+    // A placement never gets shorter than one step of the snap (#973): a group is all or nothing (#867), so the first
+    // placement that would go under is named and nothing changes.
+    if (sign < 0) {
+      const tooShort = chosen.find((b) => keyTargetAt(meter, snap, shown.pxPerTick, b.end, -1) < b.start + keyStepAt(meter, snap, shown.pxPerTick, b.start, 1))
+      if (tooShort) return announce(t('arrangement.saidResizeTooShort', blockerVars(tooShort)))
+    }
+    const ends = chosen.flatMap((b) => {
+      const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
+      const to = resizeTo(b, 'end', wanted, null)
+      return to === null ? [] : [{ id: b.id, to }]
+    })
+    if (ends.length === 0) return announce(t('arrangement.saidCannotResize'))
+    // A longer clip never carves the next one (#863): the page names the clip in the way and sends nothing.
+    for (const e of ends) {
+      const from = blocks.find((b) => b.id === e.id)
+      // An audio end stops at its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast).
+      const inTheWay = from && !from.audio ? repeatCovers(from, e.to, blocks) : null
+      if (inTheWay) return announce(t('arrangement.saidResizeBlocked', blockerVars(inTheWay)))
+    }
+    // The core can still refuse one (an audio end stops at its clip's last frame): then all of them stay as they were (#867).
+    // Whether the focused clip (or the first) takes its placement's length with it, decided before the resize (#898).
+    const wasEmpty = (() => {
+      const e = ends.find((x) => x.id === current?.id) ?? ends[0]!
+      const b = blocks.find((x) => x.id === e.id)
+      return !!b && followsPlacement(b)
+    })()
+    const done = inGroup(ends.map((e) => resizePlacement(e.id, 'end', e.to, 'refuse')))
+    if (!done.ok) return announce(t(done.rolledBack ? 'arrangement.saidNoneResized' : 'arrangement.saidResizePartial'))
+    // The length of the focused clip when it moved, else of the first that did.
+    const said = blocks.find((b) => b.id === (current && ends.some((e) => e.id === current.id) ? current.id : ends[0]!.id))
+    if (said) {
+      const length = lengthText(t, signatureAt(meter, said.start), said.length)
+      const text = wasEmpty ? t('arrangement.saidLengthWithClip', { length }) : length
+      announce(ends.length > 1 ? t('arrangement.saidResizeGroup', { n: ends.length, length: text }) : text)
+    }
+    back()
+  }
+
   function onItemKey(event: KeyboardEvent) {
     const id = (event.target as HTMLElement).dataset.block
     const current = id ? blocks.find((b) => b.id === id) : undefined
@@ -2844,6 +2914,20 @@
       event.stopPropagation()
       cursorAt = { row: cursorPos.row, tick: 0 }
       void focusCursor()
+      return
+    }
+    // Home and End on a placement go to the first and the last placement of its track (#1105), as on a ruler item or a point.
+    const ends = cursorJumpKey(event)
+    if (current && (ends === 'start' || ends === 'end')) {
+      event.preventDefault()
+      event.stopPropagation()
+      const row = blocks.filter((b) => b.row === current.row)
+      const goal = row.reduce((a, b) => (ends === 'start' ? (b.start < a.start ? b : a) : b.start > a.start ? b : a))
+      if (goal.id === current.id) return announce(t(ends === 'start' ? 'arrangement.saidFirstPlacement' : 'arrangement.saidLastPlacement'))
+      picked = new Set([goal.id])
+      select(goal.track)
+      followClip(goal)
+      void focusItem(goal.id)
       return
     }
     const key = rovingKey(event)
@@ -2892,46 +2976,7 @@
       }
       const sign = key.direction === 'left' ? -1 : 1
       // Alt+Shift+Left and Right (#612): the end of the clips, earlier or later, to the next step of the snap (a bar with the snap off).
-      if (event.shiftKey) {
-        // A placement never gets shorter than one step of the snap (#973): a group is all or nothing (#867), so the first
-        // placement that would go under is named and nothing changes.
-        if (sign < 0) {
-          const tooShort = chosen.find(
-            (b) => keyTargetAt(meter, snap, shown.pxPerTick, b.end, -1) < b.start + keyStepAt(meter, snap, shown.pxPerTick, b.start, 1),
-          )
-          if (tooShort) return announce(t('arrangement.saidResizeTooShort', blockerVars(tooShort)))
-        }
-        const ends = chosen.flatMap((b) => {
-          const wanted = keyTargetAt(meter, snap, shown.pxPerTick, b.end, sign)
-          const to = resizeTo(b, 'end', wanted, null)
-          return to === null ? [] : [{ id: b.id, to }]
-        })
-        if (ends.length === 0) return announce(t('arrangement.saidCannotResize'))
-        // A longer clip never carves the next one (#863): the page names the clip in the way and sends nothing.
-        for (const e of ends) {
-          const from = blocks.find((b) => b.id === e.id)
-          // An audio end stops at its clip's last frame, so the page cannot tell where it lands: the core decides (refusal toast).
-          const inTheWay = from && !from.audio ? repeatCovers(from, e.to, blocks) : null
-          if (inTheWay) return announce(t('arrangement.saidResizeBlocked', blockerVars(inTheWay)))
-        }
-        // The core can still refuse one (an audio end stops at its clip's last frame): then all of them stay as they were (#867).
-        // Whether the focused clip (or the first) takes its placement's length with it, decided before the resize (#898).
-        const wasEmpty = (() => {
-          const e = ends.find((x) => x.id === current.id) ?? ends[0]!
-          const b = blocks.find((x) => x.id === e.id)
-          return !!b && followsPlacement(b)
-        })()
-        const done = inGroup(ends.map((e) => resizePlacement(e.id, 'end', e.to, 'refuse')))
-        if (!done.ok) return announce(t(done.rolledBack ? 'arrangement.saidNoneResized' : 'arrangement.saidResizePartial'))
-        // The length of the focused clip when it moved, else of the first that did.
-        const said = blocks.find((b) => b.id === (ends.some((e) => e.id === current.id) ? current.id : ends[0]!.id))
-        if (said) {
-          const length = lengthText(t, signatureAt(meter, said.start), said.length)
-          announce(wasEmpty ? t('arrangement.saidLengthWithClip', { length }) : length)
-        }
-        void focusItem(current.id)
-        return
-      }
+      if (event.shiftKey) return resizeEnds(chosen, sign, current)
       const delta = moveDelta(chosen, current, current.start + sign * nudgeAt(current.start, sign), current.start, null)
       if (delta === 0) return announce(t('arrangement.saidCannotMove'))
       // A move from the keyboard never carves a clip (#805): it says which one is in the way and changes nothing.
@@ -3131,6 +3176,10 @@
       }
       void focusCursor()
       return
+    }
+    // Alt+Shift+Left and Right on the cursor act on the selection, as on a placement (#1105).
+    if (key.kind === 'move' && event.shiftKey && (key.direction === 'left' || key.direction === 'right')) {
+      return resizeEnds([...selection], key.direction === 'left' ? -1 : 1, null)
     }
     if (key.kind !== 'open') return
     // Enter on the ruler row puts the playhead at the cursor's tick (#554); Shift+Enter does it on a track's row (`onItemKey`).
@@ -4321,15 +4370,15 @@
   open={lengthening !== null}
   name="lengthen"
   title={t('arrangement.lengthenTitle')}
-  label={lengthening && lengthening.ids.length > 1
-    ? t('arrangement.lengthenLabelMany', { n: lengthening.ids.length, min: lengthening.min })
-    : t('arrangement.lengthenLabel', { min: lengthening?.min ?? 1 })}
-  invalid={t('arrangement.lengthenInvalid', { min: lengthening?.min ?? 1, max: MAX_GOTO_BAR })}
+  label={lengthening && lengthening.ids.length > 1 ? t('arrangement.lengthenLabelMany', { n: lengthening.ids.length }) : t('arrangement.lengthenLabel')}
+  invalid={t('arrangement.lengthenInvalid')}
   go={t('arrangement.lengthenGo')}
   cancel={t('arrangement.repeatCancel')}
-  initial={lengthening?.min ?? 1}
+  initial={lengthening?.initial ?? 1}
   min={lengthening?.min ?? 1}
-  max={MAX_GOTO_BAR}
+  max={barStartOf(meter, MAX_GOTO_BAR)}
+  parse={(text) => parseEndAt(text, meter)}
+  inputmode="decimal"
   onsubmit={lengthenTo}
   onclose={() => {
     lengthening = null

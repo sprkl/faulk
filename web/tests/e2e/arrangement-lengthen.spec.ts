@@ -62,7 +62,7 @@ test('Ctrl+Shift+L lengthens a one-bar clip to the end of bar 25 in one action, 
   await expect(dialog).toHaveAccessibleName('Lengthen to')
   await expect(page.getByTestId('lengthen-field')).toBeFocused()
   // A bar the clip already covers is refused in place.
-  await page.getByTestId('lengthen-field').fill('1')
+  await page.getByTestId('lengthen-field').fill('0')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('lengthen-error')).toBeVisible()
   await page.getByTestId('lengthen-field').fill('25')
@@ -144,5 +144,48 @@ test('an empty clip grows with its placement (said), and a clip that ends inside
   await expect(page.getByTestId('lengthen-field')).toHaveValue('2')
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await blocks(page)).map((b) => b.start + b.length)[0]!).toBe(2 * BAR)
+  expect(errors).toEqual([])
+})
+
+test('Lengthen to takes a bar and a beat (3.3), shortens too, and one undo gives each back (#1105)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  test.skip((await page.evaluate(() => typeof (window as unknown as { __faulkHistory?: unknown }).__faulkHistory)) !== 'function', 'the dev server only')
+  const said = page.getByTestId('arr-said')
+  const end = async () => (await blocks(page)).map((b) => b.start + b.length)[0]!
+  await clipAt(page, 0, 0)
+  await focusClip(page, 0, 0)
+  const entries = await done(page)
+
+  // 3.3: the end of beat 3 of bar 3.
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('3.3')
+  await page.keyboard.press('Enter')
+  await expect.poll(end).toBe(2 * BAR + 3 * 960)
+  await expect(said).toHaveText('Lengthened to the end of beat 3 of bar 3, clip included')
+  // A beat the bar does not have is refused in place.
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('3.5')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('lengthen-error')).toBeVisible()
+  // Earlier shortens: the end of beat 1 of bar 2.
+  await page.getByTestId('lengthen-field').fill('2.1')
+  await page.keyboard.press('Enter')
+  await expect.poll(end).toBe(BAR + 960)
+  await expect(said).toHaveText('Shortened to the end of beat 1 of bar 2, clip included')
+  // The start of the clip is a limit: nothing at or before it.
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('0')
+  await page.keyboard.press('Enter')
+  await expect(page.getByTestId('lengthen-error')).toBeVisible()
+  await page.keyboard.press('Escape')
+  expect(await done(page)).toBe(entries + 2)
+  // The cell reads the last beat played, as bars do.
+  await expect(page.locator('[data-testid=arr-item]').first()).toHaveAttribute('aria-label', /bar 1 beat 1 to 2 beat 1/)
+
+  await page.keyboard.press('Control+z')
+  await expect.poll(end).toBe(2 * BAR + 3 * 960)
+  await page.keyboard.press('Control+z')
+  await expect.poll(end).toBe(BAR)
   expect(errors).toEqual([])
 })
