@@ -47,7 +47,18 @@
     selectBarShortcut,
     selectChordShortcut,
   } from '../../lib/keyboard'
-  import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
+  import {
+    accentVelocity,
+    advanceTo,
+    barBeat,
+    dropLast,
+    isStepEntryToggle,
+    lengthenLast,
+    movedVelocity,
+    neighbourLength,
+    stepEntryKey,
+    type EntryStep,
+  } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
   import EuclideanPanel from './EuclideanPanel.svelte'
@@ -536,6 +547,7 @@
   /** Sounds `pitch` on the edited track (or silences with `null`), one note at a time. */
   function sound(pitch: number | null, velocity = drawVelocity) {
     soundSeq++
+    endChordSound()
     if (sounding && pitch !== null && sounding.pitch === pitch) return
     if (sounding) run(auditionOff(sounding.track, sounding.pitch))
     sounding = null
@@ -545,6 +557,25 @@
       soundSince = performance.now()
     }
     activePitches = new Set(sounding ? [sounding.pitch] : [])
+  }
+
+  /** The notes that sound with `sounding` while a chord is written (#1097), on the track they went to. */
+  let chordSounding: { track: string; pitches: Set<number> } | null = null
+
+  /** Another note on top of the one sounding: the letters held together are heard as the chord they write (#1097). Silenced with the rest by `sound`. */
+  function soundAlso(pitch: number, velocity: number) {
+    if (!track || !sounding || sounding.track !== track.id || sounding.pitch === pitch || chordSounding?.pitches.has(pitch)) return
+    soundSeq++
+    run(auditionOn(track.id, pitch, velocity))
+    chordSounding ??= { track: track.id, pitches: new Set() }
+    chordSounding.pitches.add(pitch)
+    activePitches = new Set([sounding.pitch, ...chordSounding.pitches])
+  }
+
+  function endChordSound() {
+    if (!chordSounding) return
+    for (const pitch of chordSounding.pitches) run(auditionOff(chordSounding.track, pitch))
+    chordSounding = null
   }
 
   /** Lets the note go, after it has sounded long enough to be heard. */
@@ -1129,13 +1160,15 @@
   }
 
   /** A letter went down: its note is written at the cursor (or at the step's start while another letter is held), sounded and said. */
-  function writeStepNote(code: string) {
+  function writeStepNote(code: string, accent = false) {
     if (!edited || heldLetters.has(code)) return
     const pitch = noteForKey(code, player.octave)
     if (pitch === null) return
     if (entryFull && !chordStep) return announce(t('pianoRoll.saidStepEnd'))
     const start = chordStep?.start ?? entryHere()
-    const note = drawnNote(start, null, pitch, drawVelocity, null, nextLength, clipLength)
+    // Shift: the writing velocity raised by an accent, for this note only (#1097).
+    const velocity = accent ? accentVelocity(drawVelocity) : drawVelocity
+    const note = drawnNote(start, null, pitch, velocity, null, nextLength, clipLength)
     if (!note || !fits(note, clipLength) || notes.some((n) => noteKey(n) === noteKey(note))) return announce(t('pianoRoll.saidNoRoom'))
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
@@ -1144,15 +1177,37 @@
     chordStep = chordStep
       ? { ...chordStep, length: Math.max(chordStep.length, note.length), notes: [...chordStep.notes, note] }
       : { start, length: note.length, notes: [note] }
-    sound(note.pitch, note.velocity)
+    // A chord is heard whole (#1097): the first letter sounds, the others join it until the last one is released.
+    if (chordStep && chordStep.notes.length > 1) soundAlso(note.pitch, note.velocity)
+    else sound(note.pitch, note.velocity)
     revealNote({ start: note.start, note })
-    announce(
-      t('pianoRoll.saidStepNote', {
-        pitch: nameOf(note.pitch),
-        ...place(note.start),
-        ...cursorWords(note.start + note.length),
-      }),
-    )
+    const said = t(accent ? 'pianoRoll.saidStepAccent' : 'pianoRoll.saidStepNote', {
+      pitch: nameOf(note.pitch),
+      velocity: note.velocity,
+      ...place(note.start),
+      ...cursorWords(note.start + note.length),
+    })
+    // A drum kit has no sound on this key (#1097): the note is written all the same, and that is said.
+    announce(keyNames && !keyNames.has(note.pitch) ? `${said}. ${t('pianoRoll.saidStepNoSound', { pitch: nameOf(note.pitch) })}` : said)
+  }
+
+  /** "[" and "]" (#1097): the writing velocity down or up by a step, kept in the toolbar's field and remembered; the value is said. */
+  function changeWriteVelocity(delta: number) {
+    const next = movedVelocity(drawVelocity, delta)
+    if (next === drawVelocity) return announce(t('pianoRoll.saidVelocityLimit', { n: drawVelocity }))
+    drawVelocity = next
+    ui.remember('piano-roll-draw-velocity', drawVelocity)
+    announce(t('pianoRoll.saidDrawVelocity', { n: next }))
+  }
+
+  /** Shift + "[" and "]" (#1097): the previous or next value of the "Length" list, from the length written now; the value is said. */
+  function stepDrawLength(direction: -1 | 1) {
+    const next = neighbourLength(nextLength, bar, direction)
+    if (next === null)
+      return announce(t(direction > 0 ? 'pianoRoll.saidStepLengthMax' : 'pianoRoll.saidStepLengthMin', { length: gestureLength(t, signature, nextLength) }))
+    drawLength = next
+    ui.remember('piano-roll-draw-length', drawLength)
+    announce(t('pianoRoll.saidStepLength', { length: t(`pianoRoll.drawLength.${next}`) }))
   }
 
   /** The last letter held went up (or the roll lost the keyboard): the step is complete and the cursor advances by its length. */
@@ -1170,8 +1225,8 @@
 
   function onWindowKeyUp(event: KeyboardEvent) {
     if (!heldLetters.delete(event.code)) return
+    // A letter let go while others are held leaves the chord sounding (#1097): it ends with the last one.
     if (heldLetters.size === 0) endChord()
-    else release()
   }
 
   function restStep() {
@@ -1226,12 +1281,14 @@
     const key = stepEntryKey(event)
     if (!key) return false
     if (key.kind === 'note') {
-      writeStepNote(key.code)
+      writeStepNote(key.code, key.accent)
       return true
     }
     // Another key while letters are held does nothing: the step is not complete.
     if (heldLetters.size > 0) return true
-    if (key.kind === 'rest') restStep()
+    if (key.kind === 'velocity') changeWriteVelocity(key.delta)
+    else if (key.kind === 'length') stepDrawLength(key.direction)
+    else if (key.kind === 'rest') restStep()
     else if (key.kind === 'lengthen') lengthenStep()
     else return backStep()
     return true
@@ -2144,6 +2201,7 @@
     data-taking={taking.length}
     data-selected-count={chosenNotes.length}
     data-clip-length={clipLength}
+    data-sounding={[...activePitches].sort((a, b) => a - b).join(',')}
     data-key-names={keyNames ? JSON.stringify(Object.fromEntries(keyNames)) : ''}
     data-scale={rollScale ? [...rollScale.classes].sort((a, b) => a - b).join(',') : ''}
     data-flats={rollScale?.flats ? 'true' : 'false'}

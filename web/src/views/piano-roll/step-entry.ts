@@ -8,12 +8,16 @@
  *   length when the last letter held is released, so letters held together are a chord on one step;
  * - Period (".") is a rest: the cursor advances, nothing is written;
  * - Comma (",") lengthens the last step by the toolbar's note length, whatever the snap (a rest included) and puts the cursor at its end;
- * - Backspace removes the last step's note(s) and puts the cursor back where the step began.
+ * - Backspace removes the last step's note(s) and puts the cursor back where the step began;
+ * - Shift + a letter writes the note accented (#1097): the writing velocity raised by `ACCENT_BOOST`, that one note only;
+ * - "[" and "]" (BracketLeft, BracketRight) lower and raise the writing velocity by `VELOCITY_STEP`; Shift + "[" and "]"
+ *   (so "{" and "}") take the previous and the next length of the toolbar's "Length" list (#1097). None is a note, a
+ *   shortcut, "+" or "-" (the zoom) or "?" (Shift + Comma is "?" on some layouts).
  */
 import type { Note } from '../../lib/generated/protocol'
 import { noteForKey } from '../../lib/keyboard'
 import { beatTicks, type Signature } from '../transport/time'
-import { stepLengths, type Change } from './roll'
+import { DRAW_LENGTHS, MAX_VELOCITY, MIN_VELOCITY, stepLengths, writeLength, type Change, type DrawLength } from './roll'
 
 /** The rest key: Period by position. It is no playing key (`KEY_OFFSETS` has none) and no bare shortcut. */
 export const REST_CODE = 'Period'
@@ -22,7 +26,21 @@ export const LENGTHEN_CODE = 'Comma'
 /** The key that switches the mode on and off: Alt+E, by position (never bare: E plays a note). */
 export const STEP_ENTRY_CODE = 'KeyE'
 
-export type StepKey = { kind: 'note'; code: string } | { kind: 'rest' } | { kind: 'lengthen' } | { kind: 'back' }
+/** The velocity keys, by position: "[" lowers and "]" raises the writing velocity (with Shift: the previous and the next length). */
+export const VELOCITY_DOWN_CODE = 'BracketLeft'
+export const VELOCITY_UP_CODE = 'BracketRight'
+/** How much the velocity keys move the writing velocity. */
+export const VELOCITY_STEP = 10
+/** What Shift + a letter adds to the writing velocity (kept at 127): one accent. */
+export const ACCENT_BOOST = 27
+
+export type StepKey =
+  | { kind: 'note'; code: string; accent: boolean }
+  | { kind: 'rest' }
+  | { kind: 'lengthen' }
+  | { kind: 'back' }
+  | { kind: 'velocity'; delta: number }
+  | { kind: 'length'; direction: -1 | 1 }
 
 type KeyFacts = Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat'>
 
@@ -32,7 +50,29 @@ export function stepEntryKey(event: KeyFacts): StepKey | null {
   if (event.code === 'Backspace') return event.shiftKey ? null : { kind: 'back' }
   if (event.code === REST_CODE) return event.shiftKey ? null : { kind: 'rest' }
   if (event.code === LENGTHEN_CODE) return event.shiftKey ? null : { kind: 'lengthen' }
-  return noteForKey(event.code, 4) === null ? null : { kind: 'note', code: event.code }
+  if (event.code === VELOCITY_DOWN_CODE || event.code === VELOCITY_UP_CODE) {
+    const up = event.code === VELOCITY_UP_CODE
+    return event.shiftKey ? { kind: 'length', direction: up ? 1 : -1 } : { kind: 'velocity', delta: up ? VELOCITY_STEP : -VELOCITY_STEP }
+  }
+  return noteForKey(event.code, 4) === null ? null : { kind: 'note', code: event.code, accent: event.shiftKey }
+}
+
+/** The velocity of an accented note: the writing velocity raised by one accent, kept at 127. */
+export const accentVelocity = (velocity: number): number => Math.min(MAX_VELOCITY, velocity + ACCENT_BOOST)
+
+/** The writing velocity moved by `delta`, kept between 1 and 127. */
+export const movedVelocity = (velocity: number, delta: number): number => Math.min(MAX_VELOCITY, Math.max(MIN_VELOCITY, velocity + delta))
+
+/**
+ * The previous (-1) or next (1) value of the "Length" list by length in ticks, from the length written now (`current`, whatever
+ * the setting: "Snap" counts by what it gives). Values equal in ticks to another are skipped; null at either end of the list.
+ */
+export function neighbourLength(current: number, bar: number, direction: -1 | 1): DrawLength | null {
+  const values = DRAW_LENGTHS.filter((l) => l.id !== 'snap')
+    .map((l) => ({ id: l.id, ticks: writeLength(l.id, null, null, bar) }))
+    .sort((a, b) => a.ticks - b.ticks)
+  const found = direction > 0 ? values.find((v) => v.ticks > current) : [...values].reverse().find((v) => v.ticks < current)
+  return found?.id ?? null
 }
 
 /** Alt+E: the mode's switch. No repeat; the caller leaves text fields out. */
