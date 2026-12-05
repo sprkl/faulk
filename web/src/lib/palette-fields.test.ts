@@ -52,9 +52,9 @@ describe('the forms of the palette fill themselves from the selection (#926)', (
   it('transposes the selected notes of the open clip without an identifier or JSON shown', () => {
     const { fields, missing } = resolveFields(entry('clip.notes.transpose'), full)
     expect(missing).toBeNull()
-    expect(fields.filter((f) => f.shown).map((f) => f.field.name)).toEqual(['semitones'])
+    expect(fields.filter((f) => f.shown).map((f) => f.field.name)).toEqual(['degrees', 'semitones'])
     const built = buildCommand(entry('clip.notes.transpose'), { ...Object.fromEntries(fields.map((f) => [f.field.name, f.text])), semitones: '2' })
-    expect(built).toEqual({ ok: true, command: { type: 'clip.notes.transpose', clip: 'C1', notes: [note(60), note(64)], semitones: 2 } })
+    expect(built).toEqual({ ok: true, command: { type: 'clip.notes.transpose', clip: 'C1', notes: [note(60), note(64)], placement: 'P1', semitones: 2 } })
   })
 
   it('says what to select, shows no field and no JSON, when nothing usable is selected', () => {

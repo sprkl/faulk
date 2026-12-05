@@ -9,7 +9,7 @@
   import { onDestroy, tick, untrack } from 'svelte'
   import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
   import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
-  import type { Command, Note } from '../../lib/generated/protocol'
+  import type { Command, Note, Scale } from '../../lib/generated/protocol'
   import {
     addNotes,
     auditionOff,
@@ -23,6 +23,7 @@
     setClipLength,
     setClipLoop,
     transposeNotes,
+    transposeNotesByDegrees,
     updateNotes,
   } from '../../lib/clip-commands'
   import { parseSnap, setSnap } from '../../lib/snap'
@@ -140,6 +141,8 @@
     sendWithRoom,
     toBoard,
     transposeChanges,
+    transposeDegreeChanges,
+    offScaleKeys,
     type QuantizeGrid,
     type Change,
     type Layout,
@@ -194,6 +197,19 @@
     const classes = keyNames ? null : pitchClasses(value)
     return value && classes ? { classes, root: value.root, flats: usesFlats(value, t) } : null
   })
+  /**
+   * Where the clip's own tick 0 falls on the timeline for the placement the roll is on (#1096): its start less its head cut. A
+   * clip with no placement reads the starting key, as the command does.
+   */
+  const rollOrigin = $derived.by(() => {
+    const placed = placement ? track?.track.placements[placement.id] : null
+    if (!placed) return 0
+    return 'ticks' in placed.span ? placed.start - placed.span.ticks.offset : placed.start
+  })
+  /** The scale in force at a note's own tick (#1096: a key change inside the clip counts); none on a drum kit, whose rows are its sounds. */
+  const scaleOfNote = (n: Note): Scale | null => (keyNames ? null : scaleAt(project.view?.project, Math.max(0, rollOrigin + n.start)))
+  /** The notes out of the scale in force at their tick (#1096): hatched, counted in the status line, never moved on their own. */
+  const offScale = $derived(offScaleKeys(notes, scaleOfNote))
   /** A key's name in this roll: the drum kit's sound, else the note, with flats in a key that has them (#943). */
   const nameOf = (pitch: number): string => keyNames?.get(pitch) ?? pitchName(pitch, rollScale?.flats)
   // The notes of the clip are drawn in the track's colour; the other tracks' notes at the same time range show hollow (#470).
@@ -502,6 +518,7 @@
       loop: loopShown,
       names: keyNames,
       scale: rollScale,
+      offScale,
       trackColor,
       others,
       taking,
@@ -510,7 +527,7 @@
 
   // The grid draws in its own frame and cannot see this state: tell it when something it draws changed.
   $effect(() => {
-    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, trackColor, others, taking, handleNow]
+    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, offScale, trackColor, others, taking, handleNow]
     grid?.invalidate()
   })
 
@@ -836,6 +853,10 @@
       else picked = new Set()
     } else if (editShortcut(event)) {
       // Handled by editShortcut; the key is consumed below.
+    } else if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      // Ctrl+Alt+Up and Ctrl+Alt+Down (#1096): the selection by a degree of the scale.
+      if (chosenNotes.length === 0) announce(t('pianoRoll.saidNoSelection'))
+      else transposeDegreesOf(chosenNotes, event.key === 'ArrowUp' ? 1 : -1)
     } else if (!event.ctrlKey && !event.metaKey && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       // Alt+Up and Alt+Down (#529): the selection by a semitone, Alt+Shift by an octave; as from a note's cell or the free cursor.
       transposeChosen((event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 12 : 1))
@@ -1344,7 +1365,8 @@
       // Alt+Up and Alt+Down transpose the selection from the free cursor too (#529); Alt+Left and Alt+Right move it by the drawing step (#550).
       if (action.direction === 'up' || action.direction === 'down') {
         if (chosenNotes.length === 0) return announce(t('pianoRoll.saidNoSelection'))
-        transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
+        if (action.degrees) transposeDegreesOf(chosenNotes, action.direction === 'up' ? 1 : -1)
+        else transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
       } else if (event.shiftKey) resizeChosen(action.direction === 'left' ? -1 : 1)
       else nudgeChosen(action.direction === 'left' ? -1 : 1)
       return
@@ -1470,6 +1492,13 @@
         // Alt+Shift+Left and Right (#623): the end of the focused note, or of each note of the selection; the focus stays on it.
         const ok = resizeChosen(action.direction === 'left' ? -1 : 1, chosen, current.note)
         const mine = ok?.find((c) => noteKey(c.from) === current.id)
+        if (mine) void focusNote(noteKey(mine.to))
+        return
+      }
+      if (action.degrees) {
+        // Ctrl+Alt+Up and Down (#1096): a degree of the scale; the focus follows the note.
+        const done = transposeDegreesOf(chosen, action.direction === 'up' ? 1 : -1, current.note)
+        const mine = done?.find((c) => noteKey(c.from) === current.id)
         if (mine) void focusNote(noteKey(mine.to))
         return
       }
@@ -1812,6 +1841,32 @@
     picked = afterChanges(picked, changes)
     sound(changes[0]!.to.pitch, changes[0]!.to.velocity)
     release()
+  }
+
+  /**
+   * Moves notes by `degrees` of the scale (#1096), as one `clip.notes.transpose`: each note in the key in force at its own tick, a
+   * note out of the scale following its neighbour. Said when no note has a scale, or when one would leave the keyboard (the
+   * command would refuse the whole batch). The moved notes are the selection afterwards; `focus` is the note the move was
+   * asked from, whose new pitch is said and heard. Returns the changes, or null when nothing moved.
+   */
+  function transposeDegreesOf(chosen: readonly Note[], degrees: number, focus: Note | null = null): Change[] | null {
+    if (!edited) return null
+    if (!chosen.some((n) => scaleOfNote(n))) {
+      announce(t('pianoRoll.saidNoScale'))
+      return null
+    }
+    const changes = transposeDegreeChanges(chosen, degrees, scaleOfNote)
+    if (!changes || changes.length === 0) {
+      announce(t('pianoRoll.saidCannotMove'))
+      return null
+    }
+    run(transposeNotesByDegrees(edited.id, [...chosen], degrees, placement?.id ?? null))
+    picked = afterChanges(new Set(chosen.map(noteKey)), changes)
+    const mine = (focus && changes.find((c) => noteKey(c.from) === noteKey(focus))) || changes[0]!
+    announce(t(degrees > 0 ? 'pianoRoll.saidDegreeUp' : 'pianoRoll.saidDegreeDown', { pitch: nameOf(mine.to.pitch) }))
+    sound(mine.to.pitch, mine.to.velocity)
+    release()
+    return changes
   }
 
   /**
@@ -2405,8 +2460,14 @@
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >
-      <span class="count" data-testid="roll-count" title={chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
-        >{t('pianoRoll.count', { n: notes.length })}</span
+      <!-- "64 notes · 12 out of scale" (#1096): a status, so that a change (an edit, an undo) is read out by assistive technology. -->
+      <span
+        class="count"
+        role="status"
+        data-testid="roll-count"
+        data-off-scale={offScale.size}
+        title={offScale.size > 0 ? t('pianoRoll.offScaleHint') : chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
+        >{offScale.size > 0 ? t('pianoRoll.countOffScale', { n: notes.length, off: offScale.size }) : t('pianoRoll.count', { n: notes.length })}</span
       >
     </div>
 

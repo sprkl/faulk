@@ -9313,7 +9313,7 @@
         "undo": "inverse"
       },
       {
-        "description": "Transpose notes of a MIDI clip by `semitones` (positive up, negative down), in one\nbatch (one history entry, all or nothing). Each note is addressed by its whole\nvalue and must be in the clip. A transposition that would take one note outside\npitch 0 to 127 is refused for the whole batch, never clamped. Notes that end up\nequal merge into one. 0 semitones changes nothing. Undo: transpose back (the\nprevious content of the clip when notes merged).",
+        "description": "Transpose notes of a MIDI clip, in one batch (one history entry, all or nothing), by\n`semitones` (positive up, negative down) or, with `degrees`, by steps of the project's\nscale (#1096). Give one or the other: `degrees` with a `semitones` other than 0 is\nrefused. Each note is addressed by its whole value and must be in the clip. By\ndegrees, each note moves in the key in force at its own tick (key changes count, the\ntick being the clip's origin plus the note's start): a note of the scale goes to the\nnote of the scale that many degrees along, a note out of the scale follows its\nneighbour (it keeps its distance below the nearest scale note above it): the move does not\nsnap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The\nclip's origin is where its tick 0 falls for its `placement` (the placement's start less\nits head cut), else for its earliest placement, else tick 0 (the starting key); a\nlooping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that\nwould take one note outside pitch 0 to 127 is refused for the whole batch, never\nclamped. Notes that end up equal merge into one. 0 semitones or degrees changes\nnothing. Undo: transpose back (the previous content of the clip when notes merged).",
         "destructive": false,
         "input_schema": {
           "$defs": {
@@ -9382,6 +9382,10 @@
               ],
               "type": "object"
             },
+            "PlacementId": {
+              "$ref": "#/$defs/Id",
+              "description": "Identifier of a placement in a track's arrangement."
+            },
             "Tick": {
               "description": "A musical position or duration, in ticks ([`PPQ`] per quarter note).\n\nArithmetic saturates instead of overflowing. The inner value is public so that the\nproject and the UI read it as a plain integer.",
               "format": "int64",
@@ -9393,21 +9397,41 @@
             "clip": {
               "$ref": "#/$defs/ClipId"
             },
+            "degrees": {
+              "description": "Degrees of the project's scale to move instead of semitones.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "notes": {
               "items": {
                 "$ref": "#/$defs/Note"
               },
               "type": "array"
             },
+            "placement": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/PlacementId"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The placement of the clip whose start is the origin of its time in the project."
+            },
             "semitones": {
+              "default": 0,
+              "description": "Semitones to move, 0 by default.",
               "format": "int32",
               "type": "integer"
             }
           },
           "required": [
             "clip",
-            "notes",
-            "semitones"
+            "notes"
           ],
           "type": "object"
         },
@@ -21589,10 +21613,18 @@
             },
             {
               "additionalProperties": false,
-              "description": "Transpose notes of a MIDI clip by `semitones` (positive up, negative down), in one\nbatch (one history entry, all or nothing). Each note is addressed by its whole\nvalue and must be in the clip. A transposition that would take one note outside\npitch 0 to 127 is refused for the whole batch, never clamped. Notes that end up\nequal merge into one. 0 semitones changes nothing. Undo: transpose back (the\nprevious content of the clip when notes merged).",
+              "description": "Transpose notes of a MIDI clip, in one batch (one history entry, all or nothing), by\n`semitones` (positive up, negative down) or, with `degrees`, by steps of the project's\nscale (#1096). Give one or the other: `degrees` with a `semitones` other than 0 is\nrefused. Each note is addressed by its whole value and must be in the clip. By\ndegrees, each note moves in the key in force at its own tick (key changes count, the\ntick being the clip's origin plus the note's start): a note of the scale goes to the\nnote of the scale that many degrees along, a note out of the scale follows its\nneighbour (it keeps its distance below the nearest scale note above it): the move does not\nsnap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The\nclip's origin is where its tick 0 falls for its `placement` (the placement's start less\nits head cut), else for its earliest placement, else tick 0 (the starting key); a\nlooping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that\nwould take one note outside pitch 0 to 127 is refused for the whole batch, never\nclamped. Notes that end up equal merge into one. 0 semitones or degrees changes\nnothing. Undo: transpose back (the previous content of the clip when notes merged).",
               "properties": {
                 "clip": {
                   "$ref": "#/$defs/ClipId"
+                },
+                "degrees": {
+                  "description": "Degrees of the project's scale to move instead of semitones.",
+                  "format": "int32",
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
                 },
                 "notes": {
                   "items": {
@@ -21600,7 +21632,20 @@
                   },
                   "type": "array"
                 },
+                "placement": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/PlacementId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "The placement of the clip whose start is the origin of its time in the project."
+                },
                 "semitones": {
+                  "default": 0,
+                  "description": "Semitones to move, 0 by default.",
                   "format": "int32",
                   "type": "integer"
                 },
@@ -21612,8 +21657,7 @@
               "required": [
                 "type",
                 "clip",
-                "notes",
-                "semitones"
+                "notes"
               ],
               "type": "object",
               "x-destructive": false,
@@ -46961,7 +47005,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 72,
+  "protocol_version": 73,
   "scale_intervals": [
     {
       "intervals": [
