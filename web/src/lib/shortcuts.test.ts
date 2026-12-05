@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
-import { bindMnemonicKeys, MNEMONIC_LETTERS } from './keyboard'
+import { bindMnemonicKeys, MNEMONIC_LETTERS, mnemonicCode, type MnemonicLetter } from './keyboard'
 import { COMMAND_CATALOG } from './generated/protocol'
 import { translate } from './i18n'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
 import { BARE_SHORTCUT_CODES, PLAYING_KEYS, TYPING_TOGGLE_CODE } from './keyboard'
 import {
   chordId,
+  chordLabels,
   chordText,
   commandChords,
   commandShortcutText,
@@ -197,6 +198,37 @@ describe('the lettered Alt shortcuts are named by their letter, never by the key
     ) // M on two keys: Alt+M keeps KeyM, which types ","
     expect(labelShortcutText('shortcut.panel', false, new Map([['KeyM', ',']]))).toBe('Alt+,')
     expect(labelShortcutText('shortcut.panel', false, null)).toBe('Alt+M')
+  })
+  it('walks every key bound to a code: the list names the character the layout has there, and the lettered ones the letter that acts', () => {
+    // A full AZERTY map for the letters and the punctuation the registry uses.
+    const entries: [string, string][] = [
+      ...'bcdefghijklnoprstuvxy'.split('').map((c) => [`Key${c.toUpperCase()}`, c] as [string, string]),
+      ['KeyQ', 'a'],
+      ['KeyA', 'q'],
+      ['KeyW', 'z'],
+      ['KeyZ', 'w'],
+      ['KeyM', ','],
+      ['Semicolon', 'm'],
+      ['Comma', ';'],
+      ['Period', ':'],
+    ]
+    const map = new Map(entries)
+    bindMnemonicKeys(map)
+    let walked = 0
+    for (const chord of SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords))) {
+      const labels = chordLabels(chord, false, map)
+      chord.forEach((token, i) => {
+        if (/^(Key[A-Z]|Period|Comma)$/.test(token)) {
+          expect(labels[i], `${chord.join('+')} by position`).toBe(map.get(token)!.toUpperCase())
+          walked++
+        } else if (chord.includes('Alt') && (MNEMONIC_LETTERS as readonly string[]).includes(token)) {
+          expect(labels[i], `${chord.join('+')} by letter`).toBe(token)
+          expect(map.get(mnemonicCode(token as MnemonicLetter))?.toUpperCase(), `${token} acts on the key that types it`).toBe(token)
+          walked++
+        }
+      })
+    }
+    expect(walked).toBeGreaterThan(20)
   })
   it('every lettered Alt chord of the registry is a letter that keyboard.ts binds', () => {
     const letters = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords))

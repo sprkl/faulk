@@ -38,6 +38,13 @@ test('with an AZERTY layout map, Alt+M is the key that types M', async ({ page }
   const maximize = page.getByTestId('bottom-panel-maximize')
   await expect(maximize).toHaveAttribute('title', /Alt\+M/)
   await expect(maximize).toHaveAttribute('aria-pressed', 'false')
+  // The list says the letter of the key that acts, not the character the position has on AZERTY.
+  await page.keyboard.press('Shift+Slash')
+  const list = page.getByTestId('shortcuts-dialog')
+  await expect(list).toContainText('Alt+Shift+M')
+  await expect(list).not.toContainText('Alt+Shift+,')
+  await page.keyboard.press('Escape')
+  await expect(list).toBeHidden()
   // The position QWERTY calls M is the key marked "," here: nothing happens.
   await page.keyboard.press('Alt+KeyM')
   await expect(maximize).toHaveAttribute('aria-pressed', 'false')
