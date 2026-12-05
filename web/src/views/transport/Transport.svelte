@@ -427,8 +427,10 @@
   >
     <svg width="11" height="11" viewBox="0 0 12 12" aria-hidden="true"><circle cx="6" cy="6" r="5.5" fill="var(--fk-rec)" /></svg>
   </button>
+  <!-- A live region present from the start, filled when a take ends: one inserted already filled is not announced (#1085). -->
+  <span class="sr-only" role="status" data-testid="transport-record-said">{takeNotice ?? ''}</span>
   {#if takeNotice}
-    <span class="rec-target warn" data-testid="transport-record-notice" role="status" title={takeNotice}>{takeNotice}</span>
+    <span class="rec-target warn" data-testid="transport-record-notice" aria-hidden="true" title={takeNotice}>{takeNotice}</span>
   {:else if recording || (armedMidi.length > 0 && recordBlocked === null)}
     <!-- The target, shown before the take starts (spec § 4.1), and the count-in while it runs. -->
     <span class="rec-target" class:live={recording} class:sr-only={hideTarget && !recording} data-testid="transport-record-target" aria-live="polite">

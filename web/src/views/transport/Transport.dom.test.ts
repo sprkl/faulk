@@ -28,6 +28,7 @@ let clock = 0
 const TARGET = { at: 'arrangement' } as const
 const changed = (state: 'recording' | 'stopped' | 'committed' | 'discarded'): ProjectEvent => ({ type: 'recording_changed', take: 1, state })
 const notice = () => host.querySelector<HTMLElement>('[data-testid="transport-record-notice"]')
+const said = () => host.querySelector<HTMLElement>('[data-testid="transport-record-said"]')
 const target = () => host.querySelector<HTMLElement>('[data-testid="transport-record-target"]')
 
 function mountBar() {
@@ -69,6 +70,7 @@ afterEach(async () => {
 describe('the transport bar after a take', () => {
   it('says nothing when no take was made', () => {
     mountBar()
+    expect(said()?.textContent).toBe('')
     expect(notice()).toBeNull()
   })
 
@@ -80,7 +82,9 @@ describe('the transport bar after a take', () => {
     flushSync()
     expect(recorder.phase).toBe('idle')
     expect(notice()?.textContent?.trim()).toBe('Notes lost from the take: 3')
-    expect(notice()?.getAttribute('role')).toBe('status')
+    // The live region was there before the take ended, empty, and now holds the text (#1085).
+    expect(said()?.getAttribute('role')).toBe('status')
+    expect(said()?.textContent).toBe('Notes lost from the take: 3')
     ui.lang = 'fr'
     flushSync()
     expect(notice()?.textContent?.trim()).toBe('Notes perdues dans la prise : 3')
@@ -110,6 +114,7 @@ describe('the transport bar after a take', () => {
     flushSync()
     expect(recorder.dropped).toBe('empty')
     expect(notice()?.textContent?.trim()).toBe('Nothing was recorded.')
+    expect(said()?.textContent).toBe('Nothing was recorded.')
     ui.lang = 'fr'
     flushSync()
     expect(notice()?.textContent?.trim()).toBe('Rien n’a été enregistré.')

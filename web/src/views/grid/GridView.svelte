@@ -16,7 +16,7 @@
   import type { Command } from '../../lib/generated/protocol'
   import { placeFromSlot, placeScene } from '../../lib/arrangement-commands'
   import { seek } from '../../lib/transport-commands'
-  import { barCeilOf, barFloorOf, barNumberOf, barsUntil } from '../transport/time'
+  import { barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { deleteClip, duplicateClip, moveClip, renameClip, setClipLoop } from '../../lib/clip-commands'
   import type { MenuItem } from '../../lib/context-menu'
   import { trackColor, trackLabel } from '../../lib/project/tracks'
@@ -25,7 +25,18 @@
   import { useStores } from '../../lib/stores'
   import { inGroup } from '../../lib/history-group'
   import { selectTrack } from '../../lib/track-commands'
-  import { activeCells, activeSignature, cellClips, cellKey, clipCounts, clipHomes, sortedScenes, visibleRange, type ClipHome } from './cells'
+  import {
+    activeCells,
+    activeSignature,
+    cellClips,
+    cellKey,
+    clipCounts,
+    clipHomes,
+    sortedScenes,
+    visibleRange,
+    playheadAfterSend,
+    type ClipHome,
+  } from './cells'
   import Glyph from './Glyph.svelte'
   import LoopMark from '../../lib/components/LoopMark.svelte'
   import LinkMark from '../../lib/components/LinkMark.svelte'
@@ -517,9 +528,14 @@
     if (!done) return
     const placed = done.placements ?? []
     ui.pendingPick = placed
-    // The playhead goes to the end of the section, up to the next bar line when the section stops inside a bar, so that
-    // the next send (which lands on the playhead's bar) comes right after it and never over it (#1085).
-    run(seek(barCeilOf(project.view?.project.meter ?? [], start + (done.length ?? 0))))
+    // With the transport stopped, the playhead goes to the end of the section (`playheadAfterSend`, #1085); while it plays, nothing jumps.
+    const after = playheadAfterSend(
+      project.view?.project.meter ?? [],
+      start,
+      done.length ?? 0,
+      engine.started ? (engine.feedback?.transport ?? 'stopped') : 'stopped',
+    )
+    if (after !== null) run(seek(after))
     const meter = project.view?.project.meter ?? []
     const clips: string[] = []
     for (const track of Object.values(project.view?.project.tracks ?? {})) {

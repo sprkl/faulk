@@ -4,7 +4,7 @@ import type { FeedbackReport } from '../../lib/engine/feedback'
 import type { Clip, ProjectView } from '../../lib/generated/protocol'
 import { messages } from '../../lib/i18n'
 import { createStores, storesContext } from '../../lib/stores'
-import { activeCells, activeSignature, cellClips, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
+import { playheadAfterSend, activeCells, activeSignature, cellClips, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
 import GridView from './GridView.svelte'
 
 const midi = (name = ''): Clip => ({ name, slot: null, content: { midi: { length: 7680, notes: [] } } }) as unknown as Clip
@@ -317,5 +317,22 @@ describe('what a drag of a clip says (#1085)', () => {
     expect(fill(messages.fr['grid.dragCopiedTrack'])).toBe('Clip Riff copié de Scene 1 à Scene 3, sur Bass')
     expect(messages.en['grid.dragUnnamed']).toBeTruthy()
     expect(messages.fr['grid.dragUnnamed']).toBeTruthy()
+  })
+})
+
+describe('where the playhead goes after a scene is sent (#1085)', () => {
+  const meter = [{ tick: 0, signature: { numerator: 4, denominator: 4 } }]
+  const BAR = 3840
+  it('goes to the end of the section when the transport is stopped', () => {
+    expect(playheadAfterSend(meter, 4 * BAR, BAR, 'stopped')).toBe(5 * BAR)
+  })
+  it('rounds up to the next bar line when the section stops inside a bar', () => {
+    expect(playheadAfterSend(meter, 0, BAR + 960, 'stopped')).toBe(2 * BAR)
+    // The next send lands on the playhead's bar: right after the section, not over it.
+    expect(playheadAfterSend(meter, 0, BAR + 960, 'stopped')! % BAR).toBe(0)
+  })
+  it('does not move while the transport plays or records', () => {
+    expect(playheadAfterSend(meter, 0, BAR, 'playing')).toBeNull()
+    expect(playheadAfterSend(meter, 0, BAR, 'recording')).toBeNull()
   })
 })
