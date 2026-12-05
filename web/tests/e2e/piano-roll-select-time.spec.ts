@@ -92,15 +92,21 @@ test('Alt+R selects the notes of the bar and adds the next bar at each press; Al
   await cells.nth(2).focus()
   await page.keyboard.press('Alt+c')
   await expect(roll(page)).toHaveAttribute('data-selected-count', '2')
+  const chordNow = await selection(page)
   await page.keyboard.press('Alt+ArrowUp')
   await expect(roll(page)).toHaveAttribute('data-selected-count', '2')
+  const moved = await selection(page)
+  expect(moved.map((c) => c.pitch).sort()).toEqual(chordNow.map((c) => c.pitch + 1).sort())
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+  // Undo: the two notes back where they were are the selection; redo: the two moved ones.
   await page.keyboard.press('Control+z')
   await expect(roll(page)).toHaveAttribute('data-selected-count', '2')
+  expect((await selection(page)).map((c) => c.pitch).sort()).toEqual(chordNow.map((c) => c.pitch).sort())
   await page.keyboard.press('Control+Shift+z')
   await expect(roll(page)).toHaveAttribute('data-selected-count', '2')
+  expect((await selection(page)).map((c) => c.pitch).sort()).toEqual(moved.map((c) => c.pitch).sort())
 
   // The two are in the "?" list.
   await page.getByTestId('shortcuts-open').click()

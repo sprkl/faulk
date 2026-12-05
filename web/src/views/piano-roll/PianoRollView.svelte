@@ -521,6 +521,7 @@
     openedFor = id
     untrack(() => {
       picked = new Set()
+      barPick = null
       gesture = null
       scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
