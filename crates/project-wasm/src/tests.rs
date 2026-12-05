@@ -568,6 +568,7 @@ fn opening_a_folder_with_unnamed_clips_names_them_without_an_edit() {
     source.apply(json!({"type": "clip.create", "track": track, "at": at}));
     let mut old = source.state().clone();
     for t in old.project.tracks.values_mut() {
+        t.name.clear(); // saved before #1100: no track name either
         for c in t.clips.values_mut() {
             c.name.clear();
         }

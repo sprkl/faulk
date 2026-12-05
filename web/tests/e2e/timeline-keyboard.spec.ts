@@ -54,7 +54,7 @@ test('the clips are named cells, reached by the arrows, moved by Alt+arrows, ope
   await page.getByTestId('arr-zoom-out').click()
   await clipAt(page, 0, 0)
   await clipAt(page, 0, 2)
-  // Track 2 stays empty: the arrows go past it.
+  // Drums stays empty: the arrows go past it.
   await clipAt(page, 2, 1)
   await expect(page.getByTestId('arrangement')).toHaveAttribute('data-block-count', '3')
   const cells = page.getByTestId('arr-item')
@@ -69,13 +69,13 @@ test('the clips are named cells, reached by the arrows, moved by Alt+arrows, ope
   await expect(focused).toHaveCount(1)
   await page.keyboard.press('Escape')
 
-  // Right goes to the next clip of the track, selected; Down to the nearest clip of the next track that holds one (Track 2 is empty).
+  // Right goes to the next clip of the track, selected; Down to the nearest clip of the next track that holds one (Drums is empty).
   await cells.first().focus()
   await page.keyboard.press('ArrowRight')
   await expect(focused).toHaveAccessibleName(/Synth, bars 3 to 3, selected$/)
   await expect(page.getByTestId('arrangement')).toHaveAttribute('data-selected-count', '1')
   await page.keyboard.press('ArrowDown')
-  await expect(focused).toHaveAccessibleName(/Track 3, bars 2 to 2, selected$/)
+  await expect(focused).toHaveAccessibleName(/Drums 2, bars 2 to 2, selected$/)
   // Shift+Up extends the selection.
   await page.keyboard.press('Shift+ArrowUp')
   await expect(page.getByTestId('arrangement')).toHaveAttribute('data-selected-count', '2')
@@ -142,7 +142,7 @@ test('the clips are named cells, reached by the arrows, moved by Alt+arrows, ope
   await expect(page.getByTestId('arr-said')).toHaveText(/deleted: 2/i)
   expect(await done(page)).toBe(beforeDelete + 1)
   await expect(focused).toHaveCount(1)
-  await expect(focused).toHaveAccessibleName(/Track 3/)
+  await expect(focused).toHaveAccessibleName(/Drums 2/)
 
   // Enter opens the clip in the piano roll.
   await page.keyboard.press('Enter')
