@@ -62,7 +62,13 @@ export const exportAudio = (fields: Omit<Extract<Command, { type: 'project.expor
 })
 
 /** The file name the export dialog proposes again for this project (session state, #1078). */
-export const setExportName = (name: string | null): Command => ({ type: 'view.set_export_name', name })
+export const setExportName = (name: string | null, bars = false): Command => ({ type: 'view.set_export_name', name, bars })
+
+/** The range the export dialog opens on again (session state, #1083). */
+export const setExportRange = (range: Extract<Command, { type: 'view.set_export_range' }>['range']): Command => ({ type: 'view.set_export_range', range })
+
+/** Whether a command only sets the export's range: nothing the engine hears either (#1083). */
+export const isSetExportRange = (command: Command): boolean => command.type === 'view.set_export_range'
 
 /** Whether a command only sets the export's name: nothing the engine hears, so the page runs it without one. */
 export const isSetExportName = (command: Command): boolean => command.type === 'view.set_export_name'
