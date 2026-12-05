@@ -68,6 +68,17 @@ describe('adopting the lanes of the layout', () => {
     expect(x.memory()).toEqual({ mode: 'draw' })
   })
 
+  it('keeps the layout when a command is refused, and tries again at the next call', () => {
+    const adopt = layoutLanesAdopter()
+    let accept = false
+    const x = host({ memory: { open: ['a'], scrollY: 3 }, run: () => accept })
+    adopt(x.h)
+    expect(x.memory()).toEqual({ open: ['a'], scrollY: 3 })
+    accept = true
+    adopt(x.h)
+    expect(x.memory()).toEqual({ scrollY: 3 })
+  })
+
   it('does nothing for a layout without lanes, and acts again for another project', () => {
     const adopt = layoutLanesAdopter()
     const none = host({ memory: { scrollY: 1 } })

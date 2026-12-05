@@ -69,9 +69,13 @@ export function layoutLanesAdopter(): (host: LanesHost) => void {
   return (host) => {
     if (done === host.project) return
     const memory = host.recall()
+    if (!memory || (!('open' in memory) && !('closed' in memory))) {
+      done = host.project
+      return
+    }
+    // A command the page refused leaves the layout as it was: the lanes are not lost, and the next call tries again.
+    if (!host.held && !replayOldLanes(memory, host.known).every((command) => host.run(command))) return
     done = host.project
-    if (!memory || (!('open' in memory) && !('closed' in memory))) return
-    if (!host.held) for (const command of replayOldLanes(memory, host.known)) host.run(command)
     const rest = { ...memory }
     delete rest.open
     delete rest.closed

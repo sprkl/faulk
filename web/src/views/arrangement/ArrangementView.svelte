@@ -2783,7 +2783,7 @@
   const shownOwners = $derived([...open].filter((id) => !folded.has(id) && lanesIn(id) > 0))
   /**
    * Folds every open automation lane (#1095), so that the tracks stay in reach whatever the number of lanes, or opens again
-   * the ones that fold closed when none is open. Page state, like the chevron of a track: nothing is written to the project.
+   * the ones that fold closed when none is open. Session state (`view.fold_all_lanes`), like the chevron of a track: nothing is written to the project.
    */
   function foldLanesAll() {
     if (shownOwners.length > 0) {

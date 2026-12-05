@@ -49,7 +49,7 @@
     if (ui.masterSelection !== null && ui.masterSelection !== (project.selected?.id ?? '')) ui.masterSelection = null
   })
 
-  // Each project comes back with its layout (#473): the view, the zoom and scroll, the open lanes, the lane heights.
+  // Each project comes back with its layout (#473): the view, the zoom and scroll, the lane heights (the open lanes are the session's, #1114).
   const isMainView = (id: string): id is MainViewId => viewById(id)?.place === 'main'
   $effect(() => ui.useProject(project.view?.project.id ?? null, isMainView))
   // The snapping the layout held before it was the session's (#194) becomes it. After the effect above: the layout is the project's.
