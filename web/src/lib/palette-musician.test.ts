@@ -182,6 +182,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.sliderBig': 'focus',
     'shortcut.sliderDefault': 'focus',
     'shortcut.sliderType': 'focus',
+    'shortcut.presetList': 'focus',
     'shortcut.tempo': 'focus',
   }
 

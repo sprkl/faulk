@@ -312,7 +312,14 @@
   <AgentConfirm />
   {#if ui.contextMenu}
     {#key ui.contextMenu}
-      <ContextMenu x={ui.contextMenu.x} y={ui.contextMenu.y} items={ui.contextMenu.items} label={ui.contextMenu.label} onclose={() => ui.closeMenu()} />
+      <ContextMenu
+        x={ui.contextMenu.x}
+        y={ui.contextMenu.y}
+        items={ui.contextMenu.items}
+        label={ui.contextMenu.label}
+        typeahead={ui.contextMenu.typeahead}
+        onclose={() => ui.closeMenu()}
+      />
     {/key}
   {/if}
   <ExportDialog />

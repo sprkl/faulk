@@ -131,3 +131,151 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 }
+
+// #1099: a click or Enter on the name opens the device's list of presets: "No preset" first, the shown one marked, the
+// arrows and a letter to move, a pick is `preset.load` (or `preset.clear` for "No preset"), one line of history each.
+const LIST = {
+  en: {
+    none: 'No preset',
+    pick: 'Choose a preset of Oscillator',
+    menu: 'Presets of Oscillator',
+    load: 'Load a preset',
+    clear: 'Reset',
+    fieldName: 'Name of the preset',
+    saveProject: 'Save as a preset of this project…',
+    save: 'Save',
+    project: 'Project',
+    remove: 'Delete this preset',
+  },
+  fr: {
+    none: 'Aucun preset',
+    pick: 'Choisir un preset de Oscillator',
+    menu: 'Presets de Oscillator',
+    load: 'Charger un preset',
+    clear: "Rétablir les réglages d'origine",
+    fieldName: 'Nom du preset',
+    saveProject: 'Enregistrer comme preset de ce projet…',
+    save: 'Enregistrer',
+    project: 'Projet',
+    remove: 'Supprimer ce preset',
+  },
+} as const
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`preset list, ${lang}: mouse and keyboard, a letter, no preset, history and undo`, async ({ page }) => {
+    const x = LIST[lang]
+    const { errors } = watch(page)
+    await start(page, lang)
+    const bar = page.getByTestId('preset-bar').first()
+    const name = bar.getByTestId('preset-name')
+    const list = page.getByRole('menu', { name: x.pick })
+    const marked = list.locator('[data-checked="true"]')
+    // The history panel's line count and newest line, then back to the devices.
+    const history = async () => {
+      await page.getByTestId('panel-history').click()
+      const rows = page.getByTestId('history-entry')
+      const count = await rows.count()
+      const first = count > 0 ? await rows.first().innerText() : ''
+      await page.getByTestId('panel-devices').click()
+      return { count, first }
+    }
+    // A pick adds exactly one line, named for the command.
+    const oneLine = async (before: number, text: string) => expect.poll(history).toEqual({ count: before + 1, first: expect.stringContaining(text) })
+    await expect(name).toHaveText(x.none)
+    let lines = (await history()).count
+
+    // Mouse: the list opens with "No preset" first and marked, then the factory presets by name (English in both languages).
+    await bar.getByRole('button', { name: x.pick }).click()
+    await expect(list).toBeVisible()
+    await expect(list.getByRole('menuitemradio')).toHaveCount(5)
+    await expect(list.getByRole('menuitemradio').nth(0)).toContainText(x.none)
+    await expect(list.getByRole('menuitemradio').nth(1)).toContainText('Glass Pluck')
+    await expect(list.getByRole('menuitemradio').nth(4)).toContainText('Square Lead')
+    await expect(marked).toHaveCount(1)
+    await expect(marked).toContainText(x.none)
+    await list.getByRole('menuitemradio', { name: 'Round Bass' }).click()
+    await expect(list).toBeHidden()
+    await expect(name).toHaveText('Round Bass')
+    await oneLine(lines, x.load)
+
+    // Keyboard: Enter opens it on the shown preset; a letter goes to the next name that starts with it; Enter picks.
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeVisible()
+    await expect(marked).toContainText('Round Bass')
+    await expect(list.getByRole('menuitemradio', { name: 'Round Bass' })).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('s')
+    await expect(list.getByRole('menuitemradio', { name: 'Square Lead' })).toBeFocused()
+    await page.keyboard.press('ArrowUp')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeHidden()
+    await expect(name).toHaveText('Soft Pad')
+    await expect(name).toBeFocused()
+    await oneLine(lines + 1, x.load)
+
+    // A knob turned, then "No preset" (Home, Enter): the original settings, no preset, no "modified" mark.
+    const card = page.getByTestId('device-card').first()
+    const sustain = card.getByTestId('param-sustain').getByRole('slider')
+    await sustain.focus()
+    await page.keyboard.press('ArrowUp')
+    await expect(bar.getByTestId('preset-modified')).toBeVisible()
+    const turned = await sustain.getAttribute('aria-valuenow')
+    lines = (await history()).count
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list.getByRole('menuitemradio', { name: 'Soft Pad' })).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(list.getByRole('menuitemradio').first()).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(name).toHaveText(x.none)
+    await expect(bar.getByTestId('preset-modified')).toHaveCount(0)
+    await oneLine(lines, x.clear)
+    expect(await sustain.getAttribute('aria-valuenow')).not.toBe(turned)
+
+    // One undo gives the device back as it was: Soft Pad with the knob turned.
+    await page.keyboard.press('Control+z')
+    await expect(name).toHaveText('Soft Pad')
+    await expect(bar.getByTestId('preset-modified')).toBeVisible()
+    await expect(sustain).toHaveAttribute('aria-valuenow', turned!)
+
+    // Escape closes the list and gives the focus back to the name.
+    await name.focus()
+    await page.keyboard.press('Enter')
+    await expect(list).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(list).toBeHidden()
+    await expect(name).toBeFocused()
+
+    // A preset of the project joins the list after the factory ones, under a line, marked "Project" and shown as the current one.
+    await bar.getByRole('button', { name: x.menu }).click()
+    await page.getByRole('menuitem', { name: x.saveProject }).click()
+    const field = page.getByRole('textbox', { name: x.fieldName })
+    await field.fill('In Song')
+    await page.getByTestId('preset-form').getByRole('button', { name: x.save, exact: true }).click()
+    await expect(name).toHaveText('In Song')
+    await name.click()
+    const items = list.getByRole('menuitemradio')
+    await expect(items).toHaveCount(6)
+    await expect(items.nth(5)).toContainText('In Song')
+    await expect(items.nth(5)).toContainText(x.project)
+    await expect(items.nth(5)).toHaveAttribute('data-checked', 'true')
+    await expect(list.getByRole('separator')).toHaveCount(2)
+    await expect(items.nth(5)).toBeFocused()
+    await page.keyboard.press('Escape')
+
+    // Deleted, the preset the device still names stays in the list: marked, not pickable (the focus starts on "No preset").
+    await bar.getByRole('button', { name: x.menu }).click()
+    await page.getByRole('menuitem', { name: x.remove }).click()
+    await name.click()
+    const gone = list.getByTestId('preset-pick-gone')
+    await expect(gone).toContainText('In Song')
+    await expect(gone).toBeDisabled()
+    await expect(gone).toHaveAttribute('data-checked', 'true')
+    await expect(items.first()).toBeFocused()
+    await page.keyboard.press('Escape')
+    expect(errors).toEqual([])
+  })
+}
