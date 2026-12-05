@@ -274,11 +274,27 @@ export function changedPaths(expected: Signature, found: Signature): string[] {
   return Object.keys({ ...expected, ...found }).filter((path) => expected[path] !== found[path])
 }
 
+/** What the browser or the store said went wrong, for the notice: "NotAllowedError: ..." for a browser error, the message for the rest. */
+export function reasonOf(error: unknown): string {
+  if (error instanceof DOMException) return `${error.name}: ${error.message}`
+  if (error instanceof Error) return error.message || error.name
+  return String(error)
+}
+
 export class ProjectStorage {
   /** The folder the project is saved into; `null` until one is chosen. */
   folder = $state.raw<{ name: string } | null>(null)
-  /** The project has changes the folder does not hold. */
-  dirty = $state(false)
+  private held = $state(false)
+  /** What a musician made (not the session) has not reached the home: the only thing the top bar and the tab call "unsaved". */
+  modified = $state(false)
+  /** The project has changes the folder does not hold, its session (selection, solo...) included: written, but not worth a warning. */
+  get dirty(): boolean {
+    return this.held
+  }
+  set dirty(value: boolean) {
+    this.held = value
+    this.modified = value && (this.host.projectDirty() ?? true)
+  }
   saving = $state(false)
   /** When the folder last received a write from this page, in ms. */
   savedAt = $state<number | null>(null)
@@ -304,6 +320,8 @@ export class ProjectStorage {
   /** What the notice names (a project), and the project of the browser it can open for the user (#474). Cleared with every new notice. */
   noticeVars = $state.raw<{ name: string } | null>(null)
   noticeOpen = $state.raw<string | null>(null)
+  /** Why a write failed, as the browser said it (a developer's words, shown after the sentence): `storage.saveFailed` has a place for it. Cleared with every new notice. */
+  noticeReason = $state.raw<string | null>(null)
   /**
    * The project of last time that would not open (locked by another tab, or unreadable) while its notice is
    * shown (#504): the notice then offers to try again and a way to another project. Cleared with every new notice.
@@ -317,6 +335,7 @@ export class ProjectStorage {
     this.failedReopen = null
     this.noticeVars = null
     this.noticeOpen = null
+    this.noticeReason = null
     if (key !== null) for (const watcher of this.noticeWatchers) watcher(key)
   }
   /** Not state: nothing shows them. */
@@ -394,21 +413,26 @@ export class ProjectStorage {
     return this.deps.picker.supported
   }
 
+  /** A write into a home the project has, of a session change alone (a click, a solo): not work being saved, so not shown. */
+  private get sessionWrite(): boolean {
+    return this.saving && this.current !== null && !this.modified
+  }
+
   /** Whether leaving the page now would lose work: changes that no folder holds yet. */
   get unsaved(): boolean {
-    return this.dirty || this.saving
+    return this.modified || (this.saving && !this.sessionWrite)
   }
 
   get status(): SaveStatus {
     if (this.block === 'external') return 'conflict'
     if (this.block === 'permission') return 'paused'
-    if (this.saving) return 'saving'
+    if (this.saving && !this.sessionWrite) return 'saving'
     if (this.block === 'error' || this.block === 'full') return 'failed'
     if (!this.folder && !this.inBrowser) {
       // A change waits for its first write into the browser's storage.
       return this.dirty && this.deps.browser.available ? 'pending' : 'unsaved'
     }
-    return this.dirty ? 'pending' : 'saved'
+    return this.modified ? 'pending' : 'saved'
   }
 
   /** Where the project is kept now. */
@@ -577,7 +601,7 @@ export class ProjectStorage {
   private fail(current: Attached, error: unknown): boolean {
     if (this.current !== current) return false
     this.dirty = this.host.dirty() ?? true
-    this.errorDetail = error instanceof Error ? error.message : String(error)
+    this.errorDetail = reasonOf(error)
     if (error instanceof StoreError && error.code === 'permission') {
       this.block = 'permission'
     } else {
@@ -680,6 +704,7 @@ export class ProjectStorage {
     const refused = error instanceof DOMException && (error.name === 'NotAllowedError' || error.name === 'SecurityError')
     // A file called like that (TypeMismatchError) or anything else the browser throws.
     this.notice = refused ? 'storage.refused' : 'storage.saveFailed'
+    if (!refused) this.noticeReason = reasonOf(error)
     return null
   }
 
@@ -784,7 +809,9 @@ export class ProjectStorage {
         this.failBrowserStart(error)
         return false
       }
-      this.notice = error instanceof StoreError && error.code === 'permission' ? 'storage.refused' : 'storage.saveFailed'
+      const refused = error instanceof StoreError && error.code === 'permission'
+      this.notice = refused ? 'storage.refused' : 'storage.saveFailed'
+      if (!refused) this.noticeReason = reasonOf(error)
       return false
     }
     // The draft has been taken: the folder holds the project now, so the draft goes (inside `attach`,
@@ -818,7 +845,7 @@ export class ProjectStorage {
     // The storage turned out not to work at all (a private window): the project stays in the tab, as it did before drafts.
     if (!this.deps.browser.available) return
     this.dirty = this.host.dirty() ?? true
-    this.errorDetail = error instanceof Error ? error.message : String(error)
+    this.errorDetail = reasonOf(error)
     this.block = error instanceof StoreError && error.code === 'full' ? 'full' : 'error'
     this.retry ??= setTimeout(() => {
       this.retry = null
@@ -928,7 +955,7 @@ export class ProjectStorage {
     // A retry of a project that already failed keeps its actions through a permission notice too; a first try (the reopen
     // banner) does not: refusing the browser's prompt there is the user's own answer.
     const retrying = this.failedReopen !== null
-    const before = { notice: this.shownNotice, vars: this.noticeVars, open: this.noticeOpen, failed: this.failedReopen }
+    const before = { notice: this.shownNotice, vars: this.noticeVars, open: this.noticeOpen, reason: this.noticeReason, failed: this.failedReopen }
     // A notice from before is not this attempt's: only one that this attempt raises may carry the actions.
     this.notice = null
     let opened: boolean
@@ -951,11 +978,13 @@ export class ProjectStorage {
     notice: MessageKey | null
     vars: { name: string } | null
     open: string | null
+    reason: string | null
     failed: { id: string; name: string; kind: 'folder' | 'browser' } | null
   }) {
     this.notice = before.notice
     this.noticeVars = before.vars
     this.noticeOpen = before.open
+    this.noticeReason = before.reason
     this.failedReopen = before.failed
   }
 

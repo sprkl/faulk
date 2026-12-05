@@ -27,6 +27,7 @@
   import GoToDialog from './GoToDialog.svelte'
   import LevelPanel from './LevelPanel.svelte'
   import SaveAsDialog from './SaveAsDialog.svelte'
+  import { tabTitle } from '../../lib/project/tab-title'
   import ShortcutsDialog from './ShortcutsDialog.svelte'
   import StorageBanners from './StorageBanners.svelte'
   import AgentConfirm from '../confirm/AgentConfirm.svelte'
@@ -294,6 +295,10 @@
     else void storage.wake()
   }
 </script>
+
+<svelte:head>
+  <title>{tabTitle(project.view?.project.name ?? null, storage.modified)}</title>
+</svelte:head>
 
 <svelte:window
   oncontextmenu={onContextMenu}

@@ -105,7 +105,11 @@
   </p>
 {:else if storage.banner === 'error'}
   <p class="banner" role="alert" data-testid="error-banner" title={storage.errorDetail ?? ''}>
-    <span>{storage.folder ? t('save.banner.error', { name }) : t('save.banner.errorBrowser')}</span>
+    <span
+      >{storage.folder
+        ? t('save.banner.error', { name, reason: storage.errorDetail ?? '' })
+        : t('save.banner.errorBrowser', { reason: storage.errorDetail ?? '' })}</span
+    >
     <button class="primary" onclick={() => dispatcher.run(save())}>{t('save.banner.retry')}</button>
   </p>
 {:else if storage.banner === 'external'}
@@ -143,7 +147,7 @@
   </p>
 {:else if storage.banner === 'notice' && storage.notice}
   <p class="banner" role="status" data-testid="storage-notice">
-    <span>{t(storage.notice, storage.noticeVars ?? undefined)}</span>
+    <span>{t(storage.notice, storage.noticeVars ?? (storage.noticeReason === null ? undefined : { reason: storage.noticeReason }))}</span>
     {#if storage.noticeOpen && storage.noticeVars}
       {@const dir = storage.noticeOpen}
       <button class="primary" data-testid="notice-open" onclick={() => dispatcher.run(openBrowserProject(dir))}>{t('pack.openIt', storage.noticeVars)}</button>
