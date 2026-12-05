@@ -29,17 +29,17 @@ export const areas = (...names) => {
 // e2e-table:begin
 /** Named areas: the specs that exercise one part of the page. Rules below are unions of them. */
 export const AREA = {
-  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'automation-edit-point', 'automation-discrete', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'lanes-reachable', 'tracks', 'track-order', 'default-names', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-paste', 'arrangement-lengthen', 'arrangement-ends', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'marker-focus', 'ruler-delete', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement', 'measure-level'],
+  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'automation-edit-point', 'automation-discrete', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'lanes-reachable', 'lanes-session', 'tracks', 'track-order', 'default-names', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-paste', 'arrangement-lengthen', 'arrangement-ends', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'marker-focus', 'ruler-delete', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement', 'measure-level'],
   clips: ['clip-pool'],
   grid: ['audio-clip-loop', 'clip-names', 'clip-pool', 'grid', 'grid-clips', 'grid-to-arrangement', 'recording', 'devices-follow-selection'],
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
-  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-degrees', 'piano-roll-select-time', 'piano-roll-signature', 'piano-roll-step', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
+  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-degrees', 'piano-roll-select-time', 'piano-roll-signature', 'piano-roll-step', 'piano-roll-step-keys', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
   mixer: ['automation', 'continuous', 'layout-4', 'mixer', 'mixer-sound', 'master-chain', 'master-pan', 'track-state'],
   devices: ['automation', 'continuous', 'contour', 'cascade-panel', 'device-browser', 'devices', 'filter-movement', 'presets', 'ripple-panel', 'layout-4', 'master-chain', 'devices-follow-selection', 'master-pan', 'track-state', 'context-menu', 'sidechain', 'sluice', 'why-silent'],
   transport: ['all-sound-off', 'transport', 'playhead', 'space-bar', 'track-state', 'discoverability', 'recording', 'stop-to-marker', 'tap-tempo', 'scale', 'key-changes', 'signature-changes', 'command-palette'],
   tracks: ['tracks', 'track-order', 'lane-rows', 'discoverability', 'device-browser'],
   deviceBrowser: ['device-browser', 'devices', 'tracks', 'lane-rows', 'discoverability', 'keyboard-all-views'],
-  keyboard: ['keyboard', 'keyboard-all-views', 'layout-4', 'live-input', 'typing-mode', 'track-state'],
+  keyboard: ['keyboard', 'keyboard-clickable', 'keyboard-all-views', 'layout-4', 'layout-shortcuts', 'live-input', 'typing-mode', 'track-state'],
   export: ['export-audio'],
   // "Measure level" (#201): the level panel and the offline render of a range it runs.
   measure: ['measure-level'],
@@ -53,12 +53,12 @@ export const AREA = {
   bottomPanel: ['bottom-panel', 'layout-4', 'ux-quick-wins'],
   topBar: ['helper', 'keyboard-all-views', 'layout-4', 'local-access', 'navigation', 'space-bar', 'track-state', 'discoverability', 'top-bar', 'top-bar-narrow'],
   midi: ['keyboard', 'live-input', 'recording'],
-  keyboardPlayer: ['all-sound-off', 'continuous', 'devices', 'keyboard', 'keyboard-all-views', 'mixer-sound', 'page-dispatcher', 'space-bar', 'tracks', 'typing-mode', 'discoverability'],
+  keyboardPlayer: ['all-sound-off', 'continuous', 'devices', 'keyboard', 'keyboard-clickable', 'keyboard-all-views', 'mixer-sound', 'page-dispatcher', 'space-bar', 'tracks', 'typing-mode', 'discoverability'],
   // The landing page's bar and footer are the Journey page's too.
   landing: ['navigation', 'isolation', 'journey', 'landing-links'],
   journey: ['journey'],
   // The shared time grid is drawn by the arrangement and the piano roll: both areas.
-  timegrid: ['arrangement', 'arrangement-time', 'arrangement-view', 'automation', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'piano-roll', 'piano-roll-edit', 'piano-roll-jump', 'playhead', 'timegrid', 'lane-rows', 'track-heights', 'lanes-reachable', 'snapping'],
+  timegrid: ['arrangement', 'arrangement-time', 'arrangement-view', 'automation', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'piano-roll', 'piano-roll-edit', 'piano-roll-jump', 'playhead', 'timegrid', 'lane-rows', 'track-heights', 'lanes-reachable', 'lanes-session', 'snapping'],
   // The helper link; the agent scenario (AG-5) drives the real helper's MCP server and the page's control link.
   helper: ['agent-scenario', 'big-project', 'helper', 'local-access'],
   // Typed values in the continuous controls.

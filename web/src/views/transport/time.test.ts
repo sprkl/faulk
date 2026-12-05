@@ -5,10 +5,12 @@ import {
   formatPosition,
   formatTempo,
   formatTime,
+  gotoShortBar,
   lastPlayedBeat,
   parseBarBeat,
   parseEndAt,
   parseNumerator,
+  parseSignature,
   parseTempo,
   secondsOf,
   stepTempo,
@@ -167,5 +169,31 @@ describe('lastPlayedBeat (#1105)', () => {
     expect(lastPlayedBeat(common, 47 * 3840 + 3 * 960)).toEqual({ bar: 48, beat: 3 })
     expect(lastPlayedBeat(common, 48 * 3840)).toEqual({ bar: 48, beat: 4 })
     expect(lastPlayedBeat(common, 47 * 3840 + 3 * 960 + 1)).toEqual({ bar: 48, beat: 4 })
+  })
+})
+
+describe('gotoShortBar (#1084)', () => {
+  const meter = [
+    { tick: 0, signature: common },
+    { tick: 63 * 3840, signature: { numerator: 2, denominator: 4 } },
+  ]
+  it('names the bar and its beats when the beat is past them', () => {
+    expect(gotoShortBar('64.3', meter)).toEqual({ bar: 64, beats: 2 })
+    expect(gotoShortBar('64,3,1', meter)).toEqual({ bar: 64, beats: 2 })
+    expect(gotoShortBar('3.5', meter)).toEqual({ bar: 3, beats: 4 })
+  })
+  it('says nothing for a beat the bar has, a bare bar or other text', () => {
+    for (const text of ['64.2', '64', '2.4', 'a', '0.1', '100000.1', '1.2.3.4', '']) expect(gotoShortBar(text, meter), text).toBeNull()
+  })
+})
+
+describe('parseSignature (#1084)', () => {
+  it('reads numerator and denominator', () => {
+    expect(parseSignature('6/8')).toEqual({ numerator: 6, denominator: 8 })
+    expect(parseSignature(' 7 / 16 ')).toEqual({ numerator: 7, denominator: 16 })
+    expect(parseSignature('3 4')).toEqual({ numerator: 3, denominator: 4 })
+  })
+  it('refuses what the command would', () => {
+    for (const text of ['', '6', '0/4', '33/4', '4/3', '4/0', '4/64', 'a/b', '6/8/2', '-1/4']) expect(parseSignature(text), text).toBeNull()
   })
 })

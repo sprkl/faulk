@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { SCALE_INTERVALS, type Scale } from './generated/protocol'
 import { messages, translate, type MessageKey } from './i18n/app'
-import { inScale, keyOwner, kindOf, pitchClasses, ROOTS, SCALE_MODES, scaleAt, scaleName, scaleShort, stepDegrees, usesFlats } from './scale'
+import { inScale, keyOwner, kindOf, pitchClasses, ROOTS, SCALE_MODES, scaleAt, scaleMark, scaleName, scaleShort, stepDegrees, usesFlats } from './scale'
 
 const en = (key: MessageKey, vars?: Record<string, string | number>) => translate('en', key, vars)
 const fr = (key: MessageKey, vars?: Record<string, string | number>) => translate('fr', key, vars)
@@ -23,7 +23,7 @@ describe('the project scale on the page (#695)', () => {
       'blues',
     ])
     for (const mode of SCALE_MODES)
-      for (const prefix of ['scale.mode.', 'scale.name.', 'scale.short.']) {
+      for (const prefix of ['scale.mode.', 'scale.name.', 'scale.short.', 'scale.mark.']) {
         const key = `${prefix}${mode}` as MessageKey
         expect(messages.en[key], key).toBeTruthy()
         expect(messages.fr[key], key).toBeTruthy()
@@ -42,6 +42,16 @@ describe('the project scale on the page (#695)', () => {
         expect(set.has(root)).toBe(true)
         for (const pc of set) expect(pc >= 0 && pc < 12).toBe(true)
       }
+  })
+
+  it('marks a key change on the ruler with the tonic and an abbreviated mode, in both languages (#1084)', () => {
+    expect(scaleMark({ root: 3, mode: 'major' }, en)).toBe('E♭ maj')
+    expect(scaleMark({ root: 3, mode: 'major' }, fr)).toBe('Mi♭ maj')
+    expect(scaleMark({ root: 9, mode: 'natural_minor' }, fr)).toBe('La min')
+    expect(scaleMark({ root: 9, mode: 'natural_minor' }, en)).toBe('A min')
+    expect(scaleMark({ root: 2, mode: 'dorian' }, fr)).toBe('Ré dor')
+    expect(scaleMark({ root: 2, mode: 'melodic_minor' }, fr)).toBe('Ré min mél')
+    expect(scaleMark(null, en)).toBe('Scale')
   })
 
   it('names a scale in full and in short, in English and French; none is "No scale"', () => {

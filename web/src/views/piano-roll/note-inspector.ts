@@ -14,6 +14,9 @@ export const NOTE_FIELDS = ['start', 'length', 'pitch', 'velocity'] as const
 export type NoteField = (typeof NOTE_FIELDS)[number]
 
 /** What the field shows when the notes differ. */
+/** Whether the inspector's row shows: notes are selected, a text is being typed, or a message is being said (#1086). */
+export const inspectorShown = (selected: number, typing: boolean, saying: boolean): boolean => selected > 0 || typing || saying
+
 export const MIXED = '—'
 
 const SIXTEENTH = PPQ / 4

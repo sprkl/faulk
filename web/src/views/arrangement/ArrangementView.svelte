@@ -19,6 +19,7 @@
     resizePlacement,
     splitPlacement,
   } from '../../lib/arrangement-commands'
+  import { foldAllLanes, reopenLanes, setLanesOpen } from '../../lib/lanes-view'
   import { addPoints, createLane, createMasterLane, deleteLane, removePoints, restorePoints, updatePoints } from '../../lib/automation-commands'
   import type { Command, Point, Shape } from '../../lib/generated/protocol'
   import { keepsBrowserMenu, type MenuItem } from '../../lib/context-menu'
@@ -77,10 +78,11 @@
     beatTicks,
     hasChanges,
     isBarStart,
+    parseSignature,
     signatureAt,
     signatureBefore,
   } from '../transport/time'
-  import { addChangeAt, changesOf, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
+  import { addChangeAt, changesOf, editSignatureAt, moveChange, nextBarOf, removeChange } from '../../lib/signature-changes'
   import { cursorJumpKey, itemAt, moveCursor, rovingKey, step as stepItem, zoomKey, type Cursor, type Direction, type RovingKey } from '../../lib/roving'
   import { CLIP_DRAG_TYPE, clipTrackType, newClipAt, placeCommand, poolOf } from '../../lib/clip-pool'
   import {
@@ -93,7 +95,7 @@
     setKeyChange,
     setMarkerColor,
   } from '../../lib/arrangement-commands'
-  import { keyOwner, kindOf, scaleName, scaleShort } from '../../lib/scale'
+  import { keyOwner, kindOf, scaleMark, scaleName } from '../../lib/scale'
   import {
     blocksOf,
     clampScrollY,
@@ -301,9 +303,9 @@
       .flatMap(([id, m]) => (m ? [{ id, tick: m.tick, name: m.name, color: m.color ?? null }] : []))
       .sort((a, b) => a.tick - b.tick || (a.id < b.id ? -1 : 1)),
   )
-  /** The key changes (#953), in timeline order, each with its short key name ("Dm", "F"). */
+  /** The key changes (#953), in timeline order, each with its ruler mark ("D min", "F maj", #1084). */
   const keyChanges = $derived(
-    (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleShort(c.scale ?? null, t) })),
+    (project.view?.project.key_changes ?? []).map((c) => ({ tick: c.tick, scale: c.scale ?? null, name: scaleMark(c.scale ?? null, t) })),
   )
   /** The time-signature changes (#990), in timeline order, each with its bar and its short name ("6/8"). */
   const sigChanges = $derived(changesOf(meter).map((c) => ({ ...c, name: `${c.signature.numerator}/${c.signature.denominator}` })))
@@ -316,10 +318,10 @@
   // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
   // "Auto" for a new one; an agent sets it like the user.
   const snap = $derived(project.snap.arrangement)
-  // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
+  // Zoom and scroll come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
-  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; closed?: string[]; revealed?: string; mode?: Mode }>('arrangement')
+  const left = ui.recall<{ view?: View; scrollY?: number; revealed?: string; mode?: Mode }>('arrangement')
   /** The tool (#615), as the piano roll has: Draw makes a drag on the free ground of a MIDI track draw a clip, Select makes it draw a box. Grabbing a clip and a double click work the same in both. */
   type Mode = 'draw' | 'select'
   let mode = $state<Mode>(left?.mode === 'draw' ? 'draw' : 'select')
@@ -327,7 +329,7 @@
   /** No remembered view: the arrangement opens on 16 to 32 bars as soon as it knows its width (#473). */
   let openToFit = !validView(left?.view)
   let scrollY = $state(typeof left?.scrollY === 'number' && Number.isFinite(left.scrollY) ? left.scrollY : 0)
-  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], closed: [...closedLanes], revealed, mode }, layoutRev)
+  const keep = () => ui.remember('arrangement', { view, scrollY, revealed, mode }, layoutRev)
   onDestroy(keep)
   $effect(keep)
 
@@ -352,15 +354,12 @@
   /** How the gestures snap (#990): the step of tick 0 without a change, else the bars and beats of the section in force. */
   const snapper = $derived<Snap>(!hasChanges(meter) || step === null ? step : (tick: number) => snapIn(tick, snap, meter, shown.pxPerTick))
   // --- the automation lanes (AM-4) -----------------------------------------------------------------
-  // Which tracks show their lanes is the page's view state; the lanes themselves are in the project.
-  // The open lanes of the project's layout, kept to the tracks it still has (and the master).
-  let open = $state.raw<ReadonlySet<string>>(
-    new Set((Array.isArray(left?.open) ? left.open : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
-  )
+  // Which owners show their lanes is the session's (#1114: `view.set_lanes_open`, `view.fold_all_lanes`, `view.reopen_lanes`, so an agent
+  // drives it like the user); the lanes themselves are in the project.
+  /** The owners whose lanes are open (a track's id, or the master's), kept to the tracks the project still has. */
+  const open = $derived(new Set(project.lanesOpen.filter((id) => allEntries.some((e) => e.id === id))))
   /** The owners whose lanes "Fold all automation lanes" closed (#1095), for "Open them again"; kept to the tracks the project still has. */
-  let closedLanes = $state.raw<ReadonlySet<string>>(
-    new Set((Array.isArray(left?.closed) ? left.closed : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
-  )
+  const closedLanes = $derived(new Set(project.lanesClosed.filter((id) => allEntries.some((e) => e.id === id))))
   /** The selected points: one lane's, by tick (kept to the points the lane still has). */
   let autoPick = $state.raw<{ lane: string; ticks: ReadonlySet<number> } | null>(null)
   /** The point under the pointer, for its readout. */
@@ -1243,6 +1242,36 @@
     if ('reason' in made) return announce(t(made.reason === 'first' ? 'signature.saidFirstBar' : 'signature.saidThere'))
     if (run(made.command)) announce(t('signature.saidAdded', { bar: made.bar }))
   }
+  /** The signature change being edited from its mark (#1084), with the text typed; `invalid` once Enter found it no signature. */
+  let sigEditing = $state<{ tick: number; text: string; invalid: boolean } | null>(null)
+  // The change under the field went (removed, moved or re-keyed by another writer): the field goes with it.
+  $effect(() => {
+    const e = sigEditing
+    if (e && !sigChanges.some((c) => c.tick === e.tick)) sigEditing = null
+  })
+  const startSigEdit = (change: SigChangeView) => (sigEditing = { tick: change.tick, text: change.name, invalid: false })
+  /**
+   * Ends the edit: with `keep`, the text becomes the change's signature through the command of a change of signature, which
+   * refuses what the core refuses (a later change left inside a bar: the toast names it). A text that is no signature keeps
+   * the field open on Enter, and closes it when the focus leaves. `refocus` (Enter, Escape) gives the keyboard back to the mark.
+   */
+  function finishSigEdit(keep: boolean, refocus: boolean) {
+    const e = sigEditing
+    if (!e) return
+    const change = sigChanges.find((c) => c.tick === e.tick)
+    if (keep && change) {
+      const sig = parseSignature(e.text)
+      if (!sig) {
+        if (!refocus) return void (sigEditing = null)
+        sigEditing = { ...e, invalid: true }
+        return announce(t('signature.saidInvalid'))
+      }
+      sigEditing = null
+      const edit = editSignatureAt(meter, change.tick, sig)
+      if (edit) sigEdit(edit, t('signature.saidEdited', { sig: `${sig.numerator}/${sig.denominator}`, bar: change.bar }))
+    } else sigEditing = null
+    if (refocus) void focusRulerButton('arr-signature-change', e.tick)
+  }
   function moveSig(change: SigChangeView, to: number): boolean {
     if (to === change.tick || !sigEdit(moveChange(meter, change.tick, to), '')) return false
     announce(t('signature.saidMoved', { bar: barNumberOf(meter, to) }))
@@ -1263,6 +1292,7 @@
       event,
       [
         { id: 'sig-jump', label: t('signature.jump'), run: () => goToTick(change.tick) },
+        { id: 'sig-edit', label: t('signature.edit'), shortcut: chordText(['F2']), run: () => startSigEdit(change) },
         {
           id: 'sig-earlier',
           label: t('signature.earlier'),
@@ -1287,7 +1317,11 @@
   }
   function onSigKey(event: KeyboardEvent, change: SigChangeView) {
     if (rulerArrow(event, `sig:${change.tick}`)) return
-    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+    if (event.key === 'F2' && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault()
+      event.stopPropagation()
+      startSigEdit(change)
+    } else if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
       event.preventDefault()
       event.stopPropagation()
       const to = nextBarOf(meter, change.tick, event.key === 'ArrowLeft' ? -1 : 1)
@@ -2423,7 +2457,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
-        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -2437,7 +2471,7 @@
         {
           id: 'more-fold-lanes',
           label: t('automation.menu.foldAll'),
-          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length === 0,
           separator: true,
           run: foldLanesAll,
@@ -2445,7 +2479,7 @@
         {
           id: 'more-open-lanes',
           label: t('automation.menu.openAll'),
-          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length > 0 || closedLanes.size === 0,
           run: openLanesAgain,
         },
@@ -2453,14 +2487,14 @@
         {
           id: 'more-fold-all',
           label: t('tracks.menu.foldAll'),
-          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: entries.every((e) => folded.has(e.id)),
           run: () => foldAll(stores, true),
         },
         {
           id: 'more-unfold-all',
           label: t('tracks.menu.unfoldAll'),
-          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: !entries.some((e) => folded.has(e.id)),
           run: () => foldAll(stores, false),
         },
@@ -2724,16 +2758,10 @@
   }
 
   function toggleOpen(id: string) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const next = new Set(open)
-    if (!next.delete(id)) {
-      next.add(id)
-      // Opened by hand: "Open again" no longer owns it.
-      if (closedLanes.has(id)) closedLanes = new Set([...closedLanes].filter((x) => x !== id))
-    }
-    open = next
+    const next = !open.has(id)
+    if (!run(setLanesOpen(id, next))) return
     // The lanes of a folded track are out of reach: their points are no longer selected.
-    if (autoPick && !next.has(laneRefs.get(autoPick.lane)?.trackId ?? '')) autoPick = null
+    if (!next && autoPick && laneRefs.get(autoPick.lane)?.trackId === id) autoPick = null
   }
 
   /** The parameters of a track (or the master) that have no lane yet, for the menu that adds one. */
@@ -2762,7 +2790,7 @@
     if (owner === null || !untrack(() => allEntries.some((e) => e.id === owner))) return
     // A folded track shows no lane: the request unfolds it (the master has no fold).
     if (untrack(() => folded.has(owner))) run(foldTrack(owner, false))
-    if (!open.has(owner)) open = new Set([...open, owner])
+    if (!open.has(owner)) run(setLanesOpen(owner, true))
   })
 
   // --- folding and heights from the keys and the palette (#198): the selected track's, or every track's ---------
@@ -2791,14 +2819,13 @@
   const shownOwners = $derived([...open].filter((id) => !folded.has(id) && lanesIn(id) > 0))
   /**
    * Folds every open automation lane (#1095), so that the tracks stay in reach whatever the number of lanes, or opens again
-   * the ones that fold closed when none is open. Page state, like the chevron of a track: nothing is written to the project.
+   * the ones that fold closed when none is open. Session state (`view.fold_all_lanes`), like the chevron of a track: nothing is written to the project.
    */
   function foldLanesAll() {
     if (shownOwners.length > 0) {
-      closedLanes = new Set(shownOwners)
       const n = laneCount(shownOwners)
       // The lanes of a folded track are not on screen: they stay open for its unfolding.
-      open = new Set([...open].filter((id) => folded.has(id) || lanesIn(id) === 0))
+      if (!run(foldAllLanes())) return
       autoPick = null
       announce(t('automation.saidFoldedAll', { n }))
     } else if (closedLanes.size > 0) openLanesAgain()
@@ -2806,15 +2833,11 @@
   }
   /** Opens again the lanes that "Fold all automation lanes" closed (the owners that are gone are let go). */
   function openLanesAgain() {
-    const back = [...closedLanes].filter((id) => allEntries.some((e) => e.id === id))
+    const back = [...closedLanes]
     // What is said is what appears: a folded track keeps its lanes hidden.
     const seen = back.filter((id) => !folded.has(id))
-    if (back.length === 0) {
-      closedLanes = new Set()
-      return announce(t('automation.saidNoneToOpen'))
-    }
-    open = new Set([...open, ...back])
-    closedLanes = new Set()
+    if (!run(reopenLanes())) return
+    if (back.length === 0) return announce(t('automation.saidNoneToOpen'))
     announce(t('automation.saidOpenedAll', { n: laneCount(seen) }))
   }
   function stepHeightOf(direction: 1 | -1) {
@@ -4145,6 +4168,7 @@
                 style:left="{Math.max(0, x)}px"
                 aria-label={t('arrangement.markerRename')}
                 data-testid="arr-marker-field"
+                onpointerdown={(e) => e.stopPropagation()}
                 bind:value={renaming.text}
                 onkeydown={(e) => {
                   // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
@@ -4201,7 +4225,34 @@
         {#each sigChanges as change (change.tick)}
           {@const dragging = sigDrag?.tick === change.tick ? sigDrag.dx : 0}
           {@const x = tickToX(change.tick, shown) + dragging}
-          {#if x >= -200 && x <= stageW}
+          {#if sigEditing?.tick === change.tick}
+            <input
+              class="sig-field"
+              style:left="{Math.max(0, x)}px"
+              aria-label={t('signature.field', { bar: change.bar })}
+              aria-invalid={sigEditing.invalid ? 'true' : undefined}
+              data-testid="arr-signature-field"
+              onpointerdown={(e) => e.stopPropagation()}
+              bind:value={sigEditing.text}
+              oninput={() => sigEditing && (sigEditing.invalid = false)}
+              onkeydown={(e) => {
+                // The focus goes back to the mark: Enter's own action must not press it (that would seek).
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  finishSigEdit(true, true)
+                } else if (e.key === 'Escape') {
+                  e.preventDefault()
+                  finishSigEdit(false, true)
+                }
+                e.stopPropagation()
+              }}
+              onblur={() => finishSigEdit(true, false)}
+              {@attach (el) => {
+                el.focus()
+                el.select()
+              }}
+            />
+          {:else if x >= -200 && x <= stageW}
             <button
               class="sig-change"
               class:dragging={dragging !== 0}
@@ -4221,6 +4272,10 @@
               onlostpointercapture={() => (sigDrag = null)}
               oncontextmenu={(e) => onSigContext(e, change)}
               onkeydown={(e) => onSigKey(e, change)}
+              ondblclick={(e) => {
+                e.stopPropagation()
+                startSigEdit(change)
+              }}
               onclick={(e) => {
                 if (e.detail === 0) goToTick(change.tick)
               }}>{change.name}</button
@@ -4238,7 +4293,8 @@
               class:dragging={dragging !== 0}
               type="button"
               style:left="{x}px"
-              title={t('scale.keyChange.hint')}
+              title={`${scaleName(change.scale, t)}
+${t('scale.keyChange.hint')}`}
               aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
               data-testid="arr-key-change"
               data-tick={change.tick}
@@ -4801,6 +4857,27 @@
     pointer-events: auto;
     cursor: grab;
     touch-action: none;
+  }
+  .sig-field {
+    position: absolute;
+    top: 0;
+    width: 64px;
+    height: 14px;
+    padding: 0 3px 0 4px;
+    border: 0;
+    border-left: 2px solid var(--fk-text);
+    border-radius: 0;
+    background: var(--fk-surface-2, var(--fk-bg));
+    color: var(--fk-text);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 14px;
+    pointer-events: auto;
+    cursor: text;
+    z-index: 2;
+  }
+  .sig-field[aria-invalid='true'] {
+    outline: 2px solid var(--fk-danger);
   }
   .sig-change.dragging {
     cursor: grabbing;
