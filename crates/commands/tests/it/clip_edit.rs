@@ -299,6 +299,8 @@ fn transpose_moves_pitches_and_keeps_everything_else() {
             clip: f.clip.clone(),
             notes,
             semitones,
+            degrees: None,
+            placement: None,
         })
     };
     let command = transpose(chosen.clone(), 12);
@@ -349,6 +351,8 @@ fn transpose_that_lands_on_another_note_merges_and_undoes() {
         clip: f.clip.clone(),
         notes: vec![n(0, 60, 480, 100)],
         semitones: 2,
+        degrees: None,
+        placement: None,
     });
     check(&command, &state, &context()).unwrap();
     let (after, out) = go(&state, &command);
@@ -513,6 +517,8 @@ fn a_hundred_thousand_notes_quantize_transpose_and_duplicate_in_one_command_each
             clip: f.clip.clone(),
             notes: batch.clone(),
             semitones: 7,
+            degrees: None,
+            placement: None,
         }),
         &mut state,
         &mut ctx,
@@ -670,4 +676,156 @@ fn repeat_refuses_copies_past_the_note_limit_before_making_them() {
     .unwrap();
     let command = repeat(&f, vec![n(0, 60, 1, 100)], 1 << 30, Some(1));
     assert_eq!(refusal(&state, &command).code(), "limit");
+}
+
+// --- #1096: transposing by degrees of the scale ---------------------------------------------
+
+mod degrees {
+    use super::*;
+    use ::project::{KeyChange, Scale, ScaleMode};
+
+    fn key(root: u8, mode: ScaleMode) -> Option<Scale> {
+        Some(Scale { root, mode })
+    }
+
+    fn by_degrees(f: &ClipFx, notes: Vec<Note>, degrees: i32) -> Command {
+        c(clip::Command::NotesTranspose {
+            clip: f.clip.clone(),
+            notes,
+            semitones: 0,
+            degrees: Some(degrees),
+            placement: None,
+        })
+    }
+
+    fn pitches_after(state: &State, f: &ClipFx, command: &Command) -> Vec<u8> {
+        check(command, state, &context()).unwrap();
+        let (after, _) = go(state, command);
+        notes_of(&after, f, &f.clip)
+            .iter()
+            .map(|n| n.pitch)
+            .collect()
+    }
+
+    #[test]
+    fn a_degree_follows_each_scale_and_mode_and_undoes() {
+        for mode in ScaleMode::ALL {
+            let scale = Scale { root: 7, mode };
+            let (f, mut state) = with_notes(&[n(0, 67, 480, 100)]);
+            state.project.scale = Some(scale);
+            // The second degree of the scale above its root.
+            let second = 67 + i32::from(mode.intervals()[1]);
+            let command = by_degrees(&f, vec![n(0, 67, 480, 100)], 1);
+            assert_eq!(
+                pitches_after(&state, &f, &command),
+                vec![u8::try_from(second).unwrap()],
+                "{mode:?}"
+            );
+            let (after, out) = go(&state, &command);
+            assert_eq!(undo(after, out).project, state.project, "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_note_out_of_the_scale_follows_its_neighbour_and_is_not_put_back() {
+        let (f, mut state) = with_notes(&[n(0, 60, 480, 100), n(480, 61, 480, 100)]);
+        state.project.scale = key(0, ScaleMode::Major);
+        let all: Vec<Note> = notes_of(&state, &f, &f.clip).into_iter().collect();
+        // C to D, and the C sharp (out of the scale) to the D sharp: still out of it.
+        let command = by_degrees(&f, all, 1);
+        assert_eq!(pitches_after(&state, &f, &command), vec![62, 63]);
+        let (after, out) = go(&state, &command);
+        assert_eq!(undo(after, out).project, state.project);
+    }
+
+    #[test]
+    fn no_scale_makes_a_degree_a_semitone() {
+        let (f, state) = with_notes(&[n(0, 60, 480, 100)]);
+        assert_eq!(
+            pitches_after(&state, &f, &by_degrees(&f, vec![n(0, 60, 480, 100)], -3)),
+            vec![57]
+        );
+    }
+
+    #[test]
+    fn a_key_change_in_the_middle_of_the_clip_changes_the_scale_of_the_notes_after_it() {
+        // The placed clip's tick 0 falls at 7680 - 480 (its head is cut by 480).
+        let f = fx();
+        let mut state = f.state.clone();
+        state.project.scale = key(0, ScaleMode::Major);
+        state.project.key_changes = vec![KeyChange {
+            tick: Tick(7680),
+            scale: key(2, ScaleMode::NaturalMinor),
+        }];
+        let notes = [n(100, 70, 100, 100), n(600, 70, 100, 100)];
+        run(
+            &c(clip::Command::SetContent {
+                clip: f.placed.clone(),
+                length: Tick(3840),
+                looping: None,
+                notes: notes.to_vec(),
+                placements: None,
+            }),
+            &mut state,
+            &mut context(),
+        )
+        .unwrap();
+        for placement in [None, Some(f.placement.clone())] {
+            let command = c(clip::Command::NotesTranspose {
+                clip: f.placed.clone(),
+                notes: notes.to_vec(),
+                semitones: 0,
+                degrees: Some(1),
+                placement,
+            });
+            check(&command, &state, &context()).unwrap();
+            let (after, out) = go(&state, &command);
+            let moved: Vec<(i64, u8)> =
+                match &after.project.tracks[&f.track].clips[&f.placed].content {
+                    ClipContent::Midi { notes, .. } => {
+                        notes.iter().map(|n| (n.start.get(), n.pitch)).collect()
+                    }
+                    ClipContent::Audio { .. } => unreachable!(),
+                };
+            // Tick 7300 is still C major: the B flat is out of it and follows the B (to the
+            // B, a semitone under the C). Tick 8280 is D minor: B flat to C.
+            assert_eq!(moved, vec![(100, 71), (600, 72)]);
+            assert_eq!(undo(after, out).project, state.project);
+        }
+    }
+
+    #[test]
+    fn refusals_leave_the_state_as_it_was() {
+        let (f, mut state) = with_notes(&[n(0, 60, 480, 100), n(480, 127, 480, 100)]);
+        state.project.scale = key(0, ScaleMode::Major);
+        let note = n(0, 60, 480, 100);
+        let both = c(clip::Command::NotesTranspose {
+            clip: f.clip.clone(),
+            notes: vec![note],
+            semitones: 2,
+            degrees: Some(1),
+            placement: None,
+        });
+        assert_eq!(refusal(&state, &both).code(), "invalid");
+        // The whole batch: 127 cannot go a degree up, so nothing moves.
+        let all: Vec<Note> = notes_of(&state, &f, &f.clip).into_iter().collect();
+        assert_eq!(refusal(&state, &by_degrees(&f, all, 1)).code(), "invalid");
+        let unknown = c(clip::Command::NotesTranspose {
+            clip: f.clip.clone(),
+            notes: vec![note],
+            semitones: 0,
+            degrees: Some(1),
+            placement: Some(f.placement.clone()),
+        });
+        assert_eq!(refusal(&state, &unknown).code(), "not_found");
+        assert_eq!(
+            refusal(&state, &by_degrees(&f, vec![n(1, 60, 1, 1)], 1)).code(),
+            "not_found"
+        );
+        // Nothing to move: no history entry.
+        for command in [by_degrees(&f, vec![note], 0), by_degrees(&f, vec![], 3)] {
+            let (after, out) = go(&state, &command);
+            assert_eq!((after, out.undo), (state.clone(), Undo::None));
+        }
+    }
 }

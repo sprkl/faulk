@@ -6,7 +6,8 @@
  */
 
 import { tickToX, type View } from '../../lib/components/timegrid/grid'
-import type { Command, Note } from '../../lib/generated/protocol'
+import type { Command, Note, Scale } from '../../lib/generated/protocol'
+import { inScale, stepDegrees } from '../../lib/scale'
 import { runAll, type GroupRun, type RunAll } from '../../lib/history-group'
 import { PPQ } from '../transport/time'
 
@@ -404,6 +405,32 @@ export function transposeChanges(selected: readonly Note[], semitones: number): 
   if (selected.length === 0 || shift === 0) return []
   if (selected.some((n) => n.pitch + shift < MIN_PITCH || n.pitch + shift > MAX_PITCH)) return null
   return selected.map((from) => ({ from, to: { ...from, pitch: from.pitch + shift } }))
+}
+
+/**
+ * Transposes notes by `degrees` of the scale in force at each note (#1096, `scaleOf`; null: none, a degree is then a semitone);
+ * the same rule as the command. `null` when one would leave the keyboard (the command refuses the whole batch).
+ */
+export function transposeDegreeChanges(selected: readonly Note[], degrees: number, scaleOf: (note: Note) => Scale | null): Change[] | null {
+  const by = Math.round(finite(degrees, 0))
+  if (selected.length === 0 || by === 0) return []
+  const changes: Change[] = []
+  for (const from of selected) {
+    const pitch = stepDegrees(scaleOf(from), from.pitch, by)
+    if (pitch === null) return null
+    changes.push({ from, to: { ...from, pitch } })
+  }
+  return changes
+}
+
+/** The notes out of the scale in force at their own tick (#1096), by note key; none where there is no scale. */
+export function offScaleKeys(notes: readonly Note[], scaleOf: (note: Note) => Scale | null): Set<string> {
+  const off = new Set<string>()
+  for (const n of notes) {
+    const scale = scaleOf(n)
+    if (scale && !inScale(scale, n.pitch)) off.add(noteKey(n))
+  }
+  return off
 }
 
 /** Notes put aside by copy or cut: their starts are relative to the earliest one, so a paste can land anywhere. */
