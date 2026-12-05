@@ -39,6 +39,8 @@ export const shortcuts = defineFeature(
     'shortcut.typing': 'Musical typing on or off (the key left of 1)',
     'shortcut.notes': 'With typing on, {notes} play notes, by key position on any layout',
     'shortcut.octave': 'Octave down, octave up',
+    'shortcut.pianoKeys':
+      'On the Keyboard tab, click or drag on the keys to play the selected track (the note lasts as long as the button is held); on a focused key, Space or Enter plays it',
     'shortcut.tlScroll': 'Scroll the timeline left or right',
     'shortcut.tlStart': 'Go to the start (Home on the free cursor: back to bar 1)',
     'shortcut.clipNew': 'Create an empty clip at the playhead, on the selected track',
@@ -181,6 +183,8 @@ export const shortcuts = defineFeature(
     'shortcut.typing': 'Saisie musicale activée ou non (la touche à gauche du 1)',
     'shortcut.notes': 'Saisie active : {notes} jouent des notes, par position de touche sur toute disposition',
     'shortcut.octave': 'Octave plus bas, octave plus haut',
+    'shortcut.pianoKeys':
+      'Dans l’onglet Clavier, cliquer ou glisser sur les touches joue la piste sélectionnée (la note dure tant que le bouton est enfoncé) ; sur une touche qui a le focus, Espace ou Entrée la joue',
     'shortcut.tlScroll': 'Faire défiler la timeline à gauche ou à droite',
     'shortcut.tlStart': 'Aller au début (Début sur le curseur libre : retour à la mesure 1)',
     'shortcut.clipNew': 'Créer un clip vide à la tête de lecture, sur la piste sélectionnée',
