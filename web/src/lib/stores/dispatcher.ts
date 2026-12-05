@@ -20,6 +20,7 @@ import {
   isNewProject,
   isSaveCommand,
   isSetExportName,
+  isSetExportRange,
   isStoredProjectCommand,
   listStored as listStoredCommand,
   measureAudio as measureAudioCommand,
@@ -602,7 +603,7 @@ export class Dispatcher {
   analyzer: RenderAnalyzer | null = null
 
   /** What the audio export needs of the page's project. */
-  readonly exportHost: ExportHost = {
+  readonly exportHost: Omit<ExportHost, 'mixState'> = {
     // The dialog shows the refusal of the export itself.
     run: (command) => this.run(command, { quiet: true }),
     songBars: () => {
@@ -616,6 +617,9 @@ export class Dispatcher {
     job: (request) => this.core?.exportJob(request) ?? null,
     projectName: () => this.project.view?.project.name ?? '',
     exportName: () => this.project.view?.session.export_name ?? null,
+    exportNameBefore: () => this.project.view?.session.export_name_before ?? null,
+    exportRange: () => this.project.view?.session.export_range ?? null,
+    masterGainDb: () => this.project.view?.project.master.gain_db ?? null,
     hasContent: () => Object.values(this.project.view?.project.tracks ?? {}).some((track) => Object.keys(track?.placements ?? {}).length > 0),
     hasLoop: () => (this.project.view?.project.transport.loop_region ?? null) !== null,
     folder: async () => (await this.storage?.folderHandle()) ?? null,
@@ -1242,7 +1246,7 @@ export class Dispatcher {
     }
     // No engine (audio not started, or stopped after a refused stream): nothing to keep in step.
     // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194); the export's name neither (#1078).
-    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command))) {
+    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command) && !isSetExportRange(command))) {
       return {
         status: 'unavailable',
         reason: core ? 'the page plays no engine: start audio in the page' : 'the page has no project yet: start audio in the page',

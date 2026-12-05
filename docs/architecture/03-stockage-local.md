@@ -185,7 +185,7 @@ Le dossier `.faulk/` (ignoré par git) complète l'arborescence du [modèle de p
 .faulk/
   cache/       # binary snapshot of the whole project, waveform peaks, decoded PCM: regenerable
   tmp/         # temp files for atomic writes, takes being recorded
-  session.json # session state: solo, arming, monitoring and fold per track, chosen MIDI input, snapping of the arrangement and the piano roll, the file name the export dialog proposes again (restored on reopen, never versioned)
+  session.json # session state: solo, arming, monitoring and fold per track, chosen MIDI input, snapping of the arrangement and the piano roll, the two last file names and the range the export dialog proposes again (restored on reopen, never versioned)
   view.json    # view state (zoom, scroll, selection)
   lock         # open lock (session, timestamp)
 ```

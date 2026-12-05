@@ -2462,6 +2462,28 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.dispatcher.history().undo).toEqual([])
   })
 
+  it('keeps the export range and the two last names before audio starts, and the host reads them (#1083)', async () => {
+    const session = newSession()
+    const range = { type: 'view.set_export_range', range: { region: 'bars', from_bar: 29, to_bar: 32 } } as Command
+    expect(session.dispatcher.run(range)).toBe(false)
+    await session.dispatcher.newProject('Song')
+    const host = session.dispatcher.exportHost
+    expect(host.exportRange()).toBeNull()
+    expect(session.dispatcher.run(range)).toBe(true)
+    expect(host.exportRange()).toEqual({ region: 'bars', from_bar: 29, to_bar: 32 })
+    session.dispatcher.run({ type: 'view.set_export_name', name: 'Song' } as Command)
+    session.dispatcher.run({ type: 'view.set_export_name', name: 'Song - no lead' } as Command)
+    expect([host.exportName(), host.exportNameBefore()]).toEqual(['Song - no lead', 'Song'])
+    expect(
+      await session.dispatcher.runForAgent({ type: 'view.set_export_range', range: { region: 'bars', from_bar: 3, to_bar: 2 } } as Command, 'agent:a'),
+    ).toMatchObject({
+      status: 'refused',
+    })
+    expect(host.exportRange()).toEqual({ region: 'bars', from_bar: 29, to_bar: 32 })
+    expect(host.masterGainDb()).toBe(0)
+    expect(session.dispatcher.history().undo).toEqual([])
+  })
+
   it('sets the theme before audio starts, for the menu and for an agent (#687)', async () => {
     const session = newSession()
     expect(session.dispatcher.run({ type: 'view.set_theme', theme: 'light' })).toBe(true)

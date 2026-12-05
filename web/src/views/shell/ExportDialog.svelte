@@ -7,7 +7,7 @@
    * loud, and whether the mix was pushed into the output limiter (#402).
    */
   import type { ExportChoices } from '../../lib/export/audio-export.svelte'
-  import { LIMITER_PUSHED_DB } from '../../lib/export/audio-export.svelte'
+  import { formatDuration, LIMITER_PUSHED_DB } from '../../lib/export/audio-export.svelte'
   import { useStores } from '../../lib/stores'
 
   const { ui, audioExport: exporter } = useStores()
@@ -22,11 +22,7 @@
 
   const percent = $derived(Math.floor(exporter.fraction * 100))
   const result = $derived(exporter.result)
-  const duration = $derived.by(() => {
-    if (!result) return ''
-    const total = Math.round(result.seconds)
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-  })
+  const duration = $derived(result ? formatDuration(result.seconds) : '')
   const megabytes = $derived(result ? (result.bytes / 1e6).toFixed(1) : '')
 
   let nameField = $state<HTMLInputElement | null>(null)
@@ -72,6 +68,29 @@
           <input type="text" maxlength="100" bind:this={nameField} bind:value={exporter.choices.fileName} data-testid="export-file-name" />
           <span class="ext">.wav</span>
         </label>
+        {#if exporter.recentNames.length > 0}
+          <div class="recent" role="group" aria-label={t('export.recentNames')}>
+            {#each exporter.recentNames as name (name)}
+              <button
+                type="button"
+                class="chip"
+                aria-pressed={exporter.choices.fileName === name}
+                onclick={() => (exporter.choices.fileName = name)}
+                data-testid="export-recent-name">{name}</button
+              >
+            {/each}
+          </div>
+        {/if}
+        {#if exporter.finalName}<p class="note" data-testid="export-final-name">{t('export.finalName', { name: exporter.finalName })}</p>{/if}
+        {#if exporter.mix.soloed.length > 0}<p class="warn" role="status" data-testid="export-solo">
+            {t('export.solo', { names: exporter.mix.soloed.join(', ') })}
+          </p>{/if}
+        {#if exporter.mix.muted.length > 0}<p class="warn" role="status" data-testid="export-muted">
+            {t(exporter.mix.muted.length === 1 ? 'export.mute.one' : 'export.mute.many', {
+              count: exporter.mix.muted.length,
+              names: exporter.mix.muted.join(', '),
+            })}
+          </p>{/if}
         <fieldset>
           <legend>{t('export.range')}</legend>
           <label>
@@ -143,6 +162,9 @@
             {/each}
           </div>
         </fieldset>
+        {#if exporter.planned}<p class="note" data-testid="export-length">
+            {t('export.length', { duration: formatDuration(exporter.planned.seconds), size: (exporter.planned.bytes / 1e6).toFixed(1) })}
+          </p>{/if}
         <p class="note">{t('export.note')}</p>
         {#if exporter.inFolder}<p class="note" data-testid="export-folder-note">{t('export.inFolder')}</p>
         {:else if !exporter.canChoose}<p class="note" data-testid="export-download-note">{t('export.noChoice')}</p>{/if}
@@ -182,6 +204,9 @@
         {#if result.reductionDb >= LIMITER_PUSHED_DB}<p class="warn" role="alert" data-testid="export-limited">
             {t('export.limited', { db: result.reductionDb.toFixed(1) })}
           </p>{/if}
+        {#if exporter.trim !== null}<div class="actions retry">
+            <button onclick={() => exporter.lowerMasterAndExport()} data-testid="export-lower-master">{t('export.lowerMaster', { db: exporter.trim })}</button>
+          </div>{/if}
         {#if result.tailCut}<p class="warn" role="status" data-testid="export-tail-cut">{t('export.tailCut')}</p>{/if}
         {#if result.missing.length > 0}<p class="warn" role="alert" data-testid="export-missing">
             {t('export.missing', { names: result.missing.join(', ') })}
@@ -262,6 +287,19 @@
     background: var(--fk-surface-2);
     color: var(--fk-text);
     font: inherit;
+  }
+  .recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fk-space-1);
+    margin-bottom: var(--fk-space-3);
+  }
+  .chip[aria-pressed='true'] {
+    border-color: var(--fk-accent);
+  }
+  .retry {
+    justify-content: flex-start;
+    margin-bottom: var(--fk-space-3);
   }
   .ext {
     color: var(--fk-text-muted);

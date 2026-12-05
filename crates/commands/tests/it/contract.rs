@@ -254,6 +254,13 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
         on(Command::View(view::Command::SetExportName {
             name: Some("Ricochet - sans lead".into()),
         })),
+        on(Command::View(view::Command::SetExportRange {
+            range: Some(::project::ExportRange {
+                region: ::project::ExportRangeKind::Bars,
+                from_bar: Some(29),
+                to_bar: Some(32),
+            }),
+        })),
     ]
     .into_iter()
     .chain(clip_examples::examples())
@@ -883,6 +890,137 @@ fn fold_track_is_session_only_and_reports_what_changed() {
     }
     let missing = json!({"type": "view.fold_track", "folded": true});
     assert!(serde_json::from_value::<Command>(missing).is_err());
+}
+
+/// The second name the export dialog offers (#1083): the name a new one replaces, never the
+/// same twice, cleared with the first.
+#[test]
+fn set_export_name_keeps_the_name_it_replaces() {
+    let mut s = fixture().state;
+    let mut c = context();
+    let mut set = |s: &mut commands::State, name: Option<&str>| {
+        Command::View(view::Command::SetExportName {
+            name: name.map(str::to_owned),
+        })
+        .apply(s, &mut c)
+        .unwrap();
+    };
+    let names = |s: &commands::State| {
+        (
+            s.session.export_name.clone(),
+            s.session.export_name_before.clone(),
+        )
+    };
+    let pair = |a: &str, b: &str| (Some(a.to_owned()), Some(b.to_owned()));
+    set(&mut s, Some("Song"));
+    assert_eq!(names(&s), (Some("Song".to_owned()), None));
+    set(&mut s, Some("Song - no lead"));
+    set(&mut s, Some("Song - no lead"));
+    assert_eq!(names(&s), pair("Song - no lead", "Song"));
+    // Alternating: each export finds the other name as the second one.
+    set(&mut s, Some("Song"));
+    assert_eq!(names(&s), pair("Song", "Song - no lead"));
+    set(&mut s, Some("Song - no lead"));
+    assert_eq!(names(&s), pair("Song - no lead", "Song"));
+    set(&mut s, None);
+    assert_eq!(names(&s), (None, None));
+}
+
+/// `view.set_export_range` (#1083): session only, live, a well formed range or `null`, one
+/// event per change, nothing in the project or the history.
+#[test]
+fn set_export_range_is_session_only_and_refuses_what_is_not_a_range() {
+    use ::project::{ExportRange, ExportRangeKind};
+    use serde_json::json;
+    let set = |range: Option<ExportRange>| Command::View(view::Command::SetExportRange { range });
+    let bars = |from, to| ExportRange {
+        region: ExportRangeKind::Bars,
+        from_bar: Some(from),
+        to_bar: Some(to),
+    };
+    let mut s = fixture().state;
+    let mut c = context();
+    let (project, history) = (s.project.clone(), s.history.clone());
+
+    let out = set(Some(bars(29, 32))).apply(&mut s, &mut c).unwrap();
+    assert!(matches!(
+        &out.output,
+        Output::View(view::Output::SetExportRange { previous: None })
+    ));
+    assert_eq!(
+        out.events,
+        [ProjectEvent::ExportRangeChanged {
+            range: Some(bars(29, 32))
+        }]
+    );
+    assert!(out.events.iter().all(|e| !e.changes_project()));
+    assert!(matches!(out.undo, commands::Undo::None) && out.control.is_empty());
+    assert_eq!(s.session.export_range, Some(bars(29, 32)));
+    // Again: nothing is said.
+    let again = set(Some(bars(29, 32))).apply(&mut s, &mut c).unwrap();
+    assert!(again.events.is_empty());
+    // Refused, and nothing changes.
+    for bad in [
+        bars(3, 2),
+        bars(0, 2),
+        ExportRange {
+            region: ExportRangeKind::Bars,
+            from_bar: Some(1),
+            to_bar: None,
+        },
+        ExportRange {
+            region: ExportRangeKind::Song,
+            from_bar: Some(1),
+            to_bar: Some(2),
+        },
+    ] {
+        let error = set(Some(bad)).apply(&mut s, &mut c).unwrap_err();
+        assert!(
+            matches!(&error, commands::CommandError::Invalid { field, .. } if field == "range"),
+            "{error:?}"
+        );
+    }
+    assert_eq!(s.session.export_range, Some(bars(29, 32)));
+    let loop_range = ExportRange {
+        region: ExportRangeKind::Loop,
+        from_bar: None,
+        to_bar: None,
+    };
+    set(Some(loop_range)).apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.export_range, Some(loop_range));
+    set(None).apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.export_range, None);
+    assert_eq!((&s.project, &s.history), (&project, &history));
+
+    let tool = catalog()
+        .into_iter()
+        .find(|t| t.name == "view.set_export_range")
+        .expect("a tool for view.set_export_range");
+    assert_eq!(tool.kind, commands::Kind::Live);
+    assert_eq!(tool.undo, commands::UndoKind::None);
+    assert!(!tool.destructive);
+    for word in ["export dialog", "not undoable", "null"] {
+        assert!(
+            tool.description.contains(word),
+            "{word}: {}",
+            tool.description
+        );
+    }
+    let valid = jsonschema::draft202012::new(&tool.input_schema).unwrap();
+    assert!(valid.is_valid(&json!({ "range": null })));
+    assert!(valid.is_valid(&json!({ "range": { "region": "song" } })));
+    assert!(valid.is_valid(&json!({ "range": { "region": "bars", "from_bar": 1, "to_bar": 4 } })));
+    for bad in [
+        json!({}),
+        json!({ "range": 3 }),
+        json!({ "range": { "region": "everything" } }),
+        json!({ "range": { "region": "song", "extra": 1 } }),
+    ] {
+        assert!(!valid.is_valid(&bad), "{bad}");
+        let mut command = bad.clone();
+        command["type"] = json!("view.set_export_range");
+        assert!(serde_json::from_value::<Command>(command).is_err(), "{bad}");
+    }
 }
 
 /// `view.set_export_name` (#1078): session only, live, a valid name or `null`, one event per
