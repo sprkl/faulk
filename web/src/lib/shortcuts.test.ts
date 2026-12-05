@@ -14,6 +14,7 @@ import {
   helpShortcut,
   keyHelpParams,
   keyLabel,
+  layoutReader,
   noteKeysText,
   positionKey,
   labelShortcutText,
@@ -169,6 +170,53 @@ describe('keys by position are written as the layout names them', () => {
     expect(await readKeyLayout({})).toBeNull()
     expect(await readKeyLayout(undefined)).toBeNull()
     expect(await readKeyLayout({ keyboard: { getLayoutMap: () => Promise.reject(new Error('denied')) } })).toBeNull()
+  })
+})
+
+describe('the layout reader (#1090)', () => {
+  const azerty = new Map([['KeyQ', 'a']])
+  const qwerty = new Map([['KeyQ', 'q']])
+  const later = <T>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  it('applies each read in turn', async () => {
+    const seen: unknown[] = []
+    const maps = [azerty, qwerty]
+    const read = layoutReader(
+      () => Promise.resolve(maps.shift() ?? null),
+      (l) => seen.push(l),
+    )
+    await read()
+    await read()
+    expect(seen).toEqual([azerty, qwerty])
+  })
+  it('drops an older read that resolves after a newer one', async () => {
+    const seen: unknown[] = []
+    const slow = later<Map<string, string>>()
+    const reads = [() => slow.promise, () => Promise.resolve(qwerty)]
+    const read = layoutReader(
+      () => reads.shift()!(),
+      (l) => seen.push(l),
+    )
+    const first = read()
+    await read()
+    slow.resolve(azerty)
+    await first
+    expect(seen).toEqual([qwerty])
+  })
+  it('keeps the known layout when a later read is refused, and applies a first null', async () => {
+    const seen: unknown[] = []
+    const results = [null, azerty, null]
+    const read = layoutReader(
+      () => Promise.resolve(results.shift() ?? null),
+      (l) => seen.push(l),
+    )
+    await read()
+    await read()
+    await read()
+    expect(seen).toEqual([null, azerty])
   })
 })
 

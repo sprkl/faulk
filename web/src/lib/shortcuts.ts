@@ -377,6 +377,24 @@ export async function readKeyLayout(nav: KeyboardNav | undefined = globalThis.na
   }
 }
 
+/**
+ * The reader of the layout the page runs (#1090): each call reads the map again; the newest read wins (an older promise that
+ * resolves late is dropped), and a refused read (null) after a good one keeps the layout already known, so a focus event at a
+ * bad moment never unbinds a working layout. The first read may be null (a browser without the map).
+ */
+export function layoutReader(read: () => Promise<KeyLayout | null>, apply: (layout: KeyLayout | null) => void): () => Promise<void> {
+  let latest = 0
+  let known: KeyLayout | null = null
+  return async () => {
+    const mine = ++latest
+    const layout = await read()
+    if (mine !== latest) return
+    if (layout === null && known !== null) return
+    known = layout
+    apply(layout)
+  }
+}
+
 /** A position-based token (`KeyQ`) as written on the key: the layout's character in capitals, else the letter of the code. */
 export function positionKey(code: string, layout: KeyLayout | null = null): string {
   const named = layout?.get(code)

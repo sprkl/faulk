@@ -21,7 +21,7 @@
   } from '../../lib/keyboard'
   import { takeOpenLink } from '../../lib/open-link'
   import { isPairHash } from '../../lib/pair-link'
-  import { helpShortcut, readKeyLayout } from '../../lib/shortcuts'
+  import { helpShortcut, layoutReader, readKeyLayout } from '../../lib/shortcuts'
   import { save as saveCommand, saveAs as saveAsCommand } from '../../lib/project-commands'
   import { runHistory } from '../../lib/history-said'
   import { createStores, provideStores, type Stores } from '../../lib/stores'
@@ -164,18 +164,11 @@
 
   // The keyboard layout names the keys that work by position (Q quantizes: the key marked A on AZERTY); read again when it changes.
   onMount(() => {
-    // The newest read wins: an older promise that resolves late must not bind a layout the user has left.
-    let latest = 0
-    const read = () => {
-      const mine = ++latest
-      void readKeyLayout().then((layout) => {
-        if (mine !== latest) return
-        // A refused read after a good one (a focus event at a bad moment) keeps the layout already known.
-        if (layout === null && ui.keyLayout !== null) return
-        ui.keyLayout = layout
-        bindMnemonicKeys(layout)
-      })
-    }
+    const reader = layoutReader(readKeyLayout, (layout) => {
+      ui.keyLayout = layout
+      bindMnemonicKeys(layout)
+    })
+    const read = () => void reader()
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)
