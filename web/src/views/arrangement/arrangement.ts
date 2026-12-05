@@ -192,6 +192,20 @@ export function audioPasses(audio: AudioPart, max = 256, seen = 0): { at: number
   return out
 }
 
+/**
+ * How many passes of its loop an audio block plays (the first one counted even when partial), without walking them:
+ * 1 for a clip with no valid loop, or whose placement ends before the loop does (#1085).
+ */
+export function audioPassCount(audio: AudioPart): number {
+  if (!loops(audio) || audio.frames <= 0) return 1
+  const loop = audio.looping!
+  let from = audio.offset
+  if (from >= loop.end) from = loop.start + ((from - loop.end) % (loop.end - loop.start))
+  const first = (from < loop.end ? loop.end : audio.clipFrames) - from
+  if (first <= 0 || audio.frames <= first) return 1
+  return 1 + Math.ceil((audio.frames - first) / (loop.end - loop.start))
+}
+
 /** The tick the last block ends at, 0 when there is none. */
 export const lastEnd = (blocks: readonly Block[]): number => blocks.reduce((end, block) => Math.max(end, block.end), 0)
 

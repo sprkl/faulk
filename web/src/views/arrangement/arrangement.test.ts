@@ -40,6 +40,7 @@ import {
   clipPosition,
   splittable,
   audioPasses,
+  audioPassCount,
   songEndOf,
   type Block,
 } from './arrangement'
@@ -136,6 +137,19 @@ describe('audio blocks (AU-6)', () => {
     expect(passes[0]).toEqual({ at: 0, from: 2205, frames: 2205 })
     expect(passes[1]).toEqual({ at: 2205, from: 0, frames: 4410 })
     expect(passes.reduce((n, p) => n + p.frames, 0)).toBe(22050)
+  })
+
+  it('counts the passes of an audio clip through its loop without walking them (#1085)', () => {
+    const [plain] = blocksOf([audioEntry()], 120)
+    expect(audioPassCount(plain!.audio!)).toBe(1)
+    const [looped] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    // The same read as above: 2 205 frames, then four whole loops, then 2 205 of a fifth.
+    expect(audioPassCount(looped!.audio!)).toBe(audioPasses(looped!.audio!).length)
+    expect(audioPassCount(looped!.audio!)).toBe(6)
+    // A placement that ends inside the loop's first pass plays no more than one.
+    expect(audioPassCount({ ...looped!.audio!, frames: 1000 })).toBe(1)
+    // A very long placement of a short loop is counted, not capped at the walk's limit.
+    expect(audioPassCount({ ...looped!.audio!, frames: 2205 + 4410 * 1000 })).toBe(1001)
   })
 
   it('stops an edge at the clip: the end at its last frame, the start at its first', () => {

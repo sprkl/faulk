@@ -90,6 +90,33 @@ describe('the transport bar after a take', () => {
     expect(target()).not.toBeNull()
   })
 
+  it('says a take that caught no note, in both languages, and clears it when the next take starts (#1085)', () => {
+    mountBar()
+    startTake()
+    recorder.ran({ type: 'record.stop' }, { take: 1 }, [changed('stopped')])
+    // The engine reports the take over with no note: the page writes nothing and says so.
+    clock = SETTLE_MS
+    recorder.feedback({
+      seq: 3,
+      epoch: 1,
+      recordTake: 1,
+      recordCapturing: false,
+      recordTotal: 0,
+      recordDropped: 0,
+      liveOverflows: 0,
+      recorded: [],
+      clips: [],
+    } as never)
+    flushSync()
+    expect(recorder.dropped).toBe('empty')
+    expect(notice()?.textContent?.trim()).toBe('Nothing was recorded.')
+    ui.lang = 'fr'
+    flushSync()
+    expect(notice()?.textContent?.trim()).toBe('Rien n’a été enregistré.')
+    startTake()
+    expect(notice()).toBeNull()
+  })
+
   it('shows a take dropped because the engine changed, then clears it with the next take', () => {
     mountBar()
     startTake()

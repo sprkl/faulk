@@ -15,6 +15,7 @@
   import type { ClipState } from '../../lib/engine/feedback'
   import type { Command } from '../../lib/generated/protocol'
   import { placeFromSlot, placeScene } from '../../lib/arrangement-commands'
+  import { seek } from '../../lib/transport-commands'
   import { barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { deleteClip, duplicateClip, moveClip, renameClip, setClipLoop } from '../../lib/clip-commands'
   import type { MenuItem } from '../../lib/context-menu'
@@ -24,7 +25,7 @@
   import { useStores } from '../../lib/stores'
   import { inGroup } from '../../lib/history-group'
   import { selectTrack } from '../../lib/track-commands'
-  import { activeCells, activeSignature, cellClips, cellKey, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
+  import { activeCells, activeSignature, cellClips, cellKey, clipCounts, clipHomes, sortedScenes, visibleRange, type ClipHome } from './cells'
   import Glyph from './Glyph.svelte'
   import LoopMark from '../../lib/components/LoopMark.svelte'
   import LinkMark from '../../lib/components/LinkMark.svelte'
@@ -331,10 +332,10 @@
   }
 
   /** Copies a clip into a cell of a track of its kind: the same track, or another one (the command names it then). */
-  function copyTo(clip: string, track: string, scene: string) {
+  function copyTo(clip: string, track: string, scene: string): boolean {
     const home = homes.get(clip)
-    if (!home || clips.has(cellKey(track, scene))) return
-    run(duplicateClip(clip, scene, track === home.track ? null : track))
+    if (!home || clips.has(cellKey(track, scene))) return false
+    return run(duplicateClip(clip, scene, track === home.track ? null : track))
   }
 
   function paste(cell: HTMLElement) {
@@ -516,6 +517,8 @@
     if (!done) return
     const placed = done.placements ?? []
     ui.pendingPick = placed
+    // The playhead goes to the end of the section, so that the next send lands right after it (#1085).
+    run(seek(start + (done.length ?? 0)))
     const meter = project.view?.project.meter ?? []
     const clips: string[] = []
     for (const track of Object.values(project.view?.project.tracks ?? {})) {
@@ -638,8 +641,26 @@
     endPress()
     if (!over || !homes.has(current.clip)) return
     const { track, scene } = over.dataset
-    if (event.altKey) return copyTo(current.clip, track!, scene!)
-    run(moveClip(current.clip, scene!, track === current.track ? null : track!))
+    const home = homes.get(current.clip)!
+    const copy = event.altKey
+    const done = copy ? copyTo(current.clip, track!, scene!) : run(moveClip(current.clip, scene!, track === current.track ? null : track!))
+    if (done) saidDragged(home, copy, track!, scene!)
+  }
+
+  /** Says what a drag did, in the status line (#1085): the clip, moved or copied, from which scene to which. */
+  function saidDragged(home: ClipHome, copy: boolean, track: string, scene: string) {
+    const label = (id: string) =>
+      sceneLabel(
+        id,
+        Math.max(
+          0,
+          scenes.findIndex((entry) => entry.id === id),
+        ),
+      )
+    const entry = tracks.find((e) => e.id === track)
+    const vars = { clip: nameOf(home.cell.clip), from: label(home.scene), to: label(scene), track: entry ? trackLabel(entry, t) : '' }
+    const key = copy ? 'grid.dragCopied' : 'grid.dragMoved'
+    dropSaid = t(track === home.track ? key : `${key}Track`, vars)
   }
 
   function onWindowKey(event: KeyboardEvent) {

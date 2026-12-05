@@ -173,6 +173,19 @@ describe('Recorder', () => {
     expect(refused.recorder.dropped).toBe('refused')
   })
 
+  it('says an empty take: nothing played is dropped and named, and the next take clears it (#1085)', () => {
+    const r = rig()
+    start(r)
+    expect(r.recorder.dropped).toBeNull()
+    r.recorder.ran({ type: 'record.stop' }, { take: 1 }, [changed(1, 'stopped')])
+    r.at(SETTLE_MS)
+    r.recorder.feedback(report({ recordTake: 1, recordTotal: 0 }))
+    expect(r.ran.map((c) => c.type)).toEqual(['record.discard_take'])
+    expect(r.recorder.dropped).toBe('empty')
+    start(r)
+    expect(r.recorder.dropped).toBeNull()
+  })
+
   it('turns an undo during the take into a discard, and leaves it alone otherwise', () => {
     const r = rig()
     expect(r.recorder.instead({ type: 'history.undo' })).toBeNull()

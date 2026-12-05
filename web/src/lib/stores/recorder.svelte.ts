@@ -45,8 +45,8 @@ export class Recorder {
   notes = $state.raw<Readonly<Record<string, readonly RecordedNote[]>>>({})
   /** Notes the take lost: the engine's held table was full, or the page fell behind its reports. */
   lost = $state(0)
-  /** Why the last take was dropped without being written, if it was: the engine was replaced, or the project refused it. */
-  dropped = $state<'engine' | 'refused' | null>(null)
+  /** Why the last take was dropped without being written, if it was: the engine was replaced, the project refused it, or nothing was played (#1085). */
+  dropped = $state<'engine' | 'refused' | 'empty' | null>(null)
 
   /** The engine's take number before this take (`null`: no report of this engine read yet). */
   private baseline: number | null = 0
@@ -237,6 +237,8 @@ export class Recorder {
     this.reset()
     if (tracks.length === 0) {
       this.ports.run({ type: 'record.discard_take' })
+      // A pass that caught no note says so (#1085), unless notes were lost: that notice is the more telling one.
+      this.dropped = 'empty'
       // The engine already moved the notes by the take's shift, on its own clock (#560): no shift here.
     } else if (!this.ports.run({ type: 'record.commit_take', take: take.take, target, shift_ms: 0, tracks })) {
       // Refused (a limit of the project): the dispatcher said why; the take is dropped so the next one may start.

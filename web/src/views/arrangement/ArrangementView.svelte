@@ -114,6 +114,7 @@
     clampRows,
     trackTargets,
     passCount,
+    audioPassCount,
     followsPlacement,
     markerJump,
     openingView,
@@ -2857,9 +2858,15 @@
     if (b.audio) parts.push(t('audio.clipAudio'))
     // A linked clip and a repeated content are said (#473), as they are drawn.
     if (b.uses > 1) parts.push(t('arrangement.clipLinked'))
-    const passes = b.audio ? 1 : passCount(b)
-    // An empty clip has no content to play again (#898): its placement is its length.
-    if (passes > 1 && b.notes.length > 0) parts.push(t('arrangement.clipPasses', { n: passes }))
+    // A looped audio clip says how many times it plays its loop, as a MIDI clip does its content (#1085).
+    if (b.audio) {
+      const loopPasses = audioPassCount(b.audio)
+      if (loopPasses > 1) parts.push(t('arrangement.clipLoopPasses', { n: loopPasses }))
+    } else {
+      const passes = passCount(b)
+      // An empty clip has no content to play again (#898): its placement is its length.
+      if (passes > 1 && b.notes.length > 0) parts.push(t('arrangement.clipPasses', { n: passes }))
+    }
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')
   }

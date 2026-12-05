@@ -91,6 +91,7 @@ export const arrangement = defineFeature(
     'arrangement.fitSongShort': 'All',
     'arrangement.fitSongHint': 'Shows the whole song (Alt+Z)',
     'arrangement.clipPasses': 'plays its content {n} times',
+    'arrangement.clipLoopPasses': 'plays its loop {n} times',
     'arrangement.clipSelected': 'selected',
     'arrangement.drawHint':
       'Drag on an empty MIDI track to draw a clip of that length, to the right or to the left. Drag a clip to move it, its edges to resize it. Double-click creates a clip of one bar.',
@@ -238,6 +239,7 @@ export const arrangement = defineFeature(
     'arrangement.fitSongShort': 'Tout',
     'arrangement.fitSongHint': 'Montre tout le morceau (Alt+Z)',
     'arrangement.clipPasses': 'joue son contenu {n} fois',
+    'arrangement.clipLoopPasses': 'joue sa boucle {n} fois',
     'arrangement.clipSelected': 'sélectionné',
     'arrangement.drawHint':
       'Glisse sur une piste MIDI vide pour dessiner un clip de cette longueur, vers la droite ou vers la gauche. Glisse un clip pour le déplacer, ses bords pour le redimensionner. Un double-clic crée un clip d’une mesure.',

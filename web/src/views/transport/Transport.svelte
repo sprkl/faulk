@@ -131,7 +131,9 @@
           ? t('transport.takeDroppedRefused')
           : recorder.lost > 0
             ? t('transport.takeLost', { n: recorder.lost })
-            : null,
+            : recorder.dropped === 'empty'
+              ? t('transport.takeEmpty')
+              : null,
   )
 
   /** The target as it was when the take started: the play position moves on during the take, the target does not. */

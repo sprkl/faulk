@@ -162,6 +162,8 @@ test('grid: delete, rename, duplicate, copy and move a clip from its cell', asyn
   await expect(at(page, 0, 2)).toHaveAttribute('data-drop', 'move')
   await expect(page.getByTestId('clip-ghost')).toBeVisible()
   await gesture.drop()
+  // The drop says what it did (#1085): moved, from scene 1 to scene 3.
+  await expect(page.getByTestId('grid-drop-said')).toHaveText(/^Clip .+ moved from .+ to .+$/)
   await expect(at(page, 0, 2)).toHaveAttribute('data-clip', clipId)
   await expect(origin).toHaveAttribute('data-state', 'empty')
   await expect(at(page, 0, 2)).toHaveAttribute('data-state', 'idle')
@@ -173,6 +175,7 @@ test('grid: delete, rename, duplicate, copy and move a clip from its cell', asyn
   gesture = await drag(page, origin, at(page, 0, 1), 'Alt')
   await expect(at(page, 0, 1)).toHaveAttribute('data-drop', 'copy')
   await gesture.drop()
+  await expect(page.getByTestId('grid-drop-said')).toHaveText(/^Clip .+ copied from .+ to .+$/)
   await expect(at(page, 0, 1)).toHaveAttribute('data-clip', /.+/)
   await expect(origin).toHaveAttribute('data-clip', clipId)
   const copyId = (await clipOf(at(page, 0, 1)))!
