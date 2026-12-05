@@ -147,6 +147,34 @@ test('the rows change by the buttons, by Alt+Minus and Alt+Equal and by Ctrl+Shi
   await expect.poll(() => rows(page)).toBe(MIN_ROWS)
   expect(await perTick(page)).toBe(time)
 
+  // The same wheel over the keyboard and over the velocity lane.
+  const keysBox = (await page.getByTestId('roll-keys').boundingBox())!
+  await page.mouse.move(keysBox.x + 20, keysBox.y + 150)
+  const onKeys = await rows(page)
+  await page.keyboard.down('Control')
+  await page.keyboard.down('Shift')
+  await page.mouse.wheel(0, -200)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('Control')
+  await expect.poll(() => rows(page)).toBeGreaterThan(onKeys)
+  const laneBox = (await page.getByTestId('roll-lane').boundingBox())!
+  await page.mouse.move(laneBox.x + 200, laneBox.y + 20)
+  const onLane = await rows(page)
+  await page.keyboard.down('Control')
+  await page.keyboard.down('Shift')
+  await page.mouse.wheel(0, 200)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('Control')
+  await expect.poll(() => rows(page)).toBeLessThan(onLane)
+  expect(await perTick(page)).toBe(time)
+  await page.mouse.move(box.x + 300, box.y + 200)
+  await page.keyboard.down('Control')
+  await page.keyboard.down('Shift')
+  await page.mouse.wheel(0, 5000)
+  await page.keyboard.up('Shift')
+  await page.keyboard.up('Control')
+  await expect.poll(() => rows(page)).toBe(MIN_ROWS)
+
   // The bounds: the shortest rows turn the button off and the key says so; the tallest likewise.
   await expect(page.getByTestId('roll-rows-shorter')).toBeDisabled()
   await page.keyboard.press('Alt+Minus')
@@ -239,7 +267,10 @@ test('Fit to notes with no note moves nothing and says so', async ({ page }) => 
     notes: NOTES,
   })
   await expect(roll(page)).toHaveAttribute('data-note-count', '0')
-  await expect(page.getByTestId('roll-fit-notes')).toBeDisabled()
+  const before = { rows: await rows(page), px: await perTick(page), y: await scrollY(page) }
+  await page.getByTestId('roll-fit-notes').click()
+  await expect(page.getByTestId('roll-said')).toContainText('No notes to frame')
+  expect({ rows: await rows(page), px: await perTick(page), y: await scrollY(page) }).toEqual(before)
 })
 
 /** The ink of a note's pixels against the background of its row: how strongly a note at a velocity shows. */

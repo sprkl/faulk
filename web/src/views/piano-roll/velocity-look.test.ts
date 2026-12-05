@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { DEFAULT_ROW_HEIGHT, MAX_ROW_HEIGHT, MAX_VELOCITY, MIN_ROW_HEIGHT } from './roll'
-import { alphaOf, MAX_CAP_SHARE, velocityCap, VELOCITY_FLOOR } from './draw'
+import { alphaOf, kitNameShown, MAX_CAP_SHARE, velocityCap, VELOCITY_FLOOR } from './draw'
 
 describe('the look of a velocity (#1102)', () => {
   it('is brighter as the note is louder, from the floor to full', () => {
@@ -35,5 +35,31 @@ describe('the look of a velocity (#1102)', () => {
         expect(cap).toBeGreaterThanOrEqual(0)
         expect(cap).toBeLessThanOrEqual(Math.ceil((rows - 1) * MAX_CAP_SHARE))
       }
+  })
+})
+
+describe('the names of a drum kit on short rows (#1102)', () => {
+  const kit = new Map([
+    [36, 'Kick'],
+    [38, 'Snare'],
+    [39, 'Clap'],
+    [42, 'Closed Hat'],
+  ])
+
+  it('names every sound while the rows are tall enough to read', () => {
+    for (const rows of [11, DEFAULT_ROW_HEIGHT, MAX_ROW_HEIGHT])
+      for (const pitch of kit.keys()) expect(kitNameShown(pitch, rows, kit), `${pitch} at ${rows}`).toBe(true)
+  })
+
+  it('skips a name whose row above is a sound too, on rows too short for two names, and keeps the others', () => {
+    // 38 and 39 are neighbours: 39 is the upper one, drawn over 38's name if both were.
+    expect(kitNameShown(39, MIN_ROW_HEIGHT, kit)).toBe(true)
+    expect(kitNameShown(38, MIN_ROW_HEIGHT, kit)).toBe(false)
+    for (const pitch of [36, 39, 42]) expect(kitNameShown(pitch, MIN_ROW_HEIGHT, kit), String(pitch)).toBe(true)
+  })
+
+  it('never lets two names of neighbouring rows be drawn together at any height', () => {
+    for (let rows = MIN_ROW_HEIGHT; rows <= MAX_ROW_HEIGHT; rows++)
+      for (const pitch of kit.keys()) if (rows < 11 && kit.has(pitch + 1)) expect(kitNameShown(pitch, rows, kit), `${pitch} at ${rows}`).toBe(false)
   })
 })

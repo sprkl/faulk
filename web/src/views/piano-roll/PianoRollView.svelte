@@ -489,6 +489,7 @@
 
   let grid: ReturnType<typeof TimeGrid> | undefined = $state()
   let stage: HTMLDivElement | undefined = $state()
+  let board: HTMLDivElement | undefined = $state()
 
   /** The note whose resize handle is drawn: the hovered one, or the one being resized (as it would be). */
   const handleNow = $derived.by(() => {
@@ -1761,9 +1762,10 @@
     })
   })
 
-  // Ctrl or Cmd + Shift + wheel: the height of the rows around the pointer. Taken before the grid's own Ctrl + wheel, which zooms the time.
+  // Ctrl or Cmd + Shift + wheel: the height of the rows around the pointer, over the keyboard and the velocity lane as over the stage.
+  // Taken before the grid's own Ctrl + wheel, which zooms the time.
   $effect(() => {
-    const element = stage
+    const element = board
     if (!element) return
     const onZoomWheel = (event: WheelEvent) => {
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return
@@ -1775,7 +1777,9 @@
       const target = rowHeight * Math.exp(-delta * 0.002)
       // At least a pixel per notch, so that a small wheel still moves between the bounds.
       const next = Math.round(target) === rowHeight ? rowHeight + (delta < 0 ? 1 : -1) : target
-      setRows(next, event.clientY - element.getBoundingClientRect().top)
+      // Over the lane, under the stage: the row at the stage's foot.
+      const anchor = event.clientY - (stage?.getBoundingClientRect().top ?? 0)
+      setRows(next, Math.min(stageH, Math.max(RULER_HEIGHT, anchor)))
     }
     element.addEventListener('wheel', onZoomWheel, { passive: false, capture: true })
     return () => element.removeEventListener('wheel', onZoomWheel, { capture: true })
@@ -2577,9 +2581,7 @@
         >
       </div>
       <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
-      <button title={t('pianoRoll.fitNotesHint')} disabled={notes.length === 0 && !keyNames} data-testid="roll-fit-notes" onclick={fitToNotes}
-        >{t('pianoRoll.fitNotes')}</button
-      >
+      <button title={t('pianoRoll.fitNotesHint')} data-testid="roll-fit-notes" onclick={fitToNotes}>{t('pianoRoll.fitNotes')}</button>
       <NoteInspector
         clip={edited.id}
         notes={chosenNotes}
@@ -2616,7 +2618,7 @@
       />
     {/if}
 
-    <div class="board" style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
+    <div class="board" bind:this={board} style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
       <div
         class="keys"
         bind:this={keys}

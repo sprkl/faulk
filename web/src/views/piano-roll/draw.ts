@@ -50,6 +50,9 @@ export function rowShaded(pitch: number, scale: { classes: ReadonlySet<number> }
 
 /** Under this row height only the Cs are named. */
 const NAME_EVERY_ROW_PX = 11
+/** Whether a drum kit's sound is named on its row: on short rows (#1102) not when the row above is a sound too, its name would be drawn over it. */
+export const kitNameShown = (pitch: number, rowHeight: number, names: ReadonlyMap<number, string>): boolean =>
+  rowHeight >= NAME_EVERY_ROW_PX || !names.has(pitch + 1)
 /** The opacity of the quietest note: a note stays in sight whatever its velocity. */
 export const VELOCITY_FLOOR = 0.3
 /** How much of the note's top the background covers at velocity 1: the quieter the note, the more of its top is dimmed (#1102). */
@@ -336,10 +339,12 @@ export function drawKeys(
     ctx.fillRect(0, y, black ? width * 0.62 : width, layout.rowHeight - 1)
     const name = names?.get(pitch)
     if (name !== undefined) {
-      ctx.fillStyle = active.has(pitch) ? colors.bg : colors.text
-      ctx.textAlign = 'left'
-      ctx.fillText(name, 6, y + layout.rowHeight / 2)
-      ctx.textAlign = 'start'
+      if (kitNameShown(pitch, layout.rowHeight, names!)) {
+        ctx.fillStyle = active.has(pitch) ? colors.bg : colors.text
+        ctx.textAlign = 'left'
+        ctx.fillText(name, 6, y + layout.rowHeight / 2)
+        ctx.textAlign = 'start'
+      }
     } else if (pitch % 12 === 0 || layout.rowHeight >= NAME_EVERY_ROW_PX) {
       // Every row is named (#470) while the rows are tall enough to read; the Cs stand out.
       ctx.fillStyle = active.has(pitch) ? colors.bg : pitch % 12 === 0 ? colors.text : colors.barLine
