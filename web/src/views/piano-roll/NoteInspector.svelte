@@ -10,7 +10,7 @@
   import type { Note } from '../../lib/generated/protocol'
   import { useStores } from '../../lib/stores'
   import type { Signature } from '../transport/time'
-  import { MIXED, NOTE_FIELDS, fieldText, parseEntry, sharedValue, type Entry, type EntryRefusal, type NoteField } from './note-inspector'
+  import { MIXED, NOTE_FIELDS, inspectorShown, fieldText, parseEntry, sharedValue, type Entry, type EntryRefusal, type NoteField } from './note-inspector'
 
   /** What became of an entry: applied (or nothing to change), why not, or the notes it was typed for are no longer there. */
   type Outcome = { ok: true; notes: readonly Note[]; limited: boolean; changed: number } | { ok: false; why: EntryRefusal | 'gone' | 'refused' }
@@ -24,6 +24,7 @@
     apply,
     say,
     onleave,
+    height = $bindable(0),
   }: {
     clip: string
     /** The selected notes. */
@@ -37,6 +38,8 @@
     say: (text: string) => void
     /** A key is done with the field: the keyboard goes back to the notes (to `focus` when given). */
     onleave: (focus?: Note) => void
+    /** The row's height while it shows, else 0: the roll adds what it takes beyond its room to the panel's minimum. */
+    height?: number
   } = $props()
 
   const { ui } = useStores()
@@ -55,6 +58,11 @@
     return value === null ? MIXED : fieldText(field, value, signature, nameOf)
   }
   const texts = $derived<Record<NoteField, string>>({ start: shown('start'), length: shown('length'), pitch: shown('pitch'), velocity: shown('velocity') })
+
+  // Not shown: no height to give.
+  $effect(() => {
+    if (!inspectorShown(notes.length, draft !== null, message !== null)) height = 0
+  })
 
   // Another clip: what was typed was for the notes of the first.
   $effect(() => {
@@ -149,8 +157,8 @@
   })
 </script>
 
-{#if notes.length > 0 || draft || message}
-  <div class="inspector" bind:this={group} role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector">
+{#if inspectorShown(notes.length, draft !== null, message !== null)}
+  <div class="inspector" bind:this={group} role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector" bind:offsetHeight={height}>
     <span class="title">{t('pianoRoll.inspectorTitle')}</span>
     {#each NOTE_FIELDS as field (field)}
       {@const typing = draft?.field === field}
@@ -165,6 +173,8 @@
           value={typing ? draft!.text : texts[field]}
           aria-label={mixed ? t('pianoRoll.inspectorMixed', { label: label(field) }) : label(field)}
           aria-invalid={invalid === field}
+          readonly={notes.length === 0 && !typing}
+          tabindex={notes.length === 0 && !typing ? -1 : 0}
           data-testid="roll-inspector-{field}"
           oninput={(event) => onInput(field, event.currentTarget.value)}
           onfocus={(event) => event.currentTarget.select()}
@@ -214,7 +224,7 @@
     font-family: var(--fk-font-mono);
     text-align: center;
   }
-  /* Fixed widths: a value or a selection never wraps the toolbar (the grid would move). */
+  /* Fixed widths: a value or a selection never wraps the row. */
   .start {
     width: 84px;
   }
@@ -227,6 +237,9 @@
   }
   .velocity {
     width: 40px;
+  }
+  input:read-only {
+    opacity: 0.45;
   }
   input[aria-invalid='true'] {
     outline: 2px solid var(--fk-danger);

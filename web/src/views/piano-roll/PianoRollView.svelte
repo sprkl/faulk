@@ -8,7 +8,7 @@
    */
   import { onDestroy, tick, untrack } from 'svelte'
   import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
-  import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
+  import { ROLL_INSPECTOR_ROOM, ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
   import type { Command, Note, Scale } from '../../lib/generated/protocol'
   import {
     addNotes,
@@ -1771,10 +1771,14 @@
 
   // The toolbar wraps by width and by font (#887): the panel's minimum grows by what it takes beyond its two rows, so an octave of rows always shows.
   let toolbarH = $state(0)
+  // The inspector's row wraps by width and by font too (#1086): what it takes beyond its room raises the minimum as well.
+  let inspectorH = $state(0)
   $effect(() => {
     // offsetHeight is rounded: a pixel of slack when the toolbar is taller than its room. Applied on the next frame, outside the observers' delivery (a resize caused in it ends in "ResizeObserver loop" errors).
     // No clip, no toolbar: the empty state asks nothing of the panel.
-    const extra = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const bar = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const row = edited && inspectorH > ROLL_INSPECTOR_ROOM ? inspectorH - ROLL_INSPECTOR_ROOM + 1 : 0
+    const extra = bar + row
     const frame = requestAnimationFrame(() => (ui.rollToolbarExtra = extra))
     return () => cancelAnimationFrame(frame)
   })
@@ -2612,6 +2616,7 @@
         apply={applyInspector}
         say={announce}
         onleave={leaveInspector}
+        bind:height={inspectorH}
       />
       <div class="corner"></div>
       <div
