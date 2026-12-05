@@ -4,13 +4,34 @@
 //! # Signal
 //!
 //! The classic Schroeder/Moorer network, in stereo. The two channels are summed to a mono
-//! input, delayed by the pre-delay, and fed to two banks of [`COMBS`] parallel feedback comb
-//! filters (one bank per channel, the right one [`SPREAD`] frames longer per comb, which
-//! decorrelates the two outputs into a wide image). Each comb has a one-pole low-pass in its
-//! feedback path (the damping: high frequencies die faster than low ones, like the air and the
-//! walls of a room). The bank's sum goes through [`ALLPASSES`] series all-pass filters that
-//! thicken the echo density. The output is `dry * (1 - mix) + wet * mix`; the dry signal is
-//! never touched.
+//! input, delayed by the pre-delay, and fed to one tank of `2 * COMBS` parallel feedback comb
+//! filters (two banks of [`COMBS`], the second [`SPREAD`] frames longer per comb, summed). Each
+//! comb has a one-pole low-pass in its feedback path (the damping: high frequencies die faster
+//! than low ones, like the air and the walls of a room). The tank feeds two chains of
+//! [`ALLPASSES`] series all-pass filters, one per channel, of different lengths: they thicken
+//! the echo density and decorrelate the two outputs into a wide image. The output is
+//! `dry * (1 - mix) + wet * mix`; the dry signal is never touched.
+//!
+//! The two channels share the tank because a feedback comb colours what it rings: its
+//! resonances stand tens of dB above its troughs, every `1 / delay` hertz. With one bank per
+//! channel (before #1089), a held chord whose partials fell on the resonances of one bank and
+//! between those of the other came out up to 12 dB louder on one side, during the note and in
+//! its tail; noise and impulses, spread over many resonances, stayed balanced. An all-pass
+//! passes every frequency at the same gain, so for a steady sound both outputs now have the
+//! same level whatever the notes; the chains differ only in phase, which keeps the image wide.
+//! The right chain's lengths ([`ALLPASS_LENGTHS_RIGHT`]) were chosen among prime lengths, on
+//! held chords, noise and impulses at several sizes and rates
+//! (`crates/engine/tests/it/reverb.rs`): the levels stay within 0.5 dB during a held note and
+//! 1 dB in its tail, the noise and impulse responses stay decorrelated, and the correlation of
+//! the two sides on held chords stays below the previous network's. Its total length stays
+//! close to the left one's: a much longer chain delays the low end of the tail on its side,
+//! which reads louder while the tail decays.
+//!
+//! What stays: the dry signal, added at `mix`, is coherent with the reverberation of a steady
+//! sound and adds to each side at another phase, so while a chord is held the mixed sides can
+//! still differ by a few dB (on the chords of the test, at most 2.9 dB at mix 0.45 and 2 dB at
+//! 0.25, against 4 dB and 1.5 dB with one bank per channel); the reverberation itself, and the
+//! tail once the dry sound has stopped, stay centred.
 //!
 //! # Size and decay
 //!
@@ -91,14 +112,19 @@ pub const MAX_PREDELAY_SECONDS: f32 = 0.2;
 /// Lengths of the lines at 44.1 kHz, in frames (scaled to the sample rate of the setup).
 const COMB_LENGTHS: [usize; COMBS] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASS_LENGTHS: [usize; ALLPASSES] = [556, 441, 341, 225];
-/// Frames added to every line of the right channel (at 44.1 kHz).
+/// Lengths of the right channel's all-passes at 44.1 kHz (the left one's are
+/// [`ALLPASS_LENGTHS`]): primes, so that no echo of one chain lands on an echo of the other.
+const ALLPASS_LENGTHS_RIGHT: [usize; ALLPASSES] = [509, 547, 433, 293];
+/// Frames added to every comb of the tank's second bank (at 44.1 kHz).
 const SPREAD: usize = 23;
 const REFERENCE_RATE: f32 = 44_100.0;
 /// Feedback of the all-pass filters.
 const ALLPASS_FEEDBACK: f32 = 0.5;
-/// Gain of the sum of the combs: `1 / sqrt(COMBS)`, so uncorrelated combs add up to the level
-/// of one.
+/// Gain of the sum of a bank of combs: `1 / sqrt(COMBS)`, so uncorrelated combs add up to the
+/// level of one.
 const WET_GAIN: f32 = 0.353_553_4;
+/// Gain of the sum of the tank's two banks: `1 / sqrt(2)`, for the same reason.
+const TANK_GAIN: f32 = core::f32::consts::FRAC_1_SQRT_2;
 /// Largest pole of the damping filter (at `damping` 1) at [`RATE_REFERENCE`].
 const DAMPING_POLE_MAX: f32 = 0.9;
 /// The sample rate the per-sample constants above are tuned for.
@@ -138,7 +164,7 @@ const LINES_BYTES: u64 = {
     }
     let mut i = 0;
     while i < ALLPASSES {
-        frames += scaled(ALLPASS_LENGTHS[i], rate) + scaled(ALLPASS_LENGTHS[i] + SPREAD, rate);
+        frames += scaled(ALLPASS_LENGTHS[i], rate) + scaled(ALLPASS_LENGTHS_RIGHT[i], rate);
         i += 1;
     }
     frames += (MAX_PREDELAY_SECONDS as f64 * rate) as usize + GUARD_FRAMES + 2;
@@ -303,7 +329,7 @@ struct Comb {
     input: f32,
 }
 
-/// One channel of the network.
+/// A bank of combs, half of the tank, and the all-pass chain of one output channel.
 #[derive(Debug)]
 struct Channel {
     combs: [Comb; COMBS],
@@ -311,15 +337,17 @@ struct Channel {
 }
 
 impl Channel {
-    fn new(rate: f32, extra: usize) -> Result<Self, MsgError> {
+    /// The combs `extra` frames longer than [`COMB_LENGTHS`], the all-passes of `allpasses`
+    /// (lengths at 44.1 kHz, scaled to `rate`).
+    fn new(rate: f32, extra: usize, allpasses: [usize; ALLPASSES]) -> Result<Self, MsgError> {
         let rate = f64::from(rate.min(MAX_SAMPLE_RATE));
-        let length = |base: usize| {
-            let frames = ((base + extra) as f64 * rate / f64::from(REFERENCE_RATE)).round();
+        let length = |frames_at_reference: usize| {
+            let frames = (frames_at_reference as f64 * rate / f64::from(REFERENCE_RATE)).round();
             (frames as usize).max(2)
         };
         let comb = |i: usize| -> Result<Comb, MsgError> {
             Ok(Comb {
-                line: Line::new(length(COMB_LENGTHS[i]))?,
+                line: Line::new(length(COMB_LENGTHS[i] + extra))?,
                 lowpass: 0.0,
                 gain: 0.0,
                 input: 0.0,
@@ -337,10 +365,10 @@ impl Channel {
             comb(7)?,
         ];
         let allpasses = [
-            Line::new(length(ALLPASS_LENGTHS[0]))?,
-            Line::new(length(ALLPASS_LENGTHS[1]))?,
-            Line::new(length(ALLPASS_LENGTHS[2]))?,
-            Line::new(length(ALLPASS_LENGTHS[3]))?,
+            Line::new(length(allpasses[0]))?,
+            Line::new(length(allpasses[1]))?,
+            Line::new(length(allpasses[2]))?,
+            Line::new(length(allpasses[3]))?,
         ];
         Ok(Self { combs, allpasses })
     }
@@ -363,8 +391,9 @@ impl Channel {
         }
     }
 
-    /// One frame of the network for the mono input `x`.
-    fn tick(&mut self, x: f32, pole: f32, age: u32) -> f32 {
+    /// One frame of the bank for the mono input `x`: the sum of its combs, scaled by
+    /// [`WET_GAIN`].
+    fn combs(&mut self, x: f32, pole: f32, age: u32) -> f32 {
         let mut sum = 0.0;
         for comb in &mut self.combs {
             let out = comb.line.oldest(age);
@@ -373,7 +402,11 @@ impl Channel {
             comb.line
                 .push(flush(x * comb.input + comb.lowpass * comb.gain));
         }
-        let mut y = sum * WET_GAIN;
+        sum * WET_GAIN
+    }
+
+    /// One frame of the all-pass chain for the tank's output `y`.
+    fn diffuse(&mut self, mut y: f32, age: u32) -> f32 {
         for line in &mut self.allpasses {
             let buffered = line.oldest(age);
             line.push(flush(y + buffered * ALLPASS_FEEDBACK));
@@ -435,8 +468,8 @@ impl Reverb {
             + GUARD_FRAMES;
         let mut reverb = Self {
             sample_rate,
-            left: Channel::new(sample_rate, 0)?,
-            right: Channel::new(sample_rate, SPREAD)?,
+            left: Channel::new(sample_rate, 0, ALLPASS_LENGTHS)?,
+            right: Channel::new(sample_rate, SPREAD, ALLPASS_LENGTHS_RIGHT)?,
             predelay: Line::new(predelay_frames)?,
             size: Smoother::new(default(SIZE)),
             damping: Smoother::new(default(DAMPING)),
@@ -565,8 +598,11 @@ impl Reverb {
                 } => self.tap(from) * from_gain + self.tap(to) * to_gain,
             };
 
-            let wet_l = self.left.tick(x, pole, self.age - 1);
-            let wet_r = self.right.tick(x, pole, self.age - 1);
+            // One tank for both channels (#1089), then each channel's all-passes.
+            let age = self.age - 1;
+            let tank = (self.left.combs(x, pole, age) + self.right.combs(x, pole, age)) * TANK_GAIN;
+            let wet_l = self.left.diffuse(tank, age);
+            let wet_r = self.right.diffuse(tank, age);
             *l = flush(dry_l * (1.0 - mix) + wet_l * mix);
             *r = flush(dry_r * (1.0 - mix) + wet_r * mix);
         }
