@@ -23,9 +23,9 @@
 //! held chords, noise and impulses at several sizes and rates
 //! (`crates/engine/tests/it/reverb.rs`): the levels stay within 0.5 dB during a held note and
 //! 1 dB in its tail, the noise and impulse responses stay decorrelated, and the correlation of
-//! the two sides on held chords stays below the previous network's. Its total length stays
-//! close to the left one's: a much longer chain delays the low end of the tail on its side,
-//! which reads louder while the tail decays.
+//! the two sides on held chords stays below the previous network's. Its total length is 14%
+//! above the left one's: a much longer chain delays the low end of the tail on its side, which
+//! reads louder while the tail decays.
 //!
 //! What stays: the dry signal, added at `mix`, is coherent with the reverberation of a steady
 //! sound and adds to each side at another phase, so while a chord is held the mixed sides can
@@ -113,7 +113,7 @@ pub const MAX_PREDELAY_SECONDS: f32 = 0.2;
 const COMB_LENGTHS: [usize; COMBS] = [1116, 1188, 1277, 1356, 1422, 1491, 1557, 1617];
 const ALLPASS_LENGTHS: [usize; ALLPASSES] = [556, 441, 341, 225];
 /// Lengths of the right channel's all-passes at 44.1 kHz (the left one's are
-/// [`ALLPASS_LENGTHS`]): primes, so that no echo of one chain lands on an echo of the other.
+/// [`ALLPASS_LENGTHS`]), chosen by measurement (see the module's Signal section).
 const ALLPASS_LENGTHS_RIGHT: [usize; ALLPASSES] = [509, 547, 433, 293];
 /// Frames added to every comb of the tank's second bank (at 44.1 kHz).
 const SPREAD: usize = 23;
