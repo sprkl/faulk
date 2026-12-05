@@ -11,9 +11,10 @@
 // applies the auto-fixable lint (eslint --fix) instead of only checking them, then goes on. Works in Git
 // Bash, PowerShell and on Linux. Exit code 0 when everything passed.
 //
-// Build cache: cargo builds into one directory shared by every checkout (CARGO_TARGET_DIR, default
-// %LOCALAPPDATA%\faulk-build\target, or $XDG_CACHE_HOME/faulk-build/target), emptied by --prune-cache
-// once it passes FAULK_BUILD_CACHE_MAX_GB (default 8; the script only warns on its own). FAULK_SHARED_TARGET=0 keeps the checkout's own target/.
+// Build cache: cargo builds into a directory of this checkout alone outside the tree (CARGO_TARGET_DIR, default
+// %LOCALAPPDATA%\faulk-build\target-<hash of the root path>, or $XDG_CACHE_HOME/faulk-build/target-<hash>; #1115: never shared
+// between two trees), emptied by --prune-cache; the script warns once the caches together pass FAULK_BUILD_CACHE_MAX_GB
+// (default 8) and never deletes on its own. FAULK_SHARED_TARGET=0 keeps the checkout's own target/.
 import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -99,18 +100,21 @@ function setupBuildCache(env) {
     if (flag('--prune-cache')) console.log('--prune-cache ignored: CARGO_TARGET_DIR is yours, or FAULK_SHARED_TARGET=0 (the shared build cache is not in use)')
     return ''
   }
-  const dir = sharedTargetDir(process.env, process.platform, homedir())
+  // One directory per tree (#1115): a worktree never reads an artifact built from another tree's sources.
+  const dir = sharedTargetDir(process.env, process.platform, homedir(), root)
   if (!dir) return ''
   env.CARGO_TARGET_DIR = dir
-  // Emptied only on request: another checkout's cargo may be writing into it right now.
+  // Emptied only on request, and only this tree's directory: it is never written by another tree's cargo.
   if (flag('--prune-cache')) {
     rmSync(dir, { recursive: true, force: true })
-    console.log(`build cache emptied: ${dir}`)
+    console.log(`build cache of this tree emptied: ${dir}`)
     return ''
   }
+  // The bound covers every tree's directory (their parent): the script never deletes the others.
+  const all = dirname(dir)
   const limit = (Number(process.env.FAULK_BUILD_CACHE_MAX_GB) || 8) * 1024 ** 3
-  if (existsSync(dir) && dirSizeUpTo(dir, limit) > limit) {
-    return `WARNING: the build cache is above ${limit / 1024 ** 3} GB (${dir}). When no other build is running: node scripts/agent/verify.mjs --prune-cache`
+  if (existsSync(all) && dirSizeUpTo(all, limit) > limit) {
+    return `WARNING: the build caches are above ${limit / 1024 ** 3} GB (${all}). Empty this tree's with node scripts/agent/verify.mjs --prune-cache; the directories of removed worktrees can be deleted by hand`
   }
   return ''
 }

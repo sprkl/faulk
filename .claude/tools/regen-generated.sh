@@ -26,7 +26,7 @@ if [ -z "${CARGO_TARGET_DIR:-}" ] && [ "${FAULK_SHARED_TARGET:-}" != 0 ]; then
     import { homedir } from 'node:os'
     import { pathToFileURL } from 'node:url'
     const { sharedTargetDir } = await import(pathToFileURL(process.argv[1]).href)
-    console.log(sharedTargetDir(process.env, process.platform, homedir()) ?? '')" "$root/scripts/agent/verify-core.mjs")
+    console.log(sharedTargetDir(process.env, process.platform, homedir(), process.argv[2] + '#regen') ?? '')" "$root/scripts/agent/verify-core.mjs" "$root")
   if [ -n "$CARGO_TARGET_DIR" ]; then export CARGO_TARGET_DIR; else unset CARGO_TARGET_DIR; fi
 fi
 export CARGO_INCREMENTAL=${CARGO_INCREMENTAL:-0}

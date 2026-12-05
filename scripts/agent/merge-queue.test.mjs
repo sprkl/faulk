@@ -467,7 +467,7 @@ test('regen-generated builds into the shared target directory when CARGO_TARGET_
     const r = w.run('regen-generated.sh', '7')
     assert.equal(r.status, 0, r.stdout + r.stderr)
     const line = w.logText().split('\n').find((l) => l.startsWith('target|'))
-    assert.match(line, /faulk-build[\\/]target$/)
+    assert.match(line, /faulk-build[\\/]target-[0-9a-f]{12}$/)
     assert.ok(line.includes('cache'), line)
   } finally {
     w.done()
