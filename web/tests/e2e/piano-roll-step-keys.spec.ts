@@ -84,6 +84,12 @@ test('step entry: Shift accents a note, [ and ] move the writing velocity, Shift
   await expect(roll(page)).toHaveAttribute('data-note-count', '5')
   expect((await sorted(page)).at(-1)!.length).not.toBe(base)
 
+  // Writing again over a step already written, at another velocity, does not stack a second note on it.
+  await page.getByTestId('roll-cursor').press('Home')
+  await page.keyboard.press('KeyA')
+  await expect(said(page)).toContainText('No room')
+  await expect(roll(page)).toHaveAttribute('data-note-count', '5')
+
   // The ends of the list are said, not passed.
   for (let i = 0; i < 12; i++) await page.keyboard.press('Shift+BracketLeft')
   await expect(said(page)).toContainText('already at its shortest')

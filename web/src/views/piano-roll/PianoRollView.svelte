@@ -1172,7 +1172,7 @@
     // Shift: the writing velocity raised by an accent, for this note only (#1097).
     const velocity = accent ? accentVelocity(drawVelocity) : drawVelocity
     const note = drawnNote(start, null, pitch, velocity, null, nextLength, clipLength)
-    if (!note || !fits(note, clipLength) || notes.some((n) => noteKey(n) === noteKey(note))) return announce(t('pianoRoll.saidNoRoom'))
+    if (!note || !fits(note, clipLength) || notes.some((n) => n.start === note.start && n.pitch === note.pitch)) return announce(t('pianoRoll.saidNoRoom'))
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return

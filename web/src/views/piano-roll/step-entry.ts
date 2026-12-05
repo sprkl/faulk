@@ -12,7 +12,7 @@
  * - Shift + a letter writes the note accented (#1097): the writing velocity raised by `ACCENT_BOOST`, that one note only;
  * - "[" and "]" (BracketLeft, BracketRight) lower and raise the writing velocity by `VELOCITY_STEP`; Shift + "[" and "]"
  *   (so "{" and "}") take the previous and the next length of the toolbar's "Length" list (#1097). None is a note, a
- *   shortcut, "+" or "-" (the zoom) or the help.
+ *   shortcut, "+" or "-" (the zoom) or the help (the zoom reads the character: on some layouts "+" sits on a bracket key, which the zoom and these keys then share).
  */
 import type { Note } from '../../lib/generated/protocol'
 import { noteForKey } from '../../lib/keyboard'
