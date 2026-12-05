@@ -35,7 +35,18 @@
   import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
   import { isScrollKey, isScrollWheel, pageTo, sideOf } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
-  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
+  import {
+    generateShortcut,
+    isQuantizeKey,
+    isTextTarget,
+    noteForKey,
+    placementShortcut,
+    playsNote,
+    QUANTIZE_CODE,
+    repeatShortcut,
+    selectBarShortcut,
+    selectChordShortcut,
+  } from '../../lib/keyboard'
   import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
@@ -124,6 +135,7 @@
     type Rect,
   } from './roll'
   import { liveTick, playheadIn, settle } from './playhead'
+  import { cameBack, selectBars, startingAt, type BarPick } from './select-time'
   import Surface from './Surface.svelte'
   import { boardNotes, setBoard } from './clipboard'
 
@@ -509,6 +521,7 @@
     openedFor = id
     untrack(() => {
       picked = new Set()
+      barPick = null
       gesture = null
       scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
@@ -771,6 +784,12 @@
     } else if (target === document.body && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
+    } else if (target === document.body && selectBarShortcut(event)) {
+      event.preventDefault()
+      selectBarAt(target)
+    } else if (target === document.body && selectChordShortcut(event)) {
+      event.preventDefault()
+      selectChordAt(target)
     } else if (editShortcut(event)) event.preventDefault()
   }
 
@@ -823,6 +842,60 @@
       if (itemsHadFocus) void keepItemsFocus()
     })
   })
+  // An undo or a redo gives the notes it brings back as the selection (#1098, #253): a note has no identity but its values, so
+  // the selection of what it undid (a note moved, a note deleted) would otherwise be lost with the old values.
+  let notesSeen = untrack(() => ({ clip: edited?.id ?? null, notes }))
+  let historyHandled = untrack(() => ui.historySaid.n)
+  $effect(() => {
+    const now = notes
+    const clip = edited?.id ?? null
+    const said = ui.historySaid.n
+    untrack(() => {
+      const before = notesSeen
+      notesSeen = { clip, notes: now }
+      if (said === historyHandled) return
+      historyHandled = said
+      if (before.clip !== clip || before.notes === now) return
+      const back = cameBack(before.notes, now)
+      if (back.length === 0) return
+      picked = new Set(back.map(noteKey))
+      barPick = null
+    })
+  })
+
+  // --- selecting by time (#1098) -----------------------------------------------------------------------------------
+  /** What the last selection by bar left, so that the next press adds the following bar (see `selectBars`). */
+  let barPick: BarPick | null = null
+  /** Where a selection by time reads from: the focused note, the free cursor, else the first selected note, else the cursor. */
+  function timeAnchor(target: EventTarget | null): number {
+    const element = target instanceof Element ? target : null
+    const key = element?.closest<HTMLElement>('[data-note]')?.dataset.note
+    const focused = key !== undefined ? notes.find((n) => noteKey(n) === key) : undefined
+    if (focused) return focused.start
+    if (element?.closest('[data-cursor]') || chosenNotes.length === 0) return cursorPos.tick
+    return chosenNotes[0]!.start
+  }
+  /** Says the size of a selection by time: its count, or that nothing starts there. */
+  function saySelected(n: number, none: 'pianoRoll.saidNoNoteBar' | 'pianoRoll.saidNoNoteHere') {
+    announce(n === 0 ? t(none) : n === 1 ? t('pianoRoll.saidSelectedOne') : t('pianoRoll.saidSelectedMany', { n }))
+  }
+  /** Alt+R: the notes that start in the bar of the anchor; again, with the next bar too. */
+  function selectBarAt(target: EventTarget | null) {
+    if (!edited) return
+    const result = selectBars(notes, bar, totalBars, timeAnchor(target), picked, barPick)
+    barPick = result.pick
+    picked = new Set(result.keys)
+    saySelected(result.keys.length, 'pianoRoll.saidNoNoteBar')
+  }
+  /** Alt+C: the notes that start at the instant of the anchor, the chord. */
+  function selectChordAt(target: EventTarget | null) {
+    if (!edited) return
+    const keys = startingAt(notes, timeAnchor(target)).map(noteKey)
+    barPick = null
+    picked = new Set(keys)
+    saySelected(keys.length, 'pianoRoll.saidNoNoteHere')
+  }
+
   /** Whether the keyboard was last in the notes' grid (a focus that leaves it for another element clears it; a removed cell does not). */
   let itemsHadFocus = false
   /** An undo or a redo can take away the focused note (its key holds its values): the focus goes back to the grid's tab stop. */
@@ -1832,6 +1905,13 @@
    * From a note's cell outside the selection, that note alone, as Alt+arrows do.
    */
   function onRollKeyDown(event: KeyboardEvent) {
+    if (selectBarShortcut(event) || selectChordShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (selectBarShortcut(event)) selectBarAt(event.target)
+      else selectChordAt(event.target)
+      return
+    }
     if (generateShortcut(event)) {
       event.preventDefault()
       event.stopPropagation()

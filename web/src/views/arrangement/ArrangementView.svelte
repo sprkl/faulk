@@ -739,7 +739,16 @@
   /** The tick the playhead stands on: a jump not reported yet, else the report's, else the start. */
   const headTick = () => Math.max(0, jumpedTo ?? shownTick ?? 0)
   function addMarkerHere() {
-    run(addMarker(barFloorOf(meter, headTick())))
+    void placeMarker(barFloorOf(meter, headTick()))
+  }
+  /** Adds a marker at a tick, says its name and where it stands (#1082). Returns the new marker's id (the caller puts the keyboard on it), or null when refused. */
+  function placeMarker(at: number): string | null {
+    const before = new Set(markers.map((m) => m.id))
+    if (!run(addMarker(at))) return null
+    const added = markers.find((m) => !before.has(m.id))
+    const where = barBeat(at)
+    if (added) announce(t(where.beat === 1 ? 'arrangement.saidMarkerPlaced' : 'arrangement.saidMarkerPlacedBeat', { name: added.name, ...where }))
+    return added?.id ?? null
   }
   /** Puts the playhead on a tick (`transport.seek`); the next marker jump starts from there even before the engine reports it. */
   function placeHead(tick: number) {
@@ -816,7 +825,9 @@
   /** Removes a marker from its key or its menu: the keyboard goes to the neighbouring marker, else to the time grid. */
   function removeMarkerFocused(marker: MarkerView) {
     const next = neighbourMarker(marker)
-    if (run(deleteMarker(marker.id))) void focusMarker(next)
+    if (!run(deleteMarker(marker.id))) return
+    announce(t('arrangement.saidMarkerRemoved', { name: marker.name }))
+    void focusMarker(next)
   }
   /** Puts the playhead on a marker, as a click on it does. */
   function goToMarker(marker: MarkerView) {
@@ -1033,10 +1044,8 @@
           label: t('arrangement.addMarkerHere'),
           detail: positionText(t, meter, at),
           run: () => {
-            const before = new Set(markers.map((m) => m.id))
-            if (!run(addMarker(at))) return
-            announce(t('arrangement.saidMarkerAdded', barBeat(at)))
-            void focusMarker(markers.find((m) => !before.has(m.id))?.id ?? null)
+            const id = placeMarker(at)
+            if (id !== null) void focusMarker(id)
           },
         },
         {

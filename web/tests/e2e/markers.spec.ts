@@ -62,6 +62,7 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   // Alt+K adds one at the playhead's bar.
   await page.keyboard.press('Alt+K')
   await expect.poll(() => markerNames(page)).toEqual(['Section 1@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
+  await expect(page.getByTestId('arr-said')).toHaveText(/^Marker Section 2 placed at bar 9/)
 
   // Double-click renames in place; Delete removes; undo brings it back. The whole song first: every marker in sight.
   await page.getByTestId('arr-fit-song').click()
@@ -72,6 +73,7 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   await page.getByTestId('arr-marker').filter({ hasText: 'Section 2' }).focus()
   await page.keyboard.press('Delete')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Chorus@17'])
+  await expect(page.getByTestId('arr-said')).toHaveText(/^Marker Section 2 deleted/)
   await page.keyboard.press('Control+z')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
 
