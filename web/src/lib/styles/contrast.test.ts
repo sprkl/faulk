@@ -91,6 +91,20 @@ describe.each(Object.entries(THEMES))('the %s palette (#687)', (_, t) => {
       for (const bg of ['--fk-bg', '--fk-surface']) expect(ratio(v(fg), v(bg)), `${fg} on ${bg}`).toBeGreaterThanOrEqual(3)
   })
 
+  it('draws the on-screen piano (#1103): edges 3:1 on the page, a lit key 3:1 on the same key unlit, letters 4.5:1', () => {
+    for (const bg of ['--fk-bg', '--fk-surface']) expect(ratio(v('--fk-key-edge'), v(bg)), `key edge on ${bg}`).toBeGreaterThanOrEqual(3)
+    for (const [key, ink, lit, litInk] of [
+      ['--fk-key-white', '--fk-key-white-ink', '--fk-key-lit', '--fk-key-lit-ink'],
+      ['--fk-key-black', '--fk-key-black-ink', '--fk-key-lit-black', '--fk-key-lit-black-ink'],
+    ] as const) {
+      expect(ratio(v(lit), v(key)), `${lit} on ${key}`).toBeGreaterThanOrEqual(3)
+      expect(ratio(v(ink), v(key)), `${ink} on ${key}`).toBeGreaterThanOrEqual(4.5)
+      expect(ratio(v(litInk), v(lit)), `${litInk} on ${lit}`).toBeGreaterThanOrEqual(4.5)
+    }
+    // The black keys stand out from the white ones they sit on.
+    expect(ratio(v('--fk-key-black'), v('--fk-key-white'))).toBeGreaterThanOrEqual(3)
+  })
+
   it('draws each of the 16 track hues as lines and notes at 3:1 on the background and on a clip', () => {
     const shade = parseFloat(v('--fk-track-shade')) / 100
     const colors = { text: v('--fk-text'), trackShade: shade, bg: v('--fk-bg') }
