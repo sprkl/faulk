@@ -56,6 +56,46 @@ describe('the export dialog’s limiter warning', () => {
   })
 })
 
+/** Stores with the export dialog open on its options, with a mix state and names to offer. */
+function optionsWith(mix: { muted: string[]; soloed: string[] }, fileName: string, lang: 'en' | 'fr' = 'en'): string {
+  const stores = createStores(DEFAULT_VIEW, DEFAULT_PANEL)
+  stores.ui.lang = lang
+  const exporter = stores.audioExport
+  Object.defineProperty(exporter, 'mix', { get: () => mix })
+  Object.defineProperty(exporter, 'hasContent', { get: () => true })
+  exporter.open = true
+  exporter.choices.fileName = fileName
+  return render(ExportDialog, { context: storesContext(stores) }).body
+}
+
+describe('the export dialog’s mutes, solos and final name (#1083)', () => {
+  it('says nothing when no track is muted or soloed and the name is kept as typed', () => {
+    const b = optionsWith({ muted: [], soloed: [] }, 'essais-arp-15-18')
+    expect(b).not.toContain('data-testid="export-muted"')
+    expect(b).not.toContain('data-testid="export-solo"')
+    expect(b).not.toContain('data-testid="export-final-name"')
+  })
+
+  it('says the muted tracks, one then several', () => {
+    expect(optionsWith({ muted: ['Lead'], soloed: [] }, 'a')).toContain('1 track is muted: Lead. The export takes it into account.')
+    expect(optionsWith({ muted: ['Lead', 'Pad'], soloed: [] }, 'a')).toContain('2 tracks are muted: Lead, Pad.')
+    expect(optionsWith({ muted: ['Lead'], soloed: [] }, 'a', 'fr')).toContain('1 piste coupée : Lead. L’export en tient compte.')
+    expect(optionsWith({ muted: ['Lead', 'Pad'], soloed: [] }, 'a', 'fr')).toContain('2 pistes coupées : Lead, Pad.')
+  })
+
+  it('says the soloed tracks, and both lines when both exist', () => {
+    const b = optionsWith({ muted: ['Lead'], soloed: ['Bass', 'Drums'] }, 'a')
+    expect(b).toContain('Solo: Bass, Drums. Only these tracks are exported.')
+    expect(b).toContain('data-testid="export-muted"')
+    expect(optionsWith({ muted: [], soloed: ['Basse'] }, 'a', 'fr')).toContain('Solo : Basse. Seules ces pistes sont exportées.')
+  })
+
+  it('shows the name the file will have when a character is replaced', () => {
+    expect(optionsWith({ muted: [], soloed: [] }, 'essais/arp 15:18')).toContain('Will be saved as essais-arp 15-18.wav')
+    expect(optionsWith({ muted: [], soloed: [] }, 'essais/arp', 'fr')).toContain('Sera enregistré sous essais-arp.wav')
+  })
+})
+
 describe('the export dialog’s unread audio files (#647)', () => {
   it('names the files whose clips are silent, and says nothing when every file was read', () => {
     const stores = doneWith(0)

@@ -2423,7 +2423,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
-        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -2437,7 +2437,7 @@
         {
           id: 'more-fold-lanes',
           label: t('automation.menu.foldAll'),
-          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length === 0,
           separator: true,
           run: foldLanesAll,
@@ -2445,7 +2445,7 @@
         {
           id: 'more-open-lanes',
           label: t('automation.menu.openAll'),
-          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length > 0 || closedLanes.size === 0,
           run: openLanesAgain,
         },
@@ -2453,14 +2453,14 @@
         {
           id: 'more-fold-all',
           label: t('tracks.menu.foldAll'),
-          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: entries.every((e) => folded.has(e.id)),
           run: () => foldAll(stores, true),
         },
         {
           id: 'more-unfold-all',
           label: t('tracks.menu.unfoldAll'),
-          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: !entries.some((e) => folded.has(e.id)),
           run: () => foldAll(stores, false),
         },

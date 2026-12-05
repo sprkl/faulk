@@ -121,6 +121,10 @@ export const shortcuts = defineFeature(
     'shortcut.stepRest': 'In step entry: a rest, the cursor moves on without writing ({rest})',
     'shortcut.stepLengthen': 'In step entry: lengthen the last step by the note length chosen in the toolbar, whatever the snap ({lengthen})',
     'shortcut.stepBack': 'In step entry: remove the last step written and put the cursor back (instead of removing the selection)',
+    'shortcut.stepAccent': 'In step entry: Shift + a letter writes that note accented: the writing velocity plus 20, between 100 and 127',
+    'shortcut.stepVelocity': 'In step entry: lower ({velDown}) or raise ({velUp}) the writing velocity by 10, the toolbar’s field follows; the value is said',
+    'shortcut.stepLength':
+      'In step entry: Shift + {velDown} or Shift + {velUp} take the previous or the next note length of the toolbar’s Length list; the value is said',
     'shortcut.gridMove': 'Move between cells',
     'shortcut.gridCopy': 'Copy a clip, then paste it into an empty cell',
     'shortcut.sliderStep': 'Move a focused knob or fader',
@@ -263,6 +267,11 @@ export const shortcuts = defineFeature(
     'shortcut.stepLengthen':
       'En saisie pas à pas : allonger le dernier pas de la longueur de note choisie dans la barre d’outils, quel que soit le magnétisme ({lengthen})',
     'shortcut.stepBack': 'En saisie pas à pas : supprimer le dernier pas écrit et ramener le curseur (au lieu de supprimer la sélection)',
+    'shortcut.stepAccent': 'En saisie pas à pas : Maj + une lettre écrit cette note accentuée : la vélocité d’écriture plus 20, entre 100 et 127',
+    'shortcut.stepVelocity':
+      'En saisie pas à pas : baisser ({velDown}) ou monter ({velUp}) la vélocité d’écriture de 10, le champ de la barre d’outils suit ; la valeur est annoncée',
+    'shortcut.stepLength':
+      'En saisie pas à pas : Maj + {velDown} ou Maj + {velUp} prennent la longueur de note précédente ou suivante de la liste Longueur de la barre d’outils ; la valeur est annoncée',
     'shortcut.gridMove': 'Passer d’une cellule à l’autre',
     'shortcut.gridCopy': 'Copier un clip, puis le coller dans une cellule vide',
     'shortcut.sliderStep': 'Déplacer un bouton ou un fader qui a le focus',

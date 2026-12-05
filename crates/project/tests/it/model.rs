@@ -453,6 +453,19 @@ fn the_session_is_kept_apart_from_the_project() {
         ..SessionState::default()
     };
     assert!(text(&named).contains(r#""export_name":"Mix 2""#));
+    // Neither the second name nor the range is written while there is none (#1083).
+    assert!(!text(&named).contains("export_name_before") && !text(&named).contains("export_range"));
+    let ranged = SessionState {
+        export_name_before: Some("Mix".into()),
+        export_range: Some(project::ExportRange {
+            region: project::ExportRangeKind::Loop,
+            from_bar: None,
+            to_bar: None,
+        }),
+        ..named
+    };
+    assert!(text(&ranged).contains(r#""export_name_before":"Mix""#));
+    assert!(text(&ranged).contains(r#""export_range":{"region":"loop"}"#));
     // A session saved before arming existed still loads, with nothing armed.
     let old = r#"{"selected_track":null,"solo":[],"midi_input":null}"#;
     assert_eq!(

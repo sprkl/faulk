@@ -589,6 +589,143 @@ test.describe('with the dispatcher hook (dev server)', () => {
     expect(seen.errors).toEqual([])
   })
 
+  test('the dialog says the muted tracks and the final name, says how long the file will be, and reopens on the last range with the last two names (#1083)', async ({
+    page,
+  }) => {
+    test.setTimeout(180_000)
+    const seen = watch(page)
+    await simulateSavePicker(page)
+    await makeSong(page, 8)
+    test.skip(
+      (await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function',
+      'the dispatcher hook exists in the dev server only',
+    )
+    await openDialog(page)
+    // Nothing muted: no line. A name with nothing to replace: no final name.
+    await expect(page.getByTestId('export-muted')).toHaveCount(0)
+    await expect(page.getByTestId('export-solo')).toHaveCount(0)
+    await expect(page.getByTestId('export-final-name')).toHaveCount(0)
+    // Eight bars at the default tempo: the length is said before the click.
+    await expect(page.getByTestId('export-length')).toContainText(/about \d+:\d\d/)
+    await page.getByTestId('export-cancel').click()
+
+    // A muted track is said, with its name (the render following the mutes is the measure's own test).
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __faulkRun: (c: unknown) => void
+        __faulkView: () => { project: { tracks: Record<string, unknown> } }
+      }
+      w.__faulkRun({ type: 'mixer.set_mute', track: Object.keys(w.__faulkView().project.tracks)[0], mute: true })
+    })
+    await openDialog(page)
+    await expect(page.getByTestId('export-muted')).toContainText('1 track is muted')
+    await expect(page.getByTestId('export-muted')).toContainText('The export takes it into account.')
+    await page.getByTestId('export-file-name').fill('essais/arp 15:18')
+    await expect(page.getByTestId('export-final-name')).toHaveText('Will be saved as essais-arp 15-18.wav')
+    await page.getByTestId('export-cancel').click()
+    await page.evaluate(() => {
+      const w = window as unknown as { __faulkRun: (c: unknown) => void; __faulkView: () => { project: { tracks: Record<string, unknown> } } }
+      w.__faulkRun({ type: 'mixer.set_mute', track: Object.keys(w.__faulkView().project.tracks)[0], mute: false })
+    })
+
+    // A try-out of four bars, then the song, then the try-out's range again.
+    await openDialog(page)
+    await page.getByTestId('export-bars').check()
+    await page.getByTestId('export-from-bar').fill('5')
+    await page.getByTestId('export-to-bar').fill('8')
+    await page.getByTestId('export-file-name').fill('essai-nappe-bloom')
+    await page.getByTestId('export-start').click()
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+    await page.getByTestId('export-close').click()
+    await openDialog(page)
+    // The range is the last one chosen, with the try-out's own name (typed once); the song's names are not touched.
+    await expect(page.getByTestId('export-bars')).toBeChecked()
+    await expect(page.getByTestId('export-from-bar')).toHaveValue('5')
+    await expect(page.getByTestId('export-to-bar')).toHaveValue('8')
+    await expect(page.getByTestId('export-file-name')).toHaveValue('essai-nappe-bloom')
+    await page.getByTestId('export-song').check()
+    // The untouched try-out name gave way to the song's.
+    await expect(page.getByTestId('export-file-name')).not.toHaveValue('essai-nappe-bloom')
+    await page.getByTestId('export-file-name').fill('Ricochet')
+    await page.getByTestId('export-start').click()
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+    await page.getByTestId('export-close').click()
+    await openDialog(page)
+    await expect(page.getByTestId('export-song')).toBeChecked()
+    await page.getByTestId('export-file-name').fill('Ricochet - sans lead')
+    await page.getByTestId('export-start').click()
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+    await page.getByTestId('export-close').click()
+    // The two last names, one click each.
+    await openDialog(page)
+    await expect(page.getByTestId('export-file-name')).toHaveValue('Ricochet - sans lead')
+    await expect(page.getByTestId('export-recent-name')).toHaveText(['Ricochet - sans lead', 'Ricochet'])
+    await page.getByTestId('export-recent-name').nth(1).click()
+    await expect(page.getByTestId('export-file-name')).toHaveValue('Ricochet')
+    expect(seen.errors).toEqual([])
+  })
+
+  test('a file dialog closed without a choice says nothing was saved (#1083)', async ({ page }) => {
+    const seen = watch(page)
+    await page.addInitScript(() => {
+      ;(window as unknown as { showSaveFilePicker: () => Promise<never> }).showSaveFilePicker = () =>
+        Promise.reject(new DOMException('The user aborted a request.', 'AbortError'))
+    })
+    await makeSong(page)
+    await openDialog(page)
+    await page.getByTestId('export-start').click()
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'options')
+    await expect(page.getByTestId('export-notice')).toHaveText('Nothing was saved.')
+    expect(seen.errors).toEqual([])
+  })
+
+  test('after a limited export, one button lowers the master by what the limiter took and exports again (#1083)', async ({ page }) => {
+    test.setTimeout(180_000)
+    const seen = watch(page)
+    await simulateSavePicker(page)
+    await makeSong(page)
+    test.skip(
+      (await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function',
+      'the dispatcher hook exists in the dev server only',
+    )
+    await page.evaluate(() => {
+      const w = window as unknown as {
+        __faulkRun: (c: unknown) => void
+        __faulkView: () => { project: { tracks: Record<string, { clips: Record<string, unknown> }> } }
+      }
+      const track = Object.keys(w.__faulkView().project.tracks)[0]
+      w.__faulkRun({ type: 'mixer.set_master_volume', gain_db: 6 })
+      w.__faulkRun({ type: 'mixer.set_volume', track, gain_db: 6 })
+      const clip = Object.keys(w.__faulkView().project.tracks[track].clips)[0]
+      const notes = []
+      for (let copy = 0; copy < 3; copy++)
+        for (const [start, pitch] of [
+          [20, 57],
+          [980, 60],
+          [1940, 64],
+          [2900, 69],
+        ])
+          notes.push({ start, pitch, length: 720, velocity: 127, cents: 0, chance: 100, repeat: 1 })
+      w.__faulkRun({ type: 'clip.notes.add', clip, notes })
+    })
+    await openDialog(page)
+    await page.getByTestId('export-start').click()
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+    const button = page.getByTestId('export-lower-master')
+    await expect(button).toBeVisible()
+    const down = Number(/by (\d+) dB/.exec((await button.textContent()) ?? '')?.[1])
+    expect(down).toBeGreaterThanOrEqual(1)
+    await button.click()
+    await expect.poll(async () => (await suggested(page)).length).toBe(2)
+    await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
+    const master = await page.evaluate(
+      () => (window as unknown as { __faulkView: () => { project: { master: { gain_db: number } } } }).__faulkView().project.master.gain_db,
+    )
+    expect(master).toBe(6 - down)
+    expect((await suggested(page)).length).toBe(2)
+    expect(seen.errors).toEqual([])
+  })
+
   test('an imported WAV placed in the arrangement is in the file, at the level it plays (#647)', async ({ page }) => {
     test.setTimeout(180_000)
     const seen = watch(page)

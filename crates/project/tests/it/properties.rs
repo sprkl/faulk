@@ -41,6 +41,9 @@ proptest! {
             folded: all.iter().step_by(3).cloned().collect(),
             solo: all.into_iter().collect(),
             export_name: input.clone().filter(|n| project::is_export_name(n)),
+            export_name_before: None,
+            export_bars_name: None,
+            export_range: None,
             midi_input: input,
             snap: project::SnapSettings {
                 arrangement: project::SnapSetting::Off,
