@@ -1311,8 +1311,7 @@ describe("SessionStart: the PO cron reminder (#1135)", () => {
   it("still records the session's baseline", () => {
     const root = makeRepo();
     startSession(root);
-    toolCall(root, "s1", () => writeCode(root));
-    assert.equal(stop(root).decision, "block");
+    assert.equal(existsSync(qa(root, "sessions", "s1", `baseline-${rootIdOf(root)}.json`)), true);
   });
 
   it("stays quiet for a subagent", () => {

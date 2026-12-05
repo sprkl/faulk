@@ -16,7 +16,7 @@ The trigger is a `CronCreate` job: `cron: "23 8 * * *"`, `recurring: true`. That
 1. runs `CronList`;
 2. if no job's prompt starts with the marker `Daily product-owner run.`, runs `CronCreate` with the prompt below. Keep that first sentence unchanged when editing the prompt; if the rest of the prompt changes, delete the old job (`CronDelete`) before creating the new one, or the PO runs twice a day.
 
-A session that lives past 30 days loses the job: re-arm it from the 28th day. If the lead's session opens after 08:23 and `<main checkout>/.qa/po-run-<date>/` does not exist for today, run it once at once (catch-up). Before every run, skip it if that folder already exists or the latest comment of #362 is dated today (two sessions, or a re-arm after a compact, must not start a second run).
+A session that lives past 30 days loses the job: note the day it was armed in the cron job's own session and re-arm it on the 28th day (no hook fires mid-session, so this rests on the lead). If the lead's session opens after 08:23 and `<main checkout>/.qa/po-run-<date>/` does not exist for today, run it once at once (catch-up). Before every run, skip it if that folder already exists or the latest comment of #362 is dated today; otherwise the lead creates the folder itself first, which claims the day, then launches the agent (two sessions with two crons, or a re-arm after a compact, must not start a second run). Only one lead session should hold the cron: in a second open session, do not re-arm.
 
 The `SessionStart` hook (`scripts/agent-qa/session-start.mjs`) reminds the lead of this at the start of each session. Scheduled cloud agents do not fit: the PO builds `develop` locally, in the main checkout's environment.
 
