@@ -3,7 +3,7 @@
  * (#494) instead of playing live. The pure part: which key means what, and the bookkeeping of the steps written
  * (so that Backspace and the lengthen key know what the last step was). The view sends the commands.
  *
- * Keys, all by position (`KeyboardEvent.code`) so the layout does not matter, none a note, none a shortcut already:
+ * Keys, all by position (`KeyboardEvent.code`) so the layout does not matter (Alt+E, the mode's switch, follows the character instead: `mnemonicCode`), none a note, none a shortcut already:
  * - the letters of musical typing write a note at the cursor, of the toolbar's length; the cursor advances by that
  *   length when the last letter held is released, so letters held together are a chord on one step;
  * - Period (".") is a rest: the cursor advances, nothing is written;
@@ -15,7 +15,7 @@
  *   shortcut, "+" or "-" (the zoom) or the help; where "+" sits on a bracket key (German layout) the mode wins over the zoom (`beforeZoom`).
  */
 import type { Note } from '../../lib/generated/protocol'
-import { noteForKey } from '../../lib/keyboard'
+import { mnemonicCode, noteForKey } from '../../lib/keyboard'
 import { beatTicks, type Signature } from '../transport/time'
 import { DRAW_LENGTHS, MAX_VELOCITY, MIN_VELOCITY, stepLengths, writeLength, type Change, type DrawLength } from './roll'
 
@@ -23,8 +23,6 @@ import { DRAW_LENGTHS, MAX_VELOCITY, MIN_VELOCITY, stepLengths, writeLength, typ
 export const REST_CODE = 'Period'
 /** The lengthen key: Comma by position. */
 export const LENGTHEN_CODE = 'Comma'
-/** The key that switches the mode on and off: Alt+E, by position (never bare: E plays a note). */
-export const STEP_ENTRY_CODE = 'KeyE'
 
 /** The velocity keys, by position: "[" lowers and "]" raises the writing velocity (with Shift: the previous and the next length). */
 export const VELOCITY_DOWN_CODE = 'BracketLeft'
@@ -77,9 +75,9 @@ export function neighbourLength(current: number, bar: number, direction: -1 | 1)
   return found?.id ?? null
 }
 
-/** Alt+E: the mode's switch. No repeat; the caller leaves text fields out. */
+/** Alt+E (the key that types E on the user's layout, never bare: E plays a note): the mode's switch. No repeat; the caller leaves text fields out. */
 export function isStepEntryToggle(event: KeyFacts): boolean {
-  return event.code === STEP_ENTRY_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat
+  return event.code === mnemonicCode('E') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat
 }
 
 /** One step written: where it began, how far it goes, and the notes it holds (none for a rest). */
