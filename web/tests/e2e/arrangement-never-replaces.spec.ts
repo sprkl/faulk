@@ -159,9 +159,9 @@ test('Alt+Left, Alt+Right and Repeat until refuse to cut a neighbour and name it
   await expect(cell).toHaveAttribute('aria-label', /bar 5 beat 2 to 5 beat 2/)
   await run(page, { type: 'arrangement.resize', placement: lone.id, edge: 'end', to: 5 * 3840 })
   await expect(cell).toHaveAttribute('aria-label', /bar 5 beat 2 to 5 beat 4/)
-  // An end inside a beat keeps its fraction, so that it never reads like the end of the beat before (#1105).
+  // An end inside a beat says so, so that it never reads like the end of that beat (#1105).
   await run(page, { type: 'arrangement.resize', placement: lone.id, edge: 'end', to: 4 * 3840 + 960 + 480 + 960 })
-  await expect(cell).toHaveAttribute('aria-label', /bar 5 beat 2 to 5 beat 3\.5/)
+  await expect(cell).toHaveAttribute('aria-label', /bar 5 beat 2 to 5 beat 3, the last beat only part way/)
 
   expect(errors).toEqual([])
 })

@@ -162,7 +162,7 @@ test('Lengthen to takes a bar and a beat (3.3), shortens too, and one undo gives
   await page.getByTestId('lengthen-field').fill('3.3')
   await page.keyboard.press('Enter')
   await expect.poll(end).toBe(2 * BAR + 2 * 960)
-  await expect(said).toHaveText('Lengthened to bar 3 beat 3, clip included')
+  await expect(said).toHaveText('Lengthened to the end of beat 2 of bar 3, clip included')
   // A beat the bar does not have is refused in place.
   await page.keyboard.press('Control+Shift+l')
   await page.getByTestId('lengthen-field').fill('3.5')
@@ -172,7 +172,7 @@ test('Lengthen to takes a bar and a beat (3.3), shortens too, and one undo gives
   await page.getByTestId('lengthen-field').fill('2.2')
   await page.keyboard.press('Enter')
   await expect.poll(end).toBe(BAR + 960)
-  await expect(said).toHaveText('Shortened to bar 2 beat 2, clip included')
+  await expect(said).toHaveText('Shortened to the end of beat 1 of bar 2, clip included')
   // The start of the clip is a limit: nothing at or before it.
   await page.keyboard.press('Control+Shift+l')
   await page.getByTestId('lengthen-field').fill('0')

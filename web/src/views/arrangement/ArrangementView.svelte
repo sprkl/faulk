@@ -2317,7 +2317,7 @@
   /** Where a clip ends, said as the field reads it (#1105): the end of a bar, else the bar and beat it stops at, as "Go to" says them. */
   function endText(tick: number): string {
     if (isBarStart(meter, tick)) return t('arrangement.endAtBar', { bar: barsUntil(meter, tick) })
-    return t('arrangement.endAtTick', barBeat(tick))
+    return t(barPositionOf(meter, tick).ticks === 0 ? 'arrangement.endAtBeat' : 'arrangement.endAtPart', lastPlayedBeat(meter, tick))
   }
   /**
    * The end of the clip goes to `to` (the end of a bar or of a beat, #1105), in one `arrangement.resize`: later, its content
@@ -2867,11 +2867,11 @@
   /** Where a clip starts and ends, said in bars when both fall on a bar line, else with the beats (#805): two clips never read alike. */
   function whereText(b: Block): string {
     if (isBarStart(meter, b.start) && isBarStart(meter, b.end)) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
-    // An end on a beat line is the last bar and beat played, as "bars 45 to 48" names the last bar played, not the next one
-    // (#1105); an end inside a beat keeps its fraction ("beat 2.5"), so that it never reads like the end of beat 2.
+    // The end is the last bar and beat played, as "bars 45 to 48" names the last bar played, not the next one (#1105); an end
+    // inside a beat says so, so that it never reads like the end of that beat.
     const onBeat = barPositionOf(meter, b.end).ticks === 0
-    const [from, to] = [barBeat(b.start), onBeat ? lastPlayedBeat(meter, b.end) : barBeat(b.end)]
-    return t('arrangement.clipBeats', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
+    const [from, to] = [barBeat(b.start), lastPlayedBeat(meter, b.end)]
+    return t(onBeat ? 'arrangement.clipBeats' : 'arrangement.clipBeatsPart', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
   }
   function clipText(b: Block): string {
     const entry = entries[b.row]

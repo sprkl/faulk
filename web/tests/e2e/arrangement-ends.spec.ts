@@ -79,6 +79,10 @@ test('Alt+Shift+Right from the free cursor lengthens the selection, and says why
   await expect.poll(async () => (await blocks(page)).map((b) => b.length)).toEqual([BAR * 2, BAR * 2])
   await expect(said).toContainText('2 clips')
 
+  // Left from the cursor shortens them back, the same way.
+  await page.keyboard.press('Alt+Shift+ArrowLeft')
+  await expect.poll(async () => (await blocks(page)).map((b) => b.length)).toEqual([BAR, BAR])
+
   // Escape again clears the selection: the gesture says why it does nothing.
   await page.keyboard.press('Escape')
   await page.keyboard.press('Alt+Shift+ArrowRight')
