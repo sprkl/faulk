@@ -110,6 +110,20 @@ test('Alt+R selects the notes of the bar and adds the next bar at each press; Al
   expect(seen.errors).toEqual([])
 })
 
+test('from the page itself, the anchor is the first selected note', async ({ page }) => {
+  const { seen } = await open(page, 'en')
+  // After the duplicate the copies, in the second bar, are the selection; nothing is focused.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Alt+c')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '1')
+  expect((await selection(page))[0]!.start).toBe(3840)
+  await expect(said(page)).toContainText('Note selected')
+  await page.keyboard.press('Alt+r')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '5')
+  expect((await selection(page)).every((c) => c.start >= 3840)).toBe(true)
+  expect(seen.errors).toEqual([])
+})
+
 test('the same keys, in French', async ({ page }) => {
   const { seen } = await open(page, 'fr')
   await focusFirstNote(page)
