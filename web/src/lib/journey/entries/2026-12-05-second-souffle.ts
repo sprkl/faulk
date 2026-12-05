@@ -34,12 +34,12 @@ export default {
       fr: 'Un point de couloir de volume corrigé au clavier (#1088) : −9 tapé sur un point à −8 dB donne « Point mis à −9.0 dB », ↑ le monte de 0,4 dB. « Toute la sélection » n’a pas pu être essayé (#1138)',
     },
     {
-      en: 'A lane for a choice parameter (#984): Arp › Cascade › Division took 1/8 and 1/16 typed as they are, four points all in steps, nothing to set',
+      en: 'A lane for a choice parameter (#984): Arp › Cascade › Rate took 1/8 and 1/16 typed as they are, four points all in steps, nothing to set',
       fr: 'Un couloir pour un paramètre à choix (#984) : Arp › Cascade › Division a pris 1/8 et 1/16 tapés tels quels, quatre points tous en palier, sans rien régler',
     },
     {
-      en: 'The export box (#1083): “2 tracks are muted: Accroche, Voix. The export takes them into account.”, expected duration and size, the 69–76 range kept on reopening, a name ending in -69-76 for a trial, the list of names already exported. “Lower the master and export again” never showed (peak at −0.3 dBFS, nothing to lower) and was not tried',
-      fr: 'La boîte d’export (#1083) : « 2 pistes coupées : Accroche, Voix. L’export en tient compte. », durée et taille prévues, plage 69–76 retenue à la réouverture, nom en « -69-76 » pour un essai, liste des noms déjà exportés. « Baisser le master et réexporter » ne s’est pas montré (crête à −0,3 dBFS, rien à baisser) : non essayé',
+      en: 'The export box (#1083): “2 tracks are muted: Accroche, Voix. The export takes them into account.”, expected duration and size, the 69–76 range kept on reopening, a name ending in -69-76 for a trial, the list of names already exported. the offer to lower the master and export again never showed (peak at −0.3 dBFS, nothing to lower) and was not tried',
+      fr: 'La boîte d’export (#1083) : « 2 pistes coupées : Accroche, Voix. L’export en tient compte. », durée et taille prévues, plage 69–76 retenue à la réouverture, nom en « -69-76 » pour un essai, liste des noms déjà exportés. la proposition de baisser le master et de réexporter ne s’est pas montrée (crête à −0,3 dBFS, rien à baisser) : non essayé',
     },
     {
       en: 'Copy and paste of placements (#1094): Ctrl+C, Ctrl+G, Ctrl+V (“Pasted: 1 clip at bar 25”) and Ctrl+Shift+V (linked), eight pastes in the song. “Extend to” (#1105): 85.1 cut the drums to one beat, and that dialog alone set 26 placements of 28; its Start and End were not tried',
