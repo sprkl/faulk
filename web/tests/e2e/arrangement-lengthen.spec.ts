@@ -157,22 +157,22 @@ test('Lengthen to takes a bar and a beat (3.3), shortens too, and one undo gives
   await focusClip(page, 0, 0)
   const entries = await done(page)
 
-  // 3.3: the end of beat 3 of bar 3.
+  // 3.3: the position of beat 3 of bar 3, read as Go to reads it.
   await page.keyboard.press('Control+Shift+l')
   await page.getByTestId('lengthen-field').fill('3.3')
   await page.keyboard.press('Enter')
-  await expect.poll(end).toBe(2 * BAR + 3 * 960)
-  await expect(said).toHaveText('Lengthened to the end of beat 3 of bar 3, clip included')
+  await expect.poll(end).toBe(2 * BAR + 2 * 960)
+  await expect(said).toHaveText('Lengthened to bar 3 beat 3, clip included')
   // A beat the bar does not have is refused in place.
   await page.keyboard.press('Control+Shift+l')
   await page.getByTestId('lengthen-field').fill('3.5')
   await page.keyboard.press('Enter')
   await expect(page.getByTestId('lengthen-error')).toBeVisible()
-  // Earlier shortens: the end of beat 1 of bar 2.
-  await page.getByTestId('lengthen-field').fill('2.1')
+  // Earlier shortens: bar 2 beat 2.
+  await page.getByTestId('lengthen-field').fill('2.2')
   await page.keyboard.press('Enter')
   await expect.poll(end).toBe(BAR + 960)
-  await expect(said).toHaveText('Shortened to the end of beat 1 of bar 2, clip included')
+  await expect(said).toHaveText('Shortened to bar 2 beat 2, clip included')
   // The start of the clip is a limit: nothing at or before it.
   await page.keyboard.press('Control+Shift+l')
   await page.getByTestId('lengthen-field').fill('0')
@@ -184,8 +184,41 @@ test('Lengthen to takes a bar and a beat (3.3), shortens too, and one undo gives
   await expect(page.locator('[data-testid=arr-item]').first()).toHaveAttribute('aria-label', /bar 1 beat 1 to 2 beat 1/)
 
   await page.keyboard.press('Control+z')
-  await expect.poll(end).toBe(2 * BAR + 3 * 960)
+  await expect.poll(end).toBe(2 * BAR + 2 * 960)
   await page.keyboard.press('Control+z')
   await expect.poll(end).toBe(BAR)
+  expect(errors).toEqual([])
+})
+
+test('Lengthen to on several clips shortens them together, and says when they already end there (#1105)', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  test.skip((await page.evaluate(() => typeof (window as unknown as { __faulkHistory?: unknown }).__faulkHistory)) !== 'function', 'the dev server only')
+  const said = page.getByTestId('arr-said')
+  const ends = async () => (await blocks(page)).map((b) => b.start + b.length)
+  await clipAt(page, 0, 0)
+  await clipAt(page, 1, 0)
+  await focusClip(page, 0, 0)
+  await page.keyboard.press('Control+a')
+
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('4')
+  await page.keyboard.press('Enter')
+  await expect.poll(ends).toEqual([4 * BAR, 4 * BAR])
+  await expect(said).toHaveText('2 clips lengthened to the end of bar 4')
+  // Earlier shortens the whole group, in one entry.
+  const entries = await done(page)
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('2')
+  await page.keyboard.press('Enter')
+  await expect.poll(ends).toEqual([2 * BAR, 2 * BAR])
+  await expect(said).toHaveText('2 clips now end at the end of bar 2')
+  expect(await done(page)).toBe(entries + 1)
+  // The same end again changes nothing.
+  await page.keyboard.press('Control+Shift+l')
+  await page.getByTestId('lengthen-field').fill('2')
+  await page.keyboard.press('Enter')
+  await expect(said).toHaveText('Already ends at the end of bar 2')
+  expect(await done(page)).toBe(entries + 1)
   expect(errors).toEqual([])
 })

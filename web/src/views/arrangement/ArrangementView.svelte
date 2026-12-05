@@ -2234,10 +2234,9 @@
     const initial = Math.max(...targets.map((b) => barNumberOf(meter, b.end)))
     lengthening = { id: targets[0]!.id, ids: targets.map((b) => b.id), min, initial }
   }
-  /** Where a clip ends, said as the field reads it (#1105): the end of a bar, of a beat, or an exact bar and beat. */
+  /** Where a clip ends, said as the field reads it (#1105): the end of a bar, else the bar and beat it stops at, as "Go to" says them. */
   function endText(tick: number): string {
     if (isBarStart(meter, tick)) return t('arrangement.endAtBar', { bar: barsUntil(meter, tick) })
-    if (barPositionOf(meter, tick).ticks === 0) return t('arrangement.endAtBeat', lastPlayedBeat(meter, tick))
     return t('arrangement.endAtTick', barBeat(tick))
   }
   /**
@@ -2780,8 +2779,10 @@
   /** Where a clip starts and ends, said in bars when both fall on a bar line, else with the beats (#805): two clips never read alike. */
   function whereText(b: Block): string {
     if (isBarStart(meter, b.start) && isBarStart(meter, b.end)) return t('arrangement.clipBars', { from: barsOf(b).from, to: barsOf(b).to })
-    // The end is the last bar and beat played, as "bars 45 to 48" names the last bar played, not the next one (#1105).
-    const [from, to] = [barBeat(b.start), lastPlayedBeat(meter, b.end)]
+    // An end on a beat line is the last bar and beat played, as "bars 45 to 48" names the last bar played, not the next one
+    // (#1105); an end inside a beat keeps its fraction ("beat 2.5"), so that it never reads like the end of beat 2.
+    const onBeat = barPositionOf(meter, b.end).ticks === 0
+    const [from, to] = [barBeat(b.start), onBeat ? lastPlayedBeat(meter, b.end) : barBeat(b.end)]
     return t('arrangement.clipBeats', { fromBar: from.bar, fromBeat: from.beat, toBar: to.bar, toBeat: to.beat })
   }
   function clipText(b: Block): string {
@@ -2795,7 +2796,13 @@
     // An empty clip has no content to play again (#898): its placement is its length.
     // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105).
     if (passes > 1 && b.notes.length > 0)
-      parts.push(!b.audio && lastPassCut(b) ? t('arrangement.clipPassesCut', { n: passes - 1 }) : t('arrangement.clipPasses', { n: passes }))
+      parts.push(
+        !b.audio && lastPassCut(b)
+          ? passes === 2
+            ? t('arrangement.clipPassesCutOne')
+            : t('arrangement.clipPassesCut', { n: passes - 1 })
+          : t('arrangement.clipPasses', { n: passes }),
+      )
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')
   }

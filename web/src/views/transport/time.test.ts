@@ -133,18 +133,27 @@ describe('parseBarBeat', () => {
 
 describe('parseEndAt (#1105)', () => {
   it('reads a bar as the end of that bar', () => expect(parseEndAt('48', common)).toBe(48 * 3840))
-  it('reads bar.beat as the end of that beat', () => {
-    expect(parseEndAt('48.3', common)).toBe(47 * 3840 + 3 * 960)
-    expect(parseEndAt('48.4', common)).toBe(48 * 3840)
-    expect(parseEndAt('12,1', common)).toBe(11 * 3840 + 960)
-    expect(parseEndAt('12:2', common)).toBe(11 * 3840 + 1920)
+  it('reads bar.beat as the position "Go to" reads: the clip stops there', () => {
+    expect(parseEndAt('48.3', common)).toBe(47 * 3840 + 2 * 960)
+    expect(parseEndAt('48.4', common)).toBe(47 * 3840 + 3 * 960)
+    expect(parseEndAt('12,1', common)).toBe(11 * 3840)
+    expect(parseEndAt('12:2', common)).toBe(11 * 3840 + 960)
+    for (const text of ['1.1', '7.3', '48.4']) expect(parseEndAt(text, common)).toBe(parseBarBeat(text, common))
   })
   it('refuses a beat the bar does not have, bar 0 and other text', () => {
     for (const text of ['48.5', '48.0', '0', '0.1', '', 'a', '1.2.3', '100000', '-3']) expect(parseEndAt(text, common)).toBeNull()
   })
   it('counts the beats of the signature in force in that bar', () => {
-    expect(parseEndAt('2.3', { numerator: 3, denominator: 8 })).toBe(1440 + 3 * 480)
+    expect(parseEndAt('2.3', { numerator: 3, denominator: 8 })).toBe(1440 + 2 * 480)
     expect(parseEndAt('2.4', { numerator: 3, denominator: 8 })).toBeNull()
+  })
+  it('refuses a beat past the end of a bar cut short by a change of signature', () => {
+    const meter = [
+      { tick: 0, signature: common },
+      { tick: 5760, signature: { numerator: 3, denominator: 4 } },
+    ]
+    expect(parseEndAt('2.2', meter)).toBe(3840 + 960)
+    expect(parseEndAt('2.4', meter)).toBeNull()
   })
 })
 
