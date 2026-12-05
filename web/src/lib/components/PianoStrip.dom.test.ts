@@ -128,6 +128,13 @@ describe('a pointer', () => {
     }
   })
 
+  it('ends the note on a release anywhere in the window, when the strip never gets it (capture refused)', () => {
+    setup()
+    key(60).dispatchEvent(pointer('pointerdown'))
+    document.body.dispatchEvent(pointer('pointerup', { timeStamp: 7 }))
+    expect(log).toEqual([expect.stringMatching(/^on 60@/), 'off 60@7'])
+  })
+
   it('ends the note when the strip goes away while the button is down', () => {
     setup()
     key(64).dispatchEvent(pointer('pointerdown'))
@@ -167,6 +174,15 @@ describe('the keyboard on a focused key', () => {
     press(key(62), 'keydown', 'Enter')
     press(key(62), 'keyup', 'Enter')
     expect(log.map((l) => l.replace(/@.*/, ''))).toEqual(['on 62', 'off 62', 'on 62', 'off 62'])
+  })
+
+  it('keeps Space for the key: the event goes no further than the strip, so the transport on the page does not toggle', () => {
+    setup()
+    let reached = false
+    document.body.addEventListener('keydown', () => (reached = true), { once: true })
+    press(key(62), 'keydown', 'Space')
+    expect(reached).toBe(false)
+    press(key(62), 'keyup', 'Space')
   })
 
   it('ends the note when the focus leaves the key', () => {

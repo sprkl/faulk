@@ -100,6 +100,8 @@
       case 'Enter':
         // The key is a push button: Space and Enter hold its note until they are released, and they scroll nothing.
         event.preventDefault()
+        // A key the mouse focused leaves Space to the transport on the page: here it plays the key, and only that.
+        event.stopPropagation()
         if (event.repeat) return
         stamp = event.timeStamp
         keyboard.moveTo(note)

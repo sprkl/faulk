@@ -53,7 +53,7 @@ export const AREA = {
   bottomPanel: ['bottom-panel', 'layout-4', 'ux-quick-wins'],
   topBar: ['helper', 'keyboard-all-views', 'layout-4', 'local-access', 'navigation', 'space-bar', 'track-state', 'discoverability', 'top-bar', 'top-bar-narrow'],
   midi: ['keyboard', 'live-input', 'recording'],
-  keyboardPlayer: ['all-sound-off', 'continuous', 'devices', 'keyboard', 'keyboard-all-views', 'mixer-sound', 'page-dispatcher', 'space-bar', 'tracks', 'typing-mode', 'discoverability'],
+  keyboardPlayer: ['all-sound-off', 'continuous', 'devices', 'keyboard', 'keyboard-clickable', 'keyboard-all-views', 'mixer-sound', 'page-dispatcher', 'space-bar', 'tracks', 'typing-mode', 'discoverability'],
   // The landing page's bar and footer are the Journey page's too.
   landing: ['navigation', 'isolation', 'journey', 'landing-links'],
   journey: ['journey'],

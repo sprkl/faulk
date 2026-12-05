@@ -75,7 +75,7 @@ for (const lang of ['en', 'fr'] as const) {
     await page.mouse.up()
     await expect.poll(() => masterPeak(page), { timeout: 5000 }).toBeLessThan(0.001)
 
-    // 4. The button released outside the keys while the pointer is still on a key: the capture ends it.
+    // 4. The pointer leaves the strip with the button down, then the button comes up: the note already ended with the move.
     await overKey(page, 67)
     await page.mouse.down()
     await expect.poll(() => lit(page)).toEqual([67])
