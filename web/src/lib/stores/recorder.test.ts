@@ -186,6 +186,17 @@ describe('Recorder', () => {
     expect(r.recorder.dropped).toBeNull()
   })
 
+  it('does not call a take empty when its notes fell on a track the project no longer has (#1085)', () => {
+    const r = rig()
+    start(r)
+    r.recorder.feedback(report({ recordTake: 1, recordCapturing: true, recordTotal: 1, recorded: [note(0, 7, 0)] }))
+    r.recorder.ran({ type: 'record.stop' }, { take: 1 }, [changed(1, 'stopped')])
+    r.at(SETTLE_MS)
+    r.recorder.feedback(report({ recordTake: 1, recordTotal: 1 }))
+    expect(r.ran.map((c) => c.type)).toEqual(['record.discard_take'])
+    expect(r.recorder.dropped).toBeNull()
+  })
+
   it('turns an undo during the take into a discard, and leaves it alone otherwise', () => {
     const r = rig()
     expect(r.recorder.instead({ type: 'history.undo' })).toBeNull()

@@ -234,11 +234,13 @@ export class Recorder {
       }))
     // The take is over for the page whatever the command says: a refusal is shown by the dispatcher.
     const target = take.target
+    // Notes the engine returned that no track of the project could take (a track deleted during the take) are not "nothing".
+    const played = [...this.collected.values()].some((list) => list.length > 0)
     this.reset()
     if (tracks.length === 0) {
       this.ports.run({ type: 'record.discard_take' })
       // A pass that caught no note says so (#1085), unless notes were lost: that notice is the more telling one.
-      this.dropped = 'empty'
+      if (!played) this.dropped = 'empty'
       // The engine already moved the notes by the take's shift, on its own clock (#560): no shift here.
     } else if (!this.ports.run({ type: 'record.commit_take', take: take.take, target, shift_ms: 0, tracks })) {
       // Refused (a limit of the project): the dispatcher said why; the take is dropped so the next one may start.
