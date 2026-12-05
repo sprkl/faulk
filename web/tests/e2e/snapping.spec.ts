@@ -226,7 +226,7 @@ for (const [locale, theme, words] of [
       await page.screenshot({ path: `${SHOTS}/ruler-menu-${locale}-${theme}.png` })
       await page.getByTestId('ctx-ruler-marker').click()
       await expect.poll(() => ticks(page)).toEqual([2.5 * BAR])
-      await expect(page.getByTestId('arr-said')).toHaveText(fr ? 'Marqueur ajouté à la mesure 3 temps 3' : 'Marker added at bar 3 beat 3')
+      await expect(page.getByTestId('arr-said')).toHaveText(fr ? 'Marqueur Section 1 posé à la mesure 3 temps 3' : 'Marker Section 1 placed at bar 3 beat 3')
       await page.keyboard.press('Control+z')
       await expect.poll(() => ticks(page)).toEqual([])
 
