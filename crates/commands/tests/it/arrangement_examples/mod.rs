@@ -225,6 +225,21 @@ pub fn examples() -> Vec<(Command, State)> {
             by: None,
             if_occupied: arrangement::IfOccupied::Replace,
         }),
+        // Pasted at a tick: independent, then linked and over what is there (#1094).
+        on(arrangement::Command::Paste {
+            placements: vec![f.a.clone(), f.b.clone()],
+            at: Tick(20_000),
+            track: None,
+            linked: false,
+            if_occupied: arrangement::IfOccupied::Refuse,
+        }),
+        on(arrangement::Command::Paste {
+            placements: vec![f.a.clone()],
+            at: Tick(4_000),
+            track: None,
+            linked: true,
+            if_occupied: arrangement::IfOccupied::Replace,
+        }),
         // Linked, onto the next ones: they are carved.
         on(arrangement::Command::Duplicate {
             placements: vec![f.a.clone()],
