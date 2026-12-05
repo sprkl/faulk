@@ -20,6 +20,7 @@ mod arrangement;
 mod arrangement_audio;
 mod arrangement_grid;
 mod arrangement_loop;
+mod arrangement_paste;
 mod arrangement_section;
 mod arrangement_time;
 mod arrangement_tracks;

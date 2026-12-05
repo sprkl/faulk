@@ -29,11 +29,11 @@ export const areas = (...names) => {
 // e2e-table:begin
 /** Named areas: the specs that exercise one part of the page. Rules below are unions of them. */
 export const AREA = {
-  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'automation-edit-point', 'automation-discrete', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'lanes-reachable', 'tracks', 'track-order', 'default-names', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'marker-focus', 'ruler-delete', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement', 'measure-level'],
+  arrangement: ['arrangement', 'key-changes', 'signature-changes', 'snapping', 'audio-clip-loop', 'audio-clips', 'arrangement-time', 'arrangement-handles', 'arrangement-view', 'arrangement-draw', 'automation', 'automation-shapes', 'automation-edit-point', 'automation-discrete', 'back-to-arrangement', 'clip-names', 'grid-to-arrangement', 'grid-audio-loop-to-arrangement', 'master-pan', 'playhead', 'timegrid', 'ux-quick-wins', 'track-state', 'lane-rows', 'track-heights', 'lanes-reachable', 'tracks', 'track-order', 'default-names', 'timeline-keyboard', 'arrangement-never-replaces', 'arrangement-paste', 'arrangement-lengthen', 'arrangement-group-atomic', 'discoverability', 'keyboard-create', 'recording', 'piano-roll-follow', 'clip-pool', 'markers', 'marker-colors', 'marker-focus', 'ruler-delete', 'context-menu', 'toolbar-overflow', 'device-browser', 'devices-follow-selection', 'command-palette', 'roll-to-placement', 'measure-level'],
   clips: ['clip-pool'],
   grid: ['audio-clip-loop', 'clip-names', 'clip-pool', 'grid', 'grid-clips', 'grid-to-arrangement', 'recording', 'devices-follow-selection'],
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
-  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-signature', 'piano-roll-step', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
+  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-select-time', 'piano-roll-signature', 'piano-roll-step', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
   mixer: ['automation', 'continuous', 'layout-4', 'mixer', 'mixer-sound', 'master-chain', 'master-pan', 'track-state'],
   devices: ['automation', 'continuous', 'contour', 'cascade-panel', 'device-browser', 'devices', 'filter-movement', 'presets', 'ripple-panel', 'layout-4', 'master-chain', 'devices-follow-selection', 'master-pan', 'track-state', 'context-menu', 'sidechain', 'sluice'],
   transport: ['all-sound-off', 'transport', 'playhead', 'space-bar', 'track-state', 'discoverability', 'recording', 'stop-to-marker', 'tap-tempo', 'scale', 'key-changes', 'signature-changes', 'command-palette'],
@@ -43,7 +43,7 @@ export const AREA = {
   export: ['export-audio'],
   // "Measure level" (#201): the level panel and the offline render of a range it runs.
   measure: ['measure-level'],
-  storage: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'storage-commands', 'local-access', 'discoverability', 'open-url', 'audio-import', 'pack-stream', 'pack-longtasks', 'pack-import', 'pack-import-no-opfs'],
+  storage: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'save-state-truth', 'storage-commands', 'local-access', 'discoverability', 'open-url', 'audio-import', 'pack-stream', 'pack-longtasks', 'pack-import', 'pack-import-no-opfs'],
   // Importing audio files (AU-1): the pipeline in the store's Worker, the Clips panel that starts it, the storage it writes; their waveforms (AU-2); audio clips in the grid and the timeline (AU-6).
   audio: ['audio-clip-loop', 'audio-clips', 'audio-import', 'audio-play', 'clip-pool', 'browser-storage', 'project-store', 'waveform'],
   shortcuts: ['discoverability', 'keyboard-all-views'],
@@ -71,7 +71,7 @@ export const AREA = {
   // crates/engine itself (engine-channel), the export render.
   engine: ['all-sound-off', 'automation', 'big-project', 'continuous', 'devices', 'engine-channel', 'engine-mo2', 'engine-mo5', 'engine-stall', 'export-audio', 'filter-movement', 'keyboard', 'master-chain', 'master-pan', 'mixer-sound', 'output-stall', 'recording', 'ripple-panel', 'stop-to-marker'],
   // What the project core (project, project-wasm) reaches beyond the core tests: storage, history, refusals.
-  project: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'storage-commands', 'open-url', 'history', 'history-names', 'refused-commands', 'scale'],
+  project: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'save-state-truth', 'storage-commands', 'open-url', 'history', 'history-names', 'refused-commands', 'scale'],
 }
 
 /**
@@ -284,6 +284,7 @@ export const CORE_TESTS = [
   // Save and reopen: into a folder, into the browser (the default, a draft), opening a folder.
   { spec: 'project-store', title: 'edit, save as, edit, reload: the project is found again, and the state tells the truth' },
   { spec: 'browser-storage', title: 'a changed project is kept in the browser, the tab can go, and the draft comes back by itself after a reload' },
+  { spec: 'save-state-truth', title: 'a click and a zoom are not changes; an edit is, in the bar and in the tab; a reopened draft says Draft' },
   { spec: 'open-project' },
   // The audio export.
   { spec: 'export-audio', title: 'exports the song as a 24-bit WAV file while the song plays' },

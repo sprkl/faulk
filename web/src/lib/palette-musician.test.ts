@@ -134,6 +134,9 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.clipShift': 'focus',
     'shortcut.clipResize': 'focus',
     'shortcut.clipOpen': 'focus',
+    'shortcut.clipCopy': 'focus',
+    'shortcut.clipPaste': 'focus',
+    'shortcut.clipPasteLinked': 'focus',
     'shortcut.clipDuplicate': 'focus',
     'shortcut.clipDuplicateLinked': 'focus',
     'shortcut.cursorFree': 'focus',
@@ -165,6 +168,8 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.stepBack': 'focus',
     'shortcut.noteStep': 'focus',
     'shortcut.noteSelect': 'focus',
+    'shortcut.noteSelectBar': 'focus',
+    'shortcut.noteSelectChord': 'focus',
     'shortcut.noteShift': 'focus',
     'shortcut.noteResize': 'focus',
     'shortcut.noteTranspose': 'later',
@@ -180,6 +185,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.sliderBig': 'focus',
     'shortcut.sliderDefault': 'focus',
     'shortcut.sliderType': 'focus',
+    'shortcut.presetList': 'focus',
     'shortcut.tempo': 'focus',
   }
 

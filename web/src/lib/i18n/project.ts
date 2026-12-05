@@ -36,7 +36,7 @@ export const project = defineFeature(
 
     'save.banner.permission': 'Faulk can no longer write in “{name}”. Your changes are kept here. Allow access to carry on saving.',
     'save.banner.allow': 'Allow',
-    'save.banner.error': 'Faulk could not write in “{name}”. Your changes are kept here and it will try again.',
+    'save.banner.error': 'Faulk could not write in “{name}” ({reason}). Your changes are kept here and it will try again.',
     'save.banner.retry': 'Try again',
     'save.banner.external': '“{name}” was changed outside Faulk while you had unsaved changes. Which version do you keep?',
     'save.banner.keepMine': 'Keep mine',
@@ -56,7 +56,7 @@ export const project = defineFeature(
     'saveAs.choose': 'Choose a folder…',
     'saveAs.cancel': 'Cancel',
     'storage.locked': 'This project is open in another tab. Close it there first, or use that tab.',
-    'storage.saveFailed': 'The project could not be written to that folder. It was not saved.',
+    'storage.saveFailed': 'The project could not be written to that folder ({reason}). It was not saved.',
     'storage.permissionDenied': 'Without access to the folder, Faulk cannot open or save the project there.',
     'storage.reloaded': 'The project was changed outside Faulk and has been reloaded.',
 
@@ -86,6 +86,8 @@ export const project = defineFeature(
     'project.menu.deleteProject': 'Delete “{name}”',
     'save.savedDraft': 'Draft saved at {time}',
     'save.savedBrowser': 'Saved in the browser at {time}',
+    'save.savedDraftPlain': 'Draft',
+    'save.savedBrowserPlain': 'Saved in the browser',
     'save.draft': 'Draft kept in this browser: Save as chooses a folder',
     'save.browser': 'Kept in this browser: export it to keep a copy',
     'save.banner.browserOnly': 'Your projects are in the browser, not in a folder. Export them to keep a copy.',
@@ -93,7 +95,7 @@ export const project = defineFeature(
       'Your projects are in the browser, and it did not promise to keep them: it may erase them when it is short of room. Export them to keep a copy.',
     'save.banner.full':
       'The browser has no room left for your project. Your changes are kept in this tab. Export the project, or free some space, then try again.',
-    'save.banner.errorBrowser': 'Faulk could not write in the browser’s storage. Your changes are kept here and it will try again.',
+    'save.banner.errorBrowser': 'Faulk could not write in the browser’s storage ({reason}). Your changes are kept here and it will try again.',
     'storage.browserGone': 'That project is no longer in the browser.',
     'storage.browserFull': 'The browser has no room for that project. Free some space and try again.',
     'storage.deleteOpen': 'This project is open. Start a new project or open another one first.',
@@ -167,7 +169,7 @@ export const project = defineFeature(
 
     'save.banner.permission': 'Faulk ne peut plus écrire dans « {name} ». Tes modifications sont gardées ici. Autorise l’accès pour continuer à enregistrer.',
     'save.banner.allow': 'Autoriser',
-    'save.banner.error': 'Faulk n’a pas pu écrire dans « {name} ». Tes modifications sont gardées ici et il va réessayer.',
+    'save.banner.error': 'Faulk n’a pas pu écrire dans « {name} » ({reason}). Tes modifications sont gardées ici et il va réessayer.',
     'save.banner.retry': 'Réessayer',
     'save.banner.external': '« {name} » a été modifié hors de Faulk alors que tu avais des modifications non enregistrées. Quelle version gardes-tu ?',
     'save.banner.keepMine': 'Garder la mienne',
@@ -188,7 +190,7 @@ export const project = defineFeature(
     'saveAs.choose': 'Choisir un dossier…',
     'saveAs.cancel': 'Annuler',
     'storage.locked': 'Ce projet est ouvert dans un autre onglet. Ferme-le là-bas d’abord, ou utilise cet onglet.',
-    'storage.saveFailed': 'Le projet n’a pas pu être écrit dans ce dossier. Il n’est pas enregistré.',
+    'storage.saveFailed': 'Le projet n’a pas pu être écrit dans ce dossier ({reason}). Il n’est pas enregistré.',
     'storage.permissionDenied': 'Sans accès au dossier, Faulk ne peut pas y ouvrir ni y enregistrer le projet.',
     'storage.reloaded': 'Le projet a été modifié hors de Faulk et vient d’être rechargé.',
 
@@ -218,6 +220,8 @@ export const project = defineFeature(
     'project.menu.deleteProject': 'Supprimer « {name} »',
     'save.savedDraft': 'Brouillon enregistré à {time}',
     'save.savedBrowser': 'Enregistré dans le navigateur à {time}',
+    'save.savedDraftPlain': 'Brouillon',
+    'save.savedBrowserPlain': 'Enregistré dans le navigateur',
     'save.draft': 'Brouillon gardé dans ce navigateur : « Enregistrer sous » choisit un dossier',
     'save.browser': 'Gardé dans ce navigateur : exporte-le pour en garder une copie',
     'save.banner.browserOnly': 'Tes projets sont dans le navigateur, pas dans un dossier. Exporte-les pour en garder une copie.',
@@ -225,7 +229,7 @@ export const project = defineFeature(
       'Tes projets sont dans le navigateur, qui n’a pas promis de les garder : il peut les effacer s’il manque de place. Exporte-les pour en garder une copie.',
     'save.banner.full':
       'Le navigateur n’a plus de place pour ton projet. Tes modifications sont gardées dans cet onglet. Exporte le projet, ou libère de la place, puis réessaie.',
-    'save.banner.errorBrowser': 'Faulk n’a pas pu écrire dans le stockage du navigateur. Tes modifications sont gardées ici et il va réessayer.',
+    'save.banner.errorBrowser': 'Faulk n’a pas pu écrire dans le stockage du navigateur ({reason}). Tes modifications sont gardées ici et il va réessayer.',
     'storage.browserGone': 'Ce projet n’est plus dans le navigateur.',
     'storage.browserFull': 'Le navigateur n’a pas la place pour ce projet. Libère de la place et réessaie.',
     'storage.deleteOpen': 'Ce projet est ouvert. Commence un nouveau projet ou ouvre-en un autre d’abord.',

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { messages } from './app'
+import { messages, translate } from './app'
 import { COMMAND_LABEL_PREFIX, PHRASE_PREFIX } from './history'
 
 // Read at run time, never imported: schema.json is over a megabyte, and a JSON import makes the compiler infer its whole type (heap out of memory in the typecheck).
@@ -27,11 +27,31 @@ describe('history labels', () => {
     const phrases = Object.keys(messages.en).filter((key) => key.startsWith(PHRASE_PREFIX))
     expect(phrases.length).toBeGreaterThan(40)
     for (const key of phrases) {
-      const name = key.slice(PHRASE_PREFIX.length).replace(/\.(on|off|value|param)$/, '')
+      const name = key.slice(PHRASE_PREFIX.length).replace(/\.(on|off|value|param|change)$/, '')
       expect(recorded, key).toContain(name)
       const holes = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
       expect(holes(messages.fr[key as keyof typeof messages.fr]), key).toEqual(holes(messages.en[key as keyof typeof messages.en]))
     }
+  })
+
+  it('has a history label, in both languages, for every recorded command (#1082)', () => {
+    // An undo or a redo says its entry's label: a command without one would show its name ("arrangement insert time").
+    // history.undo and history.redo are never recorded: no entry carries their name.
+    const recorded = catalog.filter((c) => (c.kind === 'edit' || c.kind === 'setting') && !c.name.startsWith('history.')).map((c) => c.name)
+    expect(recorded.length).toBeGreaterThan(100)
+    for (const lang of ['en', 'fr'] as const) {
+      const missing = recorded.filter((name) => !(`${COMMAND_LABEL_PREFIX}${name}` in messages[lang]))
+      expect(missing, lang).toEqual([])
+    }
+  })
+
+  it('announces a marker placed and deleted, in both languages (#1082)', () => {
+    expect(translate('en', 'arrangement.saidMarkerPlaced', { name: 'A', bar: 9 })).toBe('Marker A placed at bar 9')
+    expect(translate('fr', 'arrangement.saidMarkerPlaced', { name: 'A', bar: 9 })).toBe('Marqueur A posé à la mesure 9')
+    expect(translate('en', 'arrangement.saidMarkerPlacedBeat', { name: 'A', bar: 9, beat: 3 })).toBe('Marker A placed at bar 9 beat 3')
+    expect(translate('fr', 'arrangement.saidMarkerPlacedBeat', { name: 'A', bar: 9, beat: 3 })).toBe('Marqueur A posé à la mesure 9 temps 3')
+    expect(translate('en', 'arrangement.saidMarkerRemoved', { name: 'A' })).toBe('Marker A deleted')
+    expect(translate('fr', 'arrangement.saidMarkerRemoved', { name: 'A' })).toBe('Marqueur A supprimé')
   })
 
   it('labels the commands the editing views issue today', () => {

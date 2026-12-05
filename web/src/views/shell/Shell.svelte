@@ -27,6 +27,7 @@
   import GoToDialog from './GoToDialog.svelte'
   import LevelPanel from './LevelPanel.svelte'
   import SaveAsDialog from './SaveAsDialog.svelte'
+  import { tabTitle } from '../../lib/project/tab-title'
   import ShortcutsDialog from './ShortcutsDialog.svelte'
   import StorageBanners from './StorageBanners.svelte'
   import AgentConfirm from '../confirm/AgentConfirm.svelte'
@@ -295,6 +296,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{tabTitle(project.view?.project.name ?? null, storage.modified)}</title>
+</svelte:head>
+
 <svelte:window
   oncontextmenu={onContextMenu}
   onkeydown={onKeyDown}
@@ -312,7 +317,14 @@
   <AgentConfirm />
   {#if ui.contextMenu}
     {#key ui.contextMenu}
-      <ContextMenu x={ui.contextMenu.x} y={ui.contextMenu.y} items={ui.contextMenu.items} label={ui.contextMenu.label} onclose={() => ui.closeMenu()} />
+      <ContextMenu
+        x={ui.contextMenu.x}
+        y={ui.contextMenu.y}
+        items={ui.contextMenu.items}
+        label={ui.contextMenu.label}
+        typeahead={ui.contextMenu.typeahead}
+        onclose={() => ui.closeMenu()}
+      />
     {/key}
   {/if}
   <ExportDialog />

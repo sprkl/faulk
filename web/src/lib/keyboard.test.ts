@@ -14,6 +14,8 @@ import {
   playsNote,
   generateShortcut,
   placementShortcut,
+  selectBarShortcut,
+  selectChordShortcut,
   gotoShortcut,
   lengthenShortcut,
   paletteShortcut,
@@ -440,7 +442,7 @@ describe('playing and shortcuts never meet (UI-3)', () => {
       'lib/components/Slider.svelte': ['Enter'], // opens the value field (#365)
       'lib/journey/live/index.ts': [], // the Journey page's seek slider (not the DAW): arrows, Page keys, Home and End through seekByKey (live/time.ts), no letter
       'lib/components/ValueField.svelte': ['Enter', 'Escape'],
-      'lib/components/ContextMenu.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Escape', 'Home', 'Tab'], // the shared menu (#524): arrows, Home, End, Escape and Tab; no letter
+      'lib/components/ContextMenu.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Escape', 'Home', 'Space', 'Tab'], // the shared menu (#524): arrows, Home, End, Escape and Tab; a letter only in a list that asks for the letter search (#1099), never a bare shortcut
       'lib/continuous.ts': ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Backspace', 'Delete', 'End', 'Home', 'PageDown', 'PageUp'],
       'lib/components/timegrid/TimeGrid.svelte': ['+', '-', '=', 'ArrowLeft', 'ArrowRight', 'Home', '_'],
       'views/arrangement/ArrangementView.svelte': [
@@ -795,5 +797,32 @@ describe('placementShortcut (#944)', () => {
   })
   it('leaves a text field alone', () => {
     expect(placementShortcut(press({ target: document.createElement('input') }))).toBe(false)
+  })
+})
+
+describe('selecting notes by time (#1098)', () => {
+  const press = (code: string, over: object = {}) => ({
+    code,
+    altKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    target: null,
+    ...over,
+  })
+  it('takes the bar on Alt+R and the chord on Alt+C by position, alone, without repeat', () => {
+    expect(selectBarShortcut(press('KeyR'))).toBe(true)
+    expect(selectChordShortcut(press('KeyC'))).toBe(true)
+    expect(selectBarShortcut(press('KeyC'))).toBe(false)
+    expect(selectChordShortcut(press('KeyR'))).toBe(false)
+    for (const over of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) {
+      expect(selectBarShortcut(press('KeyR', over)), JSON.stringify(over)).toBe(false)
+      expect(selectChordShortcut(press('KeyC', over)), JSON.stringify(over)).toBe(false)
+    }
+  })
+  it('leaves a text field alone', () => {
+    expect(selectBarShortcut(press('KeyR', { target: document.createElement('input') }))).toBe(false)
+    expect(selectChordShortcut(press('KeyC', { target: document.createElement('textarea') }))).toBe(false)
   })
 })

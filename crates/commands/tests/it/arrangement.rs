@@ -196,6 +196,7 @@ fn no_arrangement_command_touches_a_lane() {
         "arrangement.split",
         "arrangement.delete",
         "arrangement.duplicate",
+        "arrangement.paste",
         "arrangement.repeat",
         "arrangement.place_from_slot",
         "arrangement.place_scene",

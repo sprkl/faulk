@@ -33,8 +33,20 @@
   import type { MenuItem } from '../../lib/context-menu'
   import { chordText, positionKey, stepKeyParams, withShortcut } from '../../lib/shortcuts'
   import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
+  import { isScrollKey, isScrollWheel, pageTo, sideOf } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
-  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
+  import {
+    generateShortcut,
+    isQuantizeKey,
+    isTextTarget,
+    noteForKey,
+    placementShortcut,
+    playsNote,
+    QUANTIZE_CODE,
+    repeatShortcut,
+    selectBarShortcut,
+    selectChordShortcut,
+  } from '../../lib/keyboard'
   import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
@@ -123,6 +135,7 @@
     type Rect,
   } from './roll'
   import { liveTick, playheadIn, settle } from './playhead'
+  import { cameBack, selectBars, startingAt, type BarPick } from './select-time'
   import Surface from './Surface.svelte'
   import { boardNotes, setBoard } from './clipboard'
 
@@ -369,6 +382,46 @@
   const onTimeline = $derived(edited?.clip.slot == null)
   const playhead = $derived(running || onTimeline ? live : lastSeen && lastSeen.clip === edited?.id ? lastSeen.at : null)
 
+  // --- following the play position (#1093): the arrangement's rule (`timegrid/follow.ts`), in the clip's own ticks ---
+  /** Whether the view follows the playhead. A hand scroll ends it; Follow or the next Play restores it. */
+  // Kept with the view: the panel is torn down when another tab is shown, and while the transport is stopped a roll built again
+  // comes back with the following and the scroll the hand left. A roll built while the transport runs follows again (the Play rule below).
+  let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) !== false)
+  $effect(() => ui.remember('piano-roll-follow', follow))
+  /** The page turn onto the playhead; a loop of the clip that fits the window is shown whole, from its start. */
+  const turnPage = () => pageTo(shown, playhead, stageW, totalBars * bar, edited?.looping ?? null)
+  $effect(() => {
+    void playhead
+    // A resize turns the page only while the transport runs, or until the stage has its first width.
+    if (running || untrack(() => stageW) === 0) void stageW
+    // Not under a pointer gesture: the page would not turn beneath the hand. The next move of the head turns it.
+    if (!follow || untrack(() => gesture)) return
+    untrack(() => {
+      const next = turnPage()
+      if (next) view = next
+    })
+  })
+  // A Play follows again, as in the arrangement: a roll built while the transport runs (a Play started from another tab) too.
+  $effect(() => {
+    if (running) untrack(() => (follow = true))
+  })
+  function followAgain() {
+    follow = true
+    const next = turnPage()
+    if (next) view = next
+  }
+  /** Which edge the playhead is past while the view does not follow it: the marker's side. */
+  const edgeSide = $derived(follow ? null : sideOf(shown, playhead, stageW))
+  /** A wheel or a key that scrolls the time axis by hand; the arrows on a note or on the cursor move that, not the view. */
+  function handScroll(event: WheelEvent | KeyboardEvent) {
+    if ('key' in event) {
+      if ((event.target as Element | null)?.closest?.('[role="grid"][data-testid="roll-items"]')) return
+      if (isScrollKey(event)) follow = false
+      return
+    }
+    if (isScrollWheel(event)) follow = false
+  }
+
   /** The notes of a take being recorded on this track (#470), where this clip plays them: shown live, written at the end of the take. */
   const taking = $derived.by<Note[]>(() => {
     const played = track ? recorder.notes[track.id] : undefined
@@ -468,6 +521,7 @@
     openedFor = id
     untrack(() => {
       picked = new Set()
+      barPick = null
       gesture = null
       scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
@@ -730,6 +784,12 @@
     } else if (target === document.body && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
+    } else if (target === document.body && selectBarShortcut(event)) {
+      event.preventDefault()
+      selectBarAt(target)
+    } else if (target === document.body && selectChordShortcut(event)) {
+      event.preventDefault()
+      selectChordAt(target)
     } else if (editShortcut(event)) event.preventDefault()
   }
 
@@ -782,6 +842,60 @@
       if (itemsHadFocus) void keepItemsFocus()
     })
   })
+  // An undo or a redo gives the notes it brings back as the selection (#1098, #253): a note has no identity but its values, so
+  // the selection of what it undid (a note moved, a note deleted) would otherwise be lost with the old values.
+  let notesSeen = untrack(() => ({ clip: edited?.id ?? null, notes }))
+  let historyHandled = untrack(() => ui.historySaid.n)
+  $effect(() => {
+    const now = notes
+    const clip = edited?.id ?? null
+    const said = ui.historySaid.n
+    untrack(() => {
+      const before = notesSeen
+      notesSeen = { clip, notes: now }
+      if (said === historyHandled) return
+      historyHandled = said
+      if (before.clip !== clip || before.notes === now) return
+      const back = cameBack(before.notes, now)
+      if (back.length === 0) return
+      picked = new Set(back.map(noteKey))
+      barPick = null
+    })
+  })
+
+  // --- selecting by time (#1098) -----------------------------------------------------------------------------------
+  /** What the last selection by bar left, so that the next press adds the following bar (see `selectBars`). */
+  let barPick: BarPick | null = null
+  /** Where a selection by time reads from: the focused note, the free cursor, else the first selected note, else the cursor. */
+  function timeAnchor(target: EventTarget | null): number {
+    const element = target instanceof Element ? target : null
+    const key = element?.closest<HTMLElement>('[data-note]')?.dataset.note
+    const focused = key !== undefined ? notes.find((n) => noteKey(n) === key) : undefined
+    if (focused) return focused.start
+    if (element?.closest('[data-cursor]') || chosenNotes.length === 0) return cursorPos.tick
+    return chosenNotes[0]!.start
+  }
+  /** Says the size of a selection by time: its count, or that nothing starts there. */
+  function saySelected(n: number, none: 'pianoRoll.saidNoNoteBar' | 'pianoRoll.saidNoNoteHere') {
+    announce(n === 0 ? t(none) : n === 1 ? t('pianoRoll.saidSelectedOne') : t('pianoRoll.saidSelectedMany', { n }))
+  }
+  /** Alt+R: the notes that start in the bar of the anchor; again, with the next bar too. */
+  function selectBarAt(target: EventTarget | null) {
+    if (!edited) return
+    const result = selectBars(notes, bar, totalBars, timeAnchor(target), picked, barPick)
+    barPick = result.pick
+    picked = new Set(result.keys)
+    saySelected(result.keys.length, 'pianoRoll.saidNoNoteBar')
+  }
+  /** Alt+C: the notes that start at the instant of the anchor, the chord. */
+  function selectChordAt(target: EventTarget | null) {
+    if (!edited) return
+    const keys = startingAt(notes, timeAnchor(target)).map(noteKey)
+    barPick = null
+    picked = new Set(keys)
+    saySelected(keys.length, 'pianoRoll.saidNoNoteHere')
+  }
+
   /** Whether the keyboard was last in the notes' grid (a focus that leaves it for another element clears it; a removed cell does not). */
   let itemsHadFocus = false
   /** An undo or a redo can take away the focused note (its key holds its values): the focus goes back to the grid's tab stop. */
@@ -819,8 +933,10 @@
   /** Scrolls the roll until the note is in sight (#835), without moving the focus. */
   function revealNote(item: { start: number; note: Note }) {
     const rect = noteRect(item.note, shown, layout)
-    if (rect.x < 0 || rect.x > stageW - 8)
+    if (rect.x < 0 || rect.x > stageW - 8) {
+      follow = false
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, item.start - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
+    }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
       scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
   }
@@ -906,8 +1022,10 @@
   async function focusCursor() {
     onCursor = true
     const rect = cursorRect
-    if (rect.x < 0 || rect.x > stageW - 8)
+    if (rect.x < 0 || rect.x > stageW - 8) {
+      follow = false
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, cursorPos.tick - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
+    }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
       scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
     await tick()
@@ -1787,6 +1905,13 @@
    * From a note's cell outside the selection, that note alone, as Alt+arrows do.
    */
   function onRollKeyDown(event: KeyboardEvent) {
+    if (selectBarShortcut(event) || selectChordShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (selectBarShortcut(event)) selectBarAt(event.target)
+      else selectChordAt(event.target)
+      return
+    }
     if (generateShortcut(event)) {
       event.preventDefault()
       event.stopPropagation()
@@ -2015,6 +2140,7 @@
     data-testid="piano-roll"
     data-clip={edited.id}
     data-note-count={notes.length}
+    data-follow={follow}
     data-taking={taking.length}
     data-selected-count={chosenNotes.length}
     data-clip-length={clipLength}
@@ -2112,6 +2238,9 @@
       <button aria-pressed={edited.looping !== null} title={t('pianoRoll.loopHint')} data-testid="roll-loop" onclick={toggleLoop}>{t('pianoRoll.loop')}</button>
       <button aria-pressed={showOthers} title={t('pianoRoll.othersHint')} data-testid="roll-others" onclick={() => (showOthers = !showOthers)}
         >{t('pianoRoll.others')}</button
+      >
+      <button class="follow" aria-pressed={follow} title={t('pianoRoll.followHint')} data-testid="roll-follow" onclick={followAgain}
+        >{t('pianoRoll.follow')}</button
       >
       <button disabled={chosenNotes.length === 0} data-testid="roll-delete" onclick={removeSelected}>{t('pianoRoll.delete')}</button>
       <div class="group" role="group" aria-label={t('pianoRoll.edit')}>
@@ -2268,8 +2397,21 @@
         onlostpointercapture={() => gesture && finish(false)}
         oncontextmenu={stageContext}
         onkeydown={onKeyDown}
+        onkeydowncapture={handScroll}
+        onwheelcapture={handScroll}
       >
         <TimeGrid bind:this={grid} {signature} {totalBars} bind:view {snap} {playhead} drawBody={body} label={t('pianoRoll.grid', { name: clipName })} />
+        {#if edgeSide}
+          <div
+            class="edge {edgeSide}"
+            role="img"
+            aria-label={t(edgeSide === 'before' ? 'pianoRoll.playheadBefore' : 'pianoRoll.playheadAfter')}
+            data-testid="roll-offscreen"
+            data-side={edgeSide}
+          >
+            {edgeSide === 'before' ? '◂' : '▸'}
+          </div>
+        {/if}
         {#if gestureLines && pointer}
           <GestureLabel x={pointer.x} y={pointer.y} width={stageW} height={stageH} lines={gestureLines} />
         {/if}
@@ -2538,6 +2680,29 @@
     min-height: 0;
     touch-action: none;
     user-select: none;
+  }
+  /* The playhead is out of sight and the view does not follow it: a mark on the edge it lies past, under the ruler; the pointer goes through. */
+  .edge {
+    position: absolute;
+    top: 28px; /* RULER_HEIGHT */
+    bottom: 0;
+    width: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: var(--fk-text);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .edge.before {
+    left: 0;
+    background: linear-gradient(to right, var(--fk-surface), transparent);
+  }
+  .edge.after {
+    right: 0;
+    background: linear-gradient(to left, var(--fk-surface), transparent);
   }
   .stage[data-cursor='move'] :global(.timegrid) {
     cursor: grab;

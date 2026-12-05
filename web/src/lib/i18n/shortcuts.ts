@@ -53,6 +53,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipResize': 'Move the end of the selected clips earlier or later, by the snap step (a bar with the snap off)',
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
+    'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
+    'shortcut.clipPaste':
+      'Paste the copied clips, as independent clips: at the free cursor when it has the keyboard, else at the playhead on the selected track',
+    'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
     'shortcut.clipDuplicateLinked': 'Copy the selected clips right after them, linked: editing one changes every copy',
     'shortcut.clipRepeat': 'Repeat the selected clip, linked, end to end up to the end of a bar',
     'shortcut.clipLengthen': 'Lengthen the selected clips to the end of a bar, in one go',
@@ -63,6 +67,7 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Delete the selection',
     'shortcut.rename': 'Rename the track or clip',
     'shortcut.renameProject': 'Rename the project (its name in the top bar focused)',
+    'shortcut.presetList': "Open the list of a device's presets (its preset name focused): arrows or a letter to move, Enter to pick",
     'shortcut.trackFold': 'Fold or unfold the selected track',
     'shortcut.trackFoldAll': 'Fold or unfold all tracks',
     'shortcut.laneFoldAll': 'Fold all automation lanes, or open them again',
@@ -87,11 +92,17 @@ export const shortcuts = defineFeature(
     'shortcut.noteQuantize': 'Quantize the selected notes (all notes if none is selected)',
     'shortcut.noteStep':
       'On a note: go to the previous or next note in time, or the nearest note above or below, the selection unchanged (Shift: add it to the selection)',
+    'shortcut.noteSelectBar':
+      'Select the notes that start in the bar of the focused note or of the free cursor; press again to add the next bar (the selection is said)',
+    'shortcut.noteSelectChord':
+      'Select the notes that start at the same instant as the focused note, the whole chord (from the free cursor: those that start there)',
     'shortcut.noteSelect': 'On a note: select it (and hear it)',
-    'shortcut.noteShift': 'Move the selected notes by the drawing step (from a note, the grid or the free cursor)',
+    'shortcut.noteShift':
+      'Move the selected notes by the drawing step (from a note, the grid or the free cursor); from a note that is not in the selection, that note alone becomes the selection',
     'shortcut.noteResize':
       'Lengthen or shorten the focused note or the selected notes by the drawing step (the snap, a sixteenth at least), never below one step, cut at the end of the clip (from a note, the grid or the free cursor)',
-    'shortcut.noteTranspose': 'Transpose the selected notes by a semitone (Shift: an octave)',
+    'shortcut.noteTranspose':
+      'Transpose the selected notes by a semitone (Shift: an octave); from a note that is not in the selection, that note alone becomes the selection',
     'shortcut.noteCursor': 'Move the free cursor by the drawing step or a semitone (Shift: a bar or an octave)',
     'shortcut.noteCreate': 'Write a note at the free cursor, of the length chosen in the toolbar',
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
@@ -174,6 +185,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipResize': 'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est coupé)',
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
+    'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
+    'shortcut.clipPaste':
+      'Coller les clips copiés, en clips indépendants : au curseur libre quand il a le clavier, sinon à la tête de lecture sur la piste sélectionnée',
+    'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',
     'shortcut.clipDuplicateLinked': 'Copier les clips sélectionnés juste après eux, en lié : modifier un clip change toutes les copies',
     'shortcut.clipRepeat': 'Répéter le clip sélectionné, en lié, bout à bout jusqu’à la fin d’une mesure',
     'shortcut.clipLengthen': 'Allonger les clips sélectionnés jusqu’à la fin d’une mesure, en un geste',
@@ -184,6 +199,8 @@ export const shortcuts = defineFeature(
     'shortcut.remove': 'Supprimer la sélection',
     'shortcut.rename': 'Renommer la piste ou le clip',
     'shortcut.renameProject': 'Renommer le projet (son nom dans la barre du haut ayant le focus)',
+    'shortcut.presetList':
+      "Ouvrir la liste des presets d'un device (le nom de son preset ayant le focus) : flèches ou une lettre pour se déplacer, Entrée pour choisir",
     'shortcut.trackFold': 'Replier ou déplier la piste sélectionnée',
     'shortcut.trackFoldAll': 'Replier ou déplier toutes les pistes',
     'shortcut.laneFoldAll': 'Replier tous les couloirs d’automation, ou les rouvrir',
@@ -210,11 +227,17 @@ export const shortcuts = defineFeature(
     'shortcut.noteQuantize': 'Quantifier les notes sélectionnées (toutes les notes si aucune n’est sélectionnée)',
     'shortcut.noteStep':
       'Sur une note : aller à la note précédente ou suivante dans le temps, ou à la note la plus proche au-dessus ou en dessous, sans changer la sélection (Maj : l’ajouter à la sélection)',
+    'shortcut.noteSelectBar':
+      'Sélectionner les notes qui commencent dans la mesure de la note focalisée ou du curseur libre ; une nouvelle pression ajoute la mesure suivante (la sélection est annoncée)',
+    'shortcut.noteSelectChord':
+      'Sélectionner les notes qui commencent au même instant que la note focalisée, tout l’accord (depuis le curseur libre : celles qui commencent là)',
     'shortcut.noteSelect': 'Sur une note : la sélectionner (et l’entendre)',
-    'shortcut.noteShift': 'Déplacer les notes sélectionnées du pas de dessin (depuis une note, la grille ou le curseur libre)',
+    'shortcut.noteShift':
+      'Déplacer les notes sélectionnées du pas de dessin (depuis une note, la grille ou le curseur libre) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
     'shortcut.noteResize':
       'Allonger ou raccourcir la note focalisée ou les notes sélectionnées du pas de dessin (le magnétisme, une double croche au moins), jamais sous un pas, coupées à la fin du clip (depuis une note, la grille ou le curseur libre)',
-    'shortcut.noteTranspose': 'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave)',
+    'shortcut.noteTranspose':
+      'Transposer les notes sélectionnées d’un demi-ton (Maj : d’une octave) ; depuis une note qui n’est pas dans la sélection, cette note seule devient la sélection',
     'shortcut.noteCursor': 'Déplacer le curseur libre du pas de dessin ou d’un demi-ton (Maj : d’une mesure ou d’une octave)',
     'shortcut.noteCreate': 'Écrire une note au curseur libre, de la longueur choisie dans la barre d’outils',
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',

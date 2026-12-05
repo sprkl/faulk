@@ -64,6 +64,7 @@ const AGENT_INPUT = [
   'automation.points.update',
   'record.commit_take',
   'preset.load',
+  'preset.clear',
   'preset.delete',
   'preset.rename',
   'preset.copy',

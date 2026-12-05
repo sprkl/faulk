@@ -179,3 +179,66 @@ fn undoing_a_preset_delete_or_rename_is_exact_with_the_device_showing_it() {
         }
     }
 }
+
+#[test]
+fn preset_clear_brings_the_original_settings_back_and_undoes_exactly() {
+    for bad in [Bad::Range, Bad::Missing, Bad::Both, Bad::Sound] {
+        let (mut s, synth) = state_with(bad);
+        let load = p(preset::Command::Load {
+            device: synth.clone(),
+            preset: factory(ROUND_BASS),
+        });
+        run(&load, &mut s, &mut fresh()).unwrap();
+        let loaded = s.project.clone();
+        let clear = p(preset::Command::Clear {
+            device: synth.clone(),
+        });
+        run(&clear, &mut s, &mut fresh()).unwrap();
+        let cleared = s.project.clone();
+        let device = cleared.device(&synth).unwrap();
+        assert!(device.preset.is_none(), "{bad:?}");
+        let ::project::DeviceSource::Builtin { id, .. } = &device.source else {
+            panic!("a built-in device")
+        };
+        let descriptor = commands::device::registry()
+            .iter()
+            .find(|b| b.descriptor.kind == id)
+            .unwrap()
+            .descriptor;
+        for param in descriptor.params {
+            assert_eq!(
+                device.params.get(param.key),
+                Some(&param.default),
+                "{bad:?} {}",
+                param.key
+            );
+        }
+        for _ in 0..2 {
+            undo(&mut s).unwrap();
+            assert_eq!(s.project, loaded, "{bad:?}: undo");
+            redo(&mut s).unwrap();
+            assert_eq!(s.project, cleared, "{bad:?}: redo");
+        }
+    }
+}
+
+#[test]
+fn preset_clear_on_a_device_outside_the_rules_undoes_exactly() {
+    // No load first: the clear itself meets the out-of-range value and the missing keys.
+    for bad in [Bad::Range, Bad::Missing, Bad::Both] {
+        let (mut s, synth) = state_with(bad);
+        let before = s.project.clone();
+        let clear = p(preset::Command::Clear {
+            device: synth.clone(),
+        });
+        run(&clear, &mut s, &mut fresh()).unwrap();
+        let cleared = s.project.clone();
+        assert_ne!(cleared, before, "{bad:?}");
+        for _ in 0..2 {
+            undo(&mut s).unwrap();
+            assert_eq!(s.project, before, "{bad:?}: undo");
+            redo(&mut s).unwrap();
+            assert_eq!(s.project, cleared, "{bad:?}: redo");
+        }
+    }
+}

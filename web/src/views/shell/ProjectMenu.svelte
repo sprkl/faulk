@@ -40,7 +40,9 @@
   } as const
   // A project kept in the browser's storage is a draft where a folder can be chosen, and the project itself where not.
   const savedKey = $derived(storage.place === 'browser' ? (storage.supported ? 'save.savedDraft' : 'save.savedBrowser') : 'save.saved')
-  const status = $derived(storage.status === 'saved' ? (time ? t(savedKey, { time }) : t('save.savedPlain')) : t(LABELS[storage.status]))
+  // A project reopened has no write time yet: a draft still says "Draft", never plain "Saved".
+  const savedPlainKey = $derived(storage.place === 'browser' ? (storage.supported ? 'save.savedDraftPlain' : 'save.savedBrowserPlain') : 'save.savedPlain')
+  const status = $derived(storage.status === 'saved' ? (time ? t(savedKey, { time }) : t(savedPlainKey)) : t(LABELS[storage.status]))
   const where = $derived(
     storage.folder
       ? t('save.folder', { name: storage.folder.name })
