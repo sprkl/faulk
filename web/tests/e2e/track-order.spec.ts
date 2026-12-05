@@ -71,8 +71,8 @@ test('a track moves and duplicates from the track list, one history entry each, 
     await page.getByTestId('add-track').click()
     await page.getByRole('menuitem', { name: instrument, exact: true }).click()
   }
-  await rename(page, 'Track 2', 'Kit')
-  await rename(page, 'Track 3', 'Bass')
+  await rename(page, 'Drums', 'Kit')
+  await rename(page, 'Oscillator', 'Bass')
   await sameEverywhere(page, ['Synth', 'Kit', 'Bass'])
 
   // The ends of the list cannot go further.

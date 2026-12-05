@@ -95,7 +95,7 @@ fn a_midi_track_plays_the_oscillator_at_its_defaults_and_goes_last() {
     assert_eq!(order(&s).last(), Some(&id));
     let t = &s.project.tracks[&id];
     assert_eq!(t.kind, TrackKind::Midi);
-    assert_eq!(t.name, "");
+    assert_eq!(t.name, engine::devices::osc_synth::DESCRIPTOR.name);
     assert_eq!(
         t.color,
         Some(::project::colors::palette_hue(1)),
