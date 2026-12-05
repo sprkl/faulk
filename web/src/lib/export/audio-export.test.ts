@@ -91,18 +91,20 @@ function setup(
     range?: ExportRange | null
     mix?: { muted: string[]; soloed: string[] }
     masterDb?: number | null
+    refuseMaster?: boolean
     helper?: FakeHelper | null
   } = {},
 ) {
   const sink = new FakeSink()
   const worker = new FakeWorker()
   let clock = 1000
-  const state = { analysing: overrides.analysing ?? false }
+  const state = { analysing: overrides.analysing ?? false, masterDb: overrides.masterDb === undefined ? 0 : overrides.masterDb }
   // The dispatcher runs the command and, when the project accepts it, tells the controller (an effect).
   const commands: Command[] = []
   const host: ExportHost = {
     run: vi.fn((command: Command) => {
       commands.push(command)
+      if (command.type === 'mixer.set_master_volume' && !overrides.refuseMaster) state.masterDb = command.gain_db
       if (overrides.refuse || command.type !== 'project.export_audio') return
       exporter.request({ region: command.region ?? undefined, bit_depth: command.bit_depth ?? undefined, sample_rate: command.sample_rate ?? undefined })
     }),
@@ -111,7 +113,7 @@ function setup(
     exportName: () => overrides.exportName ?? null,
     exportNameBefore: () => overrides.exportNameBefore ?? null,
     exportRange: () => overrides.range ?? null,
-    masterGainDb: () => (overrides.masterDb === undefined ? 0 : overrides.masterDb),
+    masterGainDb: () => state.masterDb,
     mixState: () => overrides.mix ?? { muted: [], soloed: [] },
     hasContent: () => overrides.hasContent ?? true,
     hasLoop: () => overrides.hasLoop ?? false,
@@ -349,6 +351,10 @@ describe('the export dialog', () => {
       const d = setup({ range: bars })
       d.exporter.show({ region: 'song' })
       expect(d.exporter.choices.region).toBe('song')
+      // A few bars are proposed under their own name, never the song's.
+      const f = setup({ range: bars, exportName: 'Ricochet' })
+      f.exporter.show()
+      expect(f.exporter.choices.fileName).toBe('Ricochet-29-32')
       // No range yet: the song, from the first bar to the last.
       const e = setup()
       e.exporter.show()
@@ -449,6 +455,18 @@ describe('the export dialog', () => {
       expect(types.slice(-2)).toEqual(['mixer.set_master_volume', 'project.export_audio'])
       expect(commands.find((c) => c.type === 'mixer.set_master_volume')).toEqual({ type: 'mixer.set_master_volume', gain_db: -10 })
       expect(exporter.phase).toBe('rendering')
+    })
+
+    it('does not export again when the master command is refused', async () => {
+      const { exporter, commands, worker } = setup({ masterDb: -3, refuseMaster: true })
+      exporter.show()
+      exporter.start()
+      await flush()
+      await finish(worker, 0.5)
+      exporter.lowerMasterAndExport()
+      await flush()
+      expect(commands.filter((c) => c.type === 'project.export_audio')).toHaveLength(1)
+      expect(exporter.phase).toBe('done')
     })
 
     it('offers no lowering when the limiter did not work, the master is silent or has no room left', async () => {

@@ -329,10 +329,13 @@ export class AudioExport {
     const last = this.host.exportRange()
     const remembered: Partial<ExportChoices> = last ? { region: last.region, fromBar: last.from_bar ?? undefined, toBar: last.to_bar ?? undefined } : {}
     this.planKey = ''
+    // A few bars are a try-out: the dialog never proposes the song's own name for them, it would overwrite the song.
+    const base = this.host.exportName() ?? cleanName(this.host.projectName())
+    const tryOut = last?.region === 'bars' && last.from_bar != null && last.to_bar != null ? cleanName(`${base}-${last.from_bar}-${last.to_bar}`) : null
     this.choices = {
       ...DEFAULT_CHOICES,
       toBar: this.host.songBars(),
-      fileName: this.host.exportName() ?? cleanName(this.host.projectName()),
+      fileName: tryOut ?? base,
       ...Object.fromEntries(Object.entries(remembered).filter(([, value]) => value !== undefined)),
       ...Object.fromEntries(Object.entries(choices).filter(([, value]) => value !== undefined)),
     }
@@ -435,6 +438,8 @@ export class AudioExport {
     const gain = this.host.masterGainDb()
     if (this.busy || down === null || gain === null) return
     this.host.run(setMasterVolume(gain - down))
+    // The command was refused (nothing came down): exporting again would only repeat the same limited file.
+    if (this.host.masterGainDb() === gain) return
     this.phase = 'options'
     this.result = null
     this.start()

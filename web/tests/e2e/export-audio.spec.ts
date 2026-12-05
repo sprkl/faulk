@@ -643,6 +643,7 @@ test.describe('with the dispatcher hook (dev server)', () => {
     await expect(page.getByTestId('export-from-bar')).toHaveValue('5')
     await expect(page.getByTestId('export-to-bar')).toHaveValue('8')
     await expect(page.getByTestId('export-file-name')).not.toHaveValue('essai-nappe-bloom')
+    await expect(page.getByTestId('export-file-name')).toHaveValue(/-5-8$/)
     await page.getByTestId('export-song').check()
     await page.getByTestId('export-file-name').fill('Ricochet')
     await page.getByTestId('export-start').click()
