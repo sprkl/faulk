@@ -16,7 +16,7 @@
   import type { Command } from '../../lib/generated/protocol'
   import { placeFromSlot, placeScene } from '../../lib/arrangement-commands'
   import { seek } from '../../lib/transport-commands'
-  import { barFloorOf, barNumberOf, barsUntil } from '../transport/time'
+  import { barCeilOf, barFloorOf, barNumberOf, barsUntil } from '../transport/time'
   import { deleteClip, duplicateClip, moveClip, renameClip, setClipLoop } from '../../lib/clip-commands'
   import type { MenuItem } from '../../lib/context-menu'
   import { trackColor, trackLabel } from '../../lib/project/tracks'
@@ -517,8 +517,9 @@
     if (!done) return
     const placed = done.placements ?? []
     ui.pendingPick = placed
-    // The playhead goes to the end of the section, so that the next send lands right after it (#1085).
-    run(seek(start + (done.length ?? 0)))
+    // The playhead goes to the end of the section, up to the next bar line when the section stops inside a bar, so that
+    // the next send (which lands on the playhead's bar) comes right after it and never over it (#1085).
+    run(seek(barCeilOf(project.view?.project.meter ?? [], start + (done.length ?? 0))))
     const meter = project.view?.project.meter ?? []
     const clips: string[] = []
     for (const track of Object.values(project.view?.project.tracks ?? {})) {
@@ -658,9 +659,16 @@
         ),
       )
     const entry = tracks.find((e) => e.id === track)
-    const vars = { clip: nameOf(home.cell.clip), from: label(home.scene), to: label(scene), track: entry ? trackLabel(entry, t) : '' }
+    const vars = {
+      clip: home.cell.clip.name.trim() || t('grid.dragUnnamed'),
+      from: label(home.scene),
+      to: label(scene),
+      track: entry ? trackLabel(entry, t) : '',
+    }
     const key = copy ? 'grid.dragCopied' : 'grid.dragMoved'
-    dropSaid = t(track === home.track ? key : `${key}Track`, vars)
+    const text = t(track === home.track ? key : `${key}Track`, vars)
+    // The same words twice (two identical drops in a row) are still a new message: an invisible space every other time.
+    dropSaid = dropSaid === text ? `${text}​` : text
   }
 
   function onWindowKey(event: KeyboardEvent) {

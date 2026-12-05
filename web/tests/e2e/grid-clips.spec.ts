@@ -197,6 +197,8 @@ test('grid: delete, rename, duplicate, copy and move a clip from its cell', asyn
   gesture = await drag(page, origin, at(page, 1, 0))
   await expect(at(page, 1, 0)).toHaveAttribute('data-drop', 'move')
   await gesture.drop()
+  // Another track: the sentence names it, with the scenes the clip left and reached.
+  await expect(page.getByTestId('grid-drop-said')).toHaveText(/^Clip .+ moved from .+ to .+, on .+$/)
   await expect(at(page, 1, 0)).toHaveAttribute('data-clip', clipId)
   await expect(origin).toHaveAttribute('data-state', 'empty')
   expect((await view()).tracks[midi[1]!]!.clips[clipId]).toBeTruthy()

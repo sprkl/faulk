@@ -296,3 +296,26 @@ describe('the window of drawn cells', () => {
     expect(body).toMatch(/class="skip[^"]*" style="height: \d+px;"/)
   })
 })
+
+describe('what a drag of a clip says (#1085)', () => {
+  const vars = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+  const keys = ['grid.dragMoved', 'grid.dragMovedTrack', 'grid.dragCopied', 'grid.dragCopiedTrack'] as const
+
+  it('has a moved and a copied text, with and without a track change, with the same placeholders in both languages', () => {
+    for (const key of keys) {
+      expect(vars(messages.fr[key]), key).toEqual(vars(messages.en[key]))
+      expect(vars(messages.en[key])).toEqual(expect.arrayContaining(['clip', 'from', 'to']))
+    }
+    for (const key of ['grid.dragMovedTrack', 'grid.dragCopiedTrack'] as const) expect(vars(messages.en[key])).toContain('track')
+  })
+
+  it('reads in order, from then to, in English and in French', () => {
+    const fill = (text: string) => text.replace('{clip}', 'Riff').replace('{from}', 'Scene 1').replace('{to}', 'Scene 3').replace('{track}', 'Bass')
+    expect(fill(messages.en['grid.dragMoved'])).toBe('Clip Riff moved from Scene 1 to Scene 3')
+    expect(fill(messages.en['grid.dragCopiedTrack'])).toBe('Clip Riff copied from Scene 1 to Scene 3, on Bass')
+    expect(fill(messages.fr['grid.dragMoved'])).toBe('Clip Riff déplacé de Scene 1 à Scene 3')
+    expect(fill(messages.fr['grid.dragCopiedTrack'])).toBe('Clip Riff copié de Scene 1 à Scene 3, sur Bass')
+    expect(messages.en['grid.dragUnnamed']).toBeTruthy()
+    expect(messages.fr['grid.dragUnnamed']).toBeTruthy()
+  })
+})
