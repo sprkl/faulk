@@ -249,7 +249,7 @@ test('piano roll: a Drums track names its sounds, and a click draws a note of th
   // The names are the device's own (schema bundle), and the roll is opened on their range.
   const names = JSON.parse((await roll(page).getAttribute('data-key-names')) ?? '{}')
   expect(names).toEqual({ 36: 'Kick', 38: 'Snare', 39: 'Clap', 42: 'Closed Hat', 46: 'Open Hat' })
-  let g = await spot(page)
+  const g = await spot(page)
   for (const pitch of [36, 46]) {
     expect(g.y(pitch)).toBeGreaterThan(g.box.y + RULER)
     expect(g.y(pitch)).toBeLessThan(g.box.y + g.box.height)
