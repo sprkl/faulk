@@ -31,6 +31,18 @@
   --fk-rec-fg: #be2a28;
   /* A refused value (fields, dialogs). */
   --fk-danger: #be2a28;
+  /* The on-screen piano (#1103): a piano looks the same in both themes, so its keys keep their own colours. The edge tells a
+     key from the page (3:1 on bg and surface of both themes); a lit key is 3:1 on the same key unlit; the
+     letters on a key are AA (4.5:1). */
+  --fk-key-white: #f4f1ee;
+  --fk-key-white-ink: #131211;
+  --fk-key-black: #26231f;
+  --fk-key-black-ink: #ece9e6;
+  --fk-key-edge: #6e6964;
+  --fk-key-lit: #6633f4;
+  --fk-key-lit-ink: #fff;
+  --fk-key-lit-black: #b8a8ff;
+  --fk-key-lit-black-ink: #131211;
   /* Behind a modal dialog. */
   --fk-scrim: rgb(19 18 17 / 0.32);
   /* How much ink a track hue takes where it is drawn as a line or a note on the background (a canvas
