@@ -4181,6 +4181,7 @@
                 style:left="{Math.max(0, x)}px"
                 aria-label={t('arrangement.markerRename')}
                 data-testid="arr-marker-field"
+                onpointerdown={(e) => e.stopPropagation()}
                 bind:value={renaming.text}
                 onkeydown={(e) => {
                   // The focus goes to the marker's button: Enter's own action must not press it (that would seek).
