@@ -79,7 +79,7 @@
       }),
     ]
     const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
-    ui.openMenuAt(box.left, box.bottom, items, t('presets.menu', { name }), { typeahead: true })
+    ui.openMenuAt(box.left, box.bottom, items, t('presets.pick', { name }), { typeahead: true })
   }
 
   function openMenu(event: MouseEvent) {

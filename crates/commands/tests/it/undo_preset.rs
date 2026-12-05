@@ -223,18 +223,22 @@ fn preset_clear_brings_the_original_settings_back_and_undoes_exactly() {
 }
 
 #[test]
-fn preset_clear_refuses_a_device_that_is_not_here() {
-    let f = fx();
-    let mut s = f.state.clone();
-    let before = s.project.clone();
-    let err = run(
-        &p(preset::Command::Clear {
-            device: ::project::DeviceId::parse("01HZY00000000000000000GH0S").unwrap(),
-        }),
-        &mut s,
-        &mut fresh(),
-    )
-    .unwrap_err();
-    assert!(matches!(err, CommandError::NotFound { .. }), "{err:?}");
-    assert_eq!(s.project, before);
+fn preset_clear_on_a_device_outside_the_rules_undoes_exactly() {
+    // No load first: the clear itself meets the out-of-range value and the missing keys.
+    for bad in [Bad::Range, Bad::Missing, Bad::Both] {
+        let (mut s, synth) = state_with(bad);
+        let before = s.project.clone();
+        let clear = p(preset::Command::Clear {
+            device: synth.clone(),
+        });
+        run(&clear, &mut s, &mut fresh()).unwrap();
+        let cleared = s.project.clone();
+        assert_ne!(cleared, before, "{bad:?}");
+        for _ in 0..2 {
+            undo(&mut s).unwrap();
+            assert_eq!(s.project, before, "{bad:?}: undo");
+            redo(&mut s).unwrap();
+            assert_eq!(s.project, cleared, "{bad:?}: redo");
+        }
+    }
 }

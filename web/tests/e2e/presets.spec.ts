@@ -168,7 +168,7 @@ for (const lang of ['en', 'fr'] as const) {
     await start(page, lang)
     const bar = page.getByTestId('preset-bar').first()
     const name = bar.getByTestId('preset-name')
-    const list = page.getByRole('menu', { name: x.menu })
+    const list = page.getByRole('menu', { name: x.pick })
     const marked = list.locator('[data-checked="true"]')
     // The history panel's line count and newest line, then back to the devices.
     const history = async () => {

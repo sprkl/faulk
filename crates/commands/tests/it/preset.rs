@@ -230,6 +230,9 @@ fn every_refusal_leaves_the_state_as_it_was() {
         "category"
     );
     not_found(&save(&ghost, "X", PresetLocation::Project));
+    not_found(&p(preset::Command::Clear {
+        device: ghost.clone(),
+    }));
     // A device without presets: the clip player (an audio track's instrument).
     let mut audio = s.clone();
     let player = DeviceId::parse("01HZY00000000000000000PXAY").unwrap();
