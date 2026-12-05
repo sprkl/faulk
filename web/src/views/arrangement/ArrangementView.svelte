@@ -19,6 +19,7 @@
     resizePlacement,
     splitPlacement,
   } from '../../lib/arrangement-commands'
+  import { foldAllLanes, reopenLanes, setLanesOpen } from '../../lib/lanes-view'
   import { addPoints, createLane, createMasterLane, deleteLane, removePoints, restorePoints, updatePoints } from '../../lib/automation-commands'
   import type { Command, Point, Shape } from '../../lib/generated/protocol'
   import { keepsBrowserMenu, type MenuItem } from '../../lib/context-menu'
@@ -316,10 +317,10 @@
   // The snap is the project's session's (#194): it stays across every view change (#925) and comes back with the project,
   // "Auto" for a new one; an agent sets it like the user.
   const snap = $derived(project.snap.arrangement)
-  // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
+  // Zoom and scroll come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
-  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; closed?: string[]; revealed?: string; mode?: Mode }>('arrangement')
+  const left = ui.recall<{ view?: View; scrollY?: number; revealed?: string; mode?: Mode }>('arrangement')
   /** The tool (#615), as the piano roll has: Draw makes a drag on the free ground of a MIDI track draw a clip, Select makes it draw a box. Grabbing a clip and a double click work the same in both. */
   type Mode = 'draw' | 'select'
   let mode = $state<Mode>(left?.mode === 'draw' ? 'draw' : 'select')
@@ -327,7 +328,7 @@
   /** No remembered view: the arrangement opens on 16 to 32 bars as soon as it knows its width (#473). */
   let openToFit = !validView(left?.view)
   let scrollY = $state(typeof left?.scrollY === 'number' && Number.isFinite(left.scrollY) ? left.scrollY : 0)
-  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], closed: [...closedLanes], revealed, mode }, layoutRev)
+  const keep = () => ui.remember('arrangement', { view, scrollY, revealed, mode }, layoutRev)
   onDestroy(keep)
   $effect(keep)
 
@@ -352,15 +353,12 @@
   /** How the gestures snap (#990): the step of tick 0 without a change, else the bars and beats of the section in force. */
   const snapper = $derived<Snap>(!hasChanges(meter) || step === null ? step : (tick: number) => snapIn(tick, snap, meter, shown.pxPerTick))
   // --- the automation lanes (AM-4) -----------------------------------------------------------------
-  // Which tracks show their lanes is the page's view state; the lanes themselves are in the project.
-  // The open lanes of the project's layout, kept to the tracks it still has (and the master).
-  let open = $state.raw<ReadonlySet<string>>(
-    new Set((Array.isArray(left?.open) ? left.open : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
-  )
+  // Which owners show their lanes is the session's (#1114: `view.set_lanes_open`, `view.fold_all_lanes`, `view.reopen_lanes`, so an agent
+  // drives it like the user); the lanes themselves are in the project.
+  /** The owners whose lanes are open (a track's id, or the master's), kept to the tracks the project still has. */
+  const open = $derived(new Set(project.lanesOpen.filter((id) => allEntries.some((e) => e.id === id))))
   /** The owners whose lanes "Fold all automation lanes" closed (#1095), for "Open them again"; kept to the tracks the project still has. */
-  let closedLanes = $state.raw<ReadonlySet<string>>(
-    new Set((Array.isArray(left?.closed) ? left.closed : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
-  )
+  const closedLanes = $derived(new Set(project.lanesClosed.filter((id) => allEntries.some((e) => e.id === id))))
   /** The selected points: one lane's, by tick (kept to the points the lane still has). */
   let autoPick = $state.raw<{ lane: string; ticks: ReadonlySet<number> } | null>(null)
   /** The point under the pointer, for its readout. */
@@ -2724,16 +2722,10 @@
   }
 
   function toggleOpen(id: string) {
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity
-    const next = new Set(open)
-    if (!next.delete(id)) {
-      next.add(id)
-      // Opened by hand: "Open again" no longer owns it.
-      if (closedLanes.has(id)) closedLanes = new Set([...closedLanes].filter((x) => x !== id))
-    }
-    open = next
+    const next = !open.has(id)
+    if (!run(setLanesOpen(id, next))) return
     // The lanes of a folded track are out of reach: their points are no longer selected.
-    if (autoPick && !next.has(laneRefs.get(autoPick.lane)?.trackId ?? '')) autoPick = null
+    if (!next && autoPick && laneRefs.get(autoPick.lane)?.trackId === id) autoPick = null
   }
 
   /** The parameters of a track (or the master) that have no lane yet, for the menu that adds one. */
@@ -2762,7 +2754,7 @@
     if (owner === null || !untrack(() => allEntries.some((e) => e.id === owner))) return
     // A folded track shows no lane: the request unfolds it (the master has no fold).
     if (untrack(() => folded.has(owner))) run(foldTrack(owner, false))
-    if (!open.has(owner)) open = new Set([...open, owner])
+    if (!open.has(owner)) run(setLanesOpen(owner, true))
   })
 
   // --- folding and heights from the keys and the palette (#198): the selected track's, or every track's ---------
@@ -2795,10 +2787,9 @@
    */
   function foldLanesAll() {
     if (shownOwners.length > 0) {
-      closedLanes = new Set(shownOwners)
       const n = laneCount(shownOwners)
       // The lanes of a folded track are not on screen: they stay open for its unfolding.
-      open = new Set([...open].filter((id) => folded.has(id) || lanesIn(id) === 0))
+      if (!run(foldAllLanes())) return
       autoPick = null
       announce(t('automation.saidFoldedAll', { n }))
     } else if (closedLanes.size > 0) openLanesAgain()
@@ -2806,15 +2797,11 @@
   }
   /** Opens again the lanes that "Fold all automation lanes" closed (the owners that are gone are let go). */
   function openLanesAgain() {
-    const back = [...closedLanes].filter((id) => allEntries.some((e) => e.id === id))
+    const back = [...closedLanes]
     // What is said is what appears: a folded track keeps its lanes hidden.
     const seen = back.filter((id) => !folded.has(id))
-    if (back.length === 0) {
-      closedLanes = new Set()
-      return announce(t('automation.saidNoneToOpen'))
-    }
-    open = new Set([...open, ...back])
-    closedLanes = new Set()
+    if (!run(reopenLanes())) return
+    if (back.length === 0) return announce(t('automation.saidNoneToOpen'))
     announce(t('automation.saidOpenedAll', { n: laneCount(seen) }))
   }
   function stepHeightOf(direction: 1 | -1) {

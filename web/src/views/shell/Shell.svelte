@@ -6,6 +6,8 @@
    */
   import { goto } from '$app/navigation'
   import { onMount, untrack } from 'svelte'
+  import { layoutLanesAdopter } from '../../lib/lanes-view'
+  import { MASTER } from '../../lib/stores/automated.svelte'
   import { layoutSnapAdopter } from '../../lib/snap'
   import { watchLocalAccess } from '../../lib/engine/local-access'
   import { isMenuKey, menuPointOf, unhandledContextMenu } from '../../lib/context-menu'
@@ -62,6 +64,24 @@
         snap,
         recall: (key) => ui.recall(key),
         forget: (key) => ui.forget(key),
+        run: (command) => dispatcher.run(command, { quiet: true }),
+      }),
+    )
+  })
+
+  // The open lanes the layout held before they were the session's (#1114) become it, once. After the effects above: the layout is the project's.
+  const adoptLanes = layoutLanesAdopter()
+  $effect(() => {
+    const view = project.view
+    if (!view) return
+    const held = project.lanesOpen.length > 0 || project.lanesClosed.length > 0
+    untrack(() =>
+      adoptLanes({
+        project: view.project.id,
+        known: new Set([MASTER, ...Object.keys(view.project.tracks)]),
+        held,
+        recall: () => ui.recall<Record<string, unknown>>('arrangement'),
+        replace: (memory) => ui.remember('arrangement', memory),
         run: (command) => dispatcher.run(command, { quiet: true }),
       }),
     )

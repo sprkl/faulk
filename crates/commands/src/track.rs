@@ -622,6 +622,13 @@ fn delete(state: &mut State, track_id: &TrackId) -> Result<Out, CommandError> {
             folded: false,
         });
     }
+    // Its lanes are neither open nor closed any more (#1114).
+    let owner = project::LaneOwner::Track(track_id.clone());
+    let was_open = state.session.lanes_open.remove(&owner);
+    let was_closed = state.session.lanes_closed.remove(&owner);
+    if was_open || was_closed {
+        events.push(crate::view::lanes_event(state));
+    }
     // The devices that listened to it listen to their own track (#952); undo gives it back.
     let listeners = project::sidechain::listeners_of(&state.project, track_id);
     for (_, device) in &listeners {
