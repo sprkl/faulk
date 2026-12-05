@@ -78,7 +78,9 @@
           {/each}
         </ol>
         <!-- The full name of the section pointed at or playing (live/caption.ts); the list above is what a screen reader reads. -->
-        <p class="caption" data-fk-caption aria-hidden="true"></p>
+        <p class="caption" data-fk-caption aria-hidden="true">
+          {#each entry.sections as s, i (i)}<span>{s.name[lang]} · {fill(j('entry.bars'), { bars: s.bars })}</span>{/each}
+        </p>
       </section>
       <section>
         <svelte:element this={sub} class="label">{j('entry.tested')}</svelte:element>
@@ -411,14 +413,24 @@
       background: var(--fk-accent);
     }
   }
-  /* Two lines, kept whether it is filled or not (even before the script runs), so the page never jumps: a long name wraps. */
+  /*
+   * Every section's text is stacked in one grid cell and only the one marked `data-on` shows (live/caption.ts):
+   * the caption is as tall as the longest of them at any width, even before the script runs, so the page never jumps.
+   */
   .caption {
-    min-height: 2.8em;
+    display: grid;
     font-family: var(--fk-font-mono);
     font-size: 13px;
     line-height: 1.4;
     color: var(--fk-text);
     overflow-wrap: anywhere;
+  }
+  .caption span {
+    grid-area: 1 / 1;
+    visibility: hidden;
+  }
+  .caption span:global([data-on]) {
+    visibility: visible;
   }
   .form li:global([tabindex]) {
     -webkit-tap-highlight-color: transparent;

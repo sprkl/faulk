@@ -3,24 +3,20 @@
  * section, so one line under it reads out the whole name and the bar count of the section being
  * pointed at (the mouse over it, the keyboard on it, a tap on it) or else the one playing
  * (`aria-current`, set by `index.ts`), or nothing. The caption is `aria-hidden`: the list already
- * holds the names for a screen reader. Empty (and aria-hidden) in the prerendered page, its line already reserved.
+ * holds the names for a screen reader.
  *
- * DOM contract: `ol[data-fk-form]` whose `li` hold a `.name` and a `.count`, and a
- * `[data-fk-caption]` in the same section.
+ * DOM contract: `ol[data-fk-form]` whose `li` are the sections, and a `[data-fk-caption]` in the same
+ * section with one child per `li`, in the same order, holding that section's text. The children are
+ * stacked in one grid cell and all but the one marked `data-on` are invisible, so the caption is
+ * as tall as its longest text at any width, with or without this script.
  */
-
-/** The text of one section: its name and its length, as the strip's two labels read them. */
-export function sectionCaption(li: Element): string {
-  const name = li.querySelector('.name')?.textContent?.trim() ?? ''
-  const count = li.querySelector('.count')?.textContent?.trim() ?? ''
-  return [name, count].filter(Boolean).join(' · ')
-}
 
 /** Wires one strip to its caption; returns what undoes it. */
 export function bindCaption(form: HTMLElement): () => void {
   const caption = form.parentElement?.querySelector<HTMLElement>('[data-fk-caption]')
   const items = [...form.querySelectorAll<HTMLElement>(':scope > li')]
-  if (!caption || items.length === 0) return () => {}
+  const texts = caption ? [...caption.children] : []
+  if (!caption || items.length === 0 || texts.length !== items.length) return () => {}
 
   // Three ways to point, each with its own slot so that letting go of one never drops another:
   // the mouse over a section, a tap that pinned it, the keyboard on it.
@@ -28,22 +24,20 @@ export function bindCaption(form: HTMLElement): () => void {
   const render = () => {
     const pointed = slot.hover ?? slot.pin ?? slot.focus
     const shown = pointed ?? items.find((li) => li.hasAttribute('aria-current'))
-    caption.textContent = shown ? sectionCaption(shown) : ''
-    for (const li of items) li.toggleAttribute('data-pointed', li === pointed)
+    items.forEach((li, i) => {
+      texts[i].toggleAttribute('data-on', li === shown)
+      li.toggleAttribute('data-pointed', li === pointed)
+    })
   }
   const point = (way: keyof typeof slot, li: HTMLElement | undefined) => {
     slot[way] = li
     render()
   }
 
-  let touched = false
-  const keyboardFocus = (li: HTMLElement) => {
-    try {
-      return li.matches(':focus-visible')
-    } catch {
-      return true // No `:focus-visible` to ask: take every focus for the keyboard's.
-    }
-  }
+  // What the last pointerdown was: a click or a tap focuses a section too, and that focus must not
+  // outlast the pointer (only the keyboard's does). Read here, not from `click` or `:focus-visible`,
+  // which some browsers lack or send as another event.
+  let down: { li: HTMLElement; touch: boolean } | undefined
 
   const off: Array<() => void> = []
   const on = (target: EventTarget, type: string, handler: (e: Event) => void) => {
@@ -59,9 +53,14 @@ export function bindCaption(form: HTMLElement): () => void {
     on(li, 'pointerleave', (e) => {
       if ((e as PointerEvent).pointerType !== 'touch' && slot.hover === li) point('hover', undefined)
     })
-    // Only the keyboard's focus points: a click or a tap focuses the section too, and that must not outlast the pointer.
+    on(li, 'pointerdown', (e) => {
+      down = { li, touch: (e as PointerEvent).pointerType === 'touch' }
+    })
+    on(li, 'keydown', () => {
+      down = undefined
+    })
     on(li, 'focus', () => {
-      if (keyboardFocus(li)) point('focus', li)
+      if (down?.li !== li) point('focus', li)
     })
     on(li, 'blur', () => {
       if (slot.focus === li) point('focus', undefined)
@@ -70,12 +69,9 @@ export function bindCaption(form: HTMLElement): () => void {
     })
     // A tap scrolls or it clicks: only the click pins the section, so scrolling is left alone.
     // (A mouse already points by hovering: its click pins nothing, so leaving lets go.)
-    // The kind of pointer is read at its pointerdown: some browsers' `click` is a plain MouseEvent.
-    on(li, 'pointerdown', (e) => {
-      touched = (e as PointerEvent).pointerType === 'touch'
-    })
     on(li, 'click', () => {
-      if (touched) point('pin', li)
+      if (down?.li === li && down.touch) point('pin', li)
+      down = undefined
     })
   }
   // A tap anywhere else lets go of a pinned section.
@@ -93,6 +89,6 @@ export function bindCaption(form: HTMLElement): () => void {
       li.removeAttribute('tabindex')
       li.removeAttribute('data-pointed')
     }
-    caption.textContent = ''
+    for (const t of texts) t.removeAttribute('data-on')
   }
 }
