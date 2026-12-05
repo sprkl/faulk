@@ -77,10 +77,16 @@ domain! {
     };
 
     /// Set the file name the export dialog proposes for this project (without `.wav`), or
-    /// clear it with `null` (the dialog then proposes the project's name). With `bars: true` it
-    /// is the name proposed for a range of bars instead, kept apart from the song's. The page sets it
-    /// when an export has written its file. It is not the name of any file: it renders nothing and writes
-    /// nothing. At most 100 characters, none a control character, else refused with `invalid`.
+    /// clear it with `null`. Without `bars` (or with `bars: false`) it is the name of the song
+    /// or the loop: the name it replaces is kept as the dialog's second choice, and `null`
+    /// clears both, so the dialog proposes the project's name. With `bars: true` it is the name
+    /// of a range of bars (a try-out), kept apart from the song's, with no second choice:
+    /// `null` clears only that name, and the dialog then proposes the song's name followed by
+    /// the bars (for example `Song-5-8`); the song's names are left as they are. The page sets
+    /// them when an export has written its file; a bars export keeps its name only when the user
+    /// chose it, not the one the dialog made from the song's name and the bars. It is not the
+    /// name of any file: it renders nothing and writes nothing. At most 100 characters, none a
+    /// control character, else refused with `invalid`.
     /// Session state: not undoable, not in the history, not saved with the project but found
     /// again on reopening. Works before audio starts, once the page has a project.
     "view.set_export_name" (kind = "live", undo = "none", destructive = false)
