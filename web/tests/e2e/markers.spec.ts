@@ -68,6 +68,8 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   await page.getByTestId('arr-fit-song').click()
   await page.getByTestId('arr-marker').filter({ hasText: 'Section 1' }).dblclick()
   // A click inside the field puts the caret there: it does not reach the stage, which would move the playhead.
+  // The double-click's own clicks put the playhead on the marker (bar 1) first.
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', '0')
   const head = await page.getByTestId('arrangement').getAttribute('data-position')
   await page.getByTestId('arr-marker-field').click()
   await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', head!)

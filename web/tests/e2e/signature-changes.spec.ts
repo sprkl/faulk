@@ -531,3 +531,13 @@ test('"Go to" says a one-beat bar has 1 beat', async ({ page }) => {
   await page.getByTestId('goto-field').press('Enter')
   await expect(page.getByTestId('goto-error')).toContainText('Bar 3 has only 1 beat.')
 })
+
+test('"Go to" says a one-beat bar has one beat, in French', async ({ page }) => {
+  await start(page, 'fr')
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 1, denominator: 4 })
+  await page.getByTestId('timegrid').first().focus()
+  await page.keyboard.press('Control+g')
+  await page.getByTestId('goto-field').fill('3.2')
+  await page.getByTestId('goto-field').press('Enter')
+  await expect(page.getByTestId('goto-error')).toContainText('La mesure 3 n’a qu’un temps.')
+})
