@@ -1453,6 +1453,8 @@ fn a_mutated_session_never_stops_the_open() {
         armed: Default::default(),
         monitor: Default::default(),
         folded: [TrackId(id(50))].into(),
+        lanes_open: [project::LaneOwner::Master].into(),
+        lanes_closed: Default::default(),
         snap: project::SnapSettings {
             arrangement: project::SnapSetting::Beat,
             piano_roll: project::SnapSetting::Off,

@@ -480,6 +480,8 @@ domain! {
         selected_track: Option<TrackId>,
         /// How the user's gestures snap in each view (session state, `view.set_snap`).
         snap: project::SnapSettings,
+        /// The owners whose automation lanes are open in the arrangement (session state, `view.set_lanes_open`): `"master"` or `{ "track": id }`, tracks in track order, the master last.
+        lanes_open: Vec<project::LaneOwner>,
         /// Whether `history.undo` has an entry to undo.
         can_undo: bool,
         /// Whether `history.redo` has an entry to redo.
@@ -517,6 +519,7 @@ pub fn apply(
                 master_devices: p.master_devices,
                 selected_track: p.selected_track,
                 snap: p.snap,
+                lanes_open: p.lanes_open,
                 can_undo: p.can_undo,
                 can_redo: p.can_redo,
             }))

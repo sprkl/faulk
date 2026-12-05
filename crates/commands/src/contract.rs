@@ -396,6 +396,12 @@ pub enum ProjectEvent {
     MonitorChanged { track: TrackId, monitor: bool },
     /// A track was folded to one line in the arrangement, or unfolded (session state).
     TrackFolded { track: TrackId, folded: bool },
+    /// The owners whose automation lanes are open in the arrangement, or that "fold all" closed
+    /// (for "reopen"), changed (session state): the whole state, tracks in track order, the master last.
+    LanesChanged {
+        open: Vec<project::LaneOwner>,
+        closed: Vec<project::LaneOwner>,
+    },
     /// The snapping of a view changed (session state).
     SnapChanged {
         view: crate::view::SnapView,
@@ -552,6 +558,7 @@ impl ProjectEvent {
                 | ProjectEvent::MonitorChanged { .. }
                 | ProjectEvent::TrackSelected { .. }
                 | ProjectEvent::TrackFolded { .. }
+                | ProjectEvent::LanesChanged { .. }
                 | ProjectEvent::SnapChanged { .. }
                 | ProjectEvent::ExportNameChanged { .. }
                 | ProjectEvent::ExportRangeChanged { .. }

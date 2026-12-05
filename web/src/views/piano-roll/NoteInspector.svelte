@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
-   * The fields of the selected notes (#192), in the piano roll's toolbar: start, length, pitch and velocity. Always there, empty
-   * with no selection, so that a selection moves nothing on screen. A field shows the notes' common value, or a dash. What is
+   * The fields of the selected notes (#192), under the piano roll's notes: start, length, pitch and velocity. Not there with no
+   * selection (#1086), so that the notes get its height; it sits below them, so its coming and going moves neither their top edge nor their scroll. A field shows the notes' common value, or a dash. What is
    * typed belongs to the notes that were selected when the typing began: leaving the field applies it to them, even when that
    * is a click that selects other notes. Enter applies and goes back to the notes (undo is a text edit inside a field), Escape
    * drops the text and goes back too. The field sends nothing itself: `apply` makes one command of an entry, so one undo.
@@ -10,7 +10,7 @@
   import type { Note } from '../../lib/generated/protocol'
   import { useStores } from '../../lib/stores'
   import type { Signature } from '../transport/time'
-  import { MIXED, NOTE_FIELDS, fieldText, parseEntry, sharedValue, type Entry, type EntryRefusal, type NoteField } from './note-inspector'
+  import { MIXED, NOTE_FIELDS, inspectorShown, fieldText, parseEntry, sharedValue, type Entry, type EntryRefusal, type NoteField } from './note-inspector'
 
   /** What became of an entry: applied (or nothing to change), why not, or the notes it was typed for are no longer there. */
   type Outcome = { ok: true; notes: readonly Note[]; limited: boolean; changed: number } | { ok: false; why: EntryRefusal | 'gone' | 'refused' }
@@ -24,6 +24,7 @@
     apply,
     say,
     onleave,
+    height = $bindable(0),
   }: {
     clip: string
     /** The selected notes. */
@@ -37,6 +38,8 @@
     say: (text: string) => void
     /** A key is done with the field: the keyboard goes back to the notes (to `focus` when given). */
     onleave: (focus?: Note) => void
+    /** The row's height while it shows, else 0: the roll adds what it takes beyond its room to the panel's minimum. */
+    height?: number
   } = $props()
 
   const { ui } = useStores()
@@ -55,6 +58,11 @@
     return value === null ? MIXED : fieldText(field, value, signature, nameOf)
   }
   const texts = $derived<Record<NoteField, string>>({ start: shown('start'), length: shown('length'), pitch: shown('pitch'), velocity: shown('velocity') })
+
+  // Not shown: no height to give.
+  $effect(() => {
+    if (!inspectorShown(notes.length, draft !== null, message !== null)) height = 0
+  })
 
   // Another clip: what was typed was for the notes of the first.
   $effect(() => {
@@ -149,36 +157,46 @@
   })
 </script>
 
-<div class="inspector" bind:this={group} role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector">
-  <span class="title">{t('pianoRoll.inspectorTitle')}</span>
-  {#each NOTE_FIELDS as field (field)}
-    {@const typing = draft?.field === field}
-    {@const mixed = !typing && texts[field] === MIXED}
-    <label title={t(`pianoRoll.inspectorHint.${field}`)}>
-      <span>{label(field)}</span>
-      <input
-        type="text"
-        class={field}
-        autocomplete="off"
-        spellcheck="false"
-        value={typing ? draft!.text : texts[field]}
-        readonly={notes.length === 0 && !typing}
-        tabindex={notes.length === 0 && !typing ? -1 : 0}
-        aria-label={mixed ? t('pianoRoll.inspectorMixed', { label: label(field) }) : label(field)}
-        aria-invalid={invalid === field}
-        data-testid="roll-inspector-{field}"
-        oninput={(event) => onInput(field, event.currentTarget.value)}
-        onfocus={(event) => event.currentTarget.select()}
-        onkeydown={onKeyDown}
-        onblur={onBlur}
-      />
-    </label>
-  {/each}
-  {#if message}<span class="said" data-testid="roll-inspector-said">{message}</span>{/if}
-</div>
+{#if inspectorShown(notes.length, draft !== null, message !== null)}
+  <div class="inspector" bind:this={group} role="group" aria-label={t('pianoRoll.inspector')} data-testid="roll-inspector" bind:offsetHeight={height}>
+    <span class="title">{t('pianoRoll.inspectorTitle')}</span>
+    {#each NOTE_FIELDS as field (field)}
+      {@const typing = draft?.field === field}
+      {@const mixed = !typing && texts[field] === MIXED}
+      <label title={t(`pianoRoll.inspectorHint.${field}`)}>
+        <span>{label(field)}</span>
+        <input
+          type="text"
+          class={field}
+          autocomplete="off"
+          spellcheck="false"
+          value={typing ? draft!.text : texts[field]}
+          aria-label={mixed ? t('pianoRoll.inspectorMixed', { label: label(field) }) : label(field)}
+          aria-invalid={invalid === field}
+          readonly={notes.length === 0 && !typing}
+          tabindex={notes.length === 0 && !typing ? -1 : 0}
+          data-testid="roll-inspector-{field}"
+          oninput={(event) => onInput(field, event.currentTarget.value)}
+          onfocus={(event) => event.currentTarget.select()}
+          onkeydown={onKeyDown}
+          onblur={onBlur}
+        />
+      </label>
+    {/each}
+    {#if message}<span class="said" data-testid="roll-inspector-said">{message}</span>{/if}
+  </div>
+{/if}
 
 <style>
+  /* A row of the roll's board, between the notes and the velocity lane; none when no note is selected (it is not rendered). */
   .inspector {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    box-sizing: border-box;
+    padding: var(--fk-space-1) var(--fk-space-3);
+    border-top: 1px solid var(--fk-line);
+    background: var(--fk-surface);
+    font-size: 12px;
     position: relative;
     display: flex;
     flex-wrap: wrap;
@@ -206,7 +224,7 @@
     font-family: var(--fk-font-mono);
     text-align: center;
   }
-  /* Fixed widths: a value or a selection never wraps the toolbar (the grid would move). */
+  /* Fixed widths: a value or a selection never wraps the row. */
   .start {
     width: 84px;
   }
@@ -226,10 +244,10 @@
   input[aria-invalid='true'] {
     outline: 2px solid var(--fk-danger);
   }
-  /* Out of the flow, as the quantize's message: it must not move the grid while it shows. */
+  /* Out of the flow, over the notes: it must not move the grid while it shows. */
   .said {
     position: absolute;
-    top: calc(100% + 2px);
+    bottom: calc(100% + 2px);
     left: 0;
     z-index: 3;
     max-width: min(360px, 90vw);

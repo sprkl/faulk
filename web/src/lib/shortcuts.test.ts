@@ -50,6 +50,14 @@ describe('the shortcut list', () => {
     }
   })
 
+  it('explains the note inspector in both languages: its fields and the signed offset (#1086)', () => {
+    const piano = SHORTCUT_GROUPS.find((g) => g.id === 'pianoRoll')!
+    const line = piano.shortcuts.find((s) => s.label === 'shortcut.noteInspector')
+    expect(line).toBeDefined()
+    expect(translate('en', 'shortcut.noteInspector')).toMatch(/start, length, pitch, velocity.*signed offset \(\+0\.5/)
+    expect(translate('fr', 'shortcut.noteInspector')).toMatch(/début, longueur, hauteur, vélocité.*décalage signé \(\+0,5/)
+  })
+
   it('lists no line twice', () => {
     const labels = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.map((s) => s.label))
     expect(new Set(labels).size).toBe(labels.length)

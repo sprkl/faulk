@@ -73,6 +73,9 @@ const AGENT_INPUT = [
   'view.set_snap',
   'view.set_export_name',
   'view.set_export_range',
+  'view.set_lanes_open',
+  'view.fold_all_lanes',
+  'view.reopen_lanes',
 ] as const
 
 /** Live input that a played key or a MIDI keyboard sends: sounding a note by name or a controller by number is not a thing to look for. */

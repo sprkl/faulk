@@ -1,6 +1,6 @@
 /**
- * Each project's layout, kept in the browser (#473): the view shown, each view's zoom and scroll, the open automation
- * lanes come back when the project is opened again (a reload, a reopen). Page state, not project
+ * Each project's layout, kept in the browser (#473): the view shown, each view's zoom and scroll
+ * come back when the project is opened again (a reload, a reopen); the open automation lanes are the session's since #1114. Page state, not project
  * data: an agent has no use for it, and saving it would make every scroll a change to the project's files. Keyed by
  * the project's identity in `localStorage`, at most {@link MAX_PROJECTS} projects (the least recently used goes).
  * A browser that refuses storage just forgets it; a project opened in another browser starts from the defaults.
