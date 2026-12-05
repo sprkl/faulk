@@ -10,6 +10,7 @@
 
   let {
     label,
+    scope,
     position,
     display,
     home,
@@ -24,6 +25,8 @@
     live,
   }: {
     label: string
+    /** The device the knob belongs to (#1104): the accessible name says it, the visible label does not. */
+    scope?: string
     position: number
     display: string
     /** The default value's position, held by the magnet. */
@@ -50,6 +53,7 @@
   } = $props()
 
   const { ui } = useStores()
+  const accessible = $derived(scope ? ui.t('why.scoped', { label, device: scope }) : label)
   let slider: ReturnType<typeof Slider> | undefined = $state()
 
   const START = -135
@@ -80,7 +84,7 @@
     bind:this={slider}
     kind="knob"
     {entry}
-    {label}
+    label={accessible}
     {position}
     {home}
     valueText={display}
@@ -108,7 +112,7 @@
       class="value"
       type="button"
       tabindex="-1"
-      aria-label={ui.t('controls.valueOf', { name: label, value: display })}
+      aria-label={ui.t('controls.valueOf', { name: accessible, value: display })}
       title={ui.t('controls.type')}
       data-testid="value-readout"
       onmousedown={(e) => e.preventDefault()}

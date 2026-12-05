@@ -15,6 +15,8 @@
   import MixerFader from './MixerFader.svelte'
   import PanControl from '../../lib/components/PanControl.svelte'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
+  import WhyChips from '../../lib/components/WhyChips.svelte'
+  import { offTimeline } from '../../lib/off-timeline'
 
   let {
     entry = null,
@@ -23,13 +25,15 @@
     armed = false,
   }: { entry?: TrackEntry | null; selected?: boolean; soloed?: boolean; armed?: boolean } = $props()
 
-  const { project, ui, dispatcher, automated, meters } = useStores()
+  const { project, ui, dispatcher, automated, meters, engine } = useStores()
   const t = ui.t
 
   // The controls whose readouts open the field to type a value.
   let panControl: ReturnType<typeof PanControl> | undefined = $state()
   let faderControl: ReturnType<typeof MixerFader> | undefined = $state()
 
+  // The launch grid holds the track: its timeline is silent (read from the engine's report, like the arrangement's rows).
+  const held = $derived(entry !== null && engine.started && offTimeline(engine.feedback, project.view?.slots).has(entry.id))
   const meterId = $derived(entry ? entry.id : MASTER_METER)
   // Another track's solo silences this one: the engine's rule (a track is heard when nothing is soloed or it is soloed itself).
   const implied = $derived(entry !== null && project.silencedBySolo(entry.id))
@@ -123,6 +127,7 @@
       >
         {t('mixer.devices')} ({chain.length})
       </button>
+      <WhyChips {entry} {held} />
     {:else}
       <p class="name master-name">{name}</p>
       <p class="meta" title={chainText} data-testid="mixer-chain">{chainText}</p>

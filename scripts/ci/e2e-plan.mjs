@@ -35,7 +35,7 @@ export const AREA = {
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
   pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-degrees', 'piano-roll-select-time', 'piano-roll-zoom', 'piano-roll-signature', 'piano-roll-step', 'piano-roll-step-keys', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
   mixer: ['automation', 'continuous', 'layout-4', 'mixer', 'mixer-sound', 'master-chain', 'master-pan', 'track-state'],
-  devices: ['automation', 'continuous', 'contour', 'cascade-panel', 'device-browser', 'devices', 'filter-movement', 'presets', 'ripple-panel', 'layout-4', 'master-chain', 'devices-follow-selection', 'master-pan', 'track-state', 'context-menu', 'sidechain', 'sluice'],
+  devices: ['automation', 'continuous', 'contour', 'cascade-panel', 'device-browser', 'devices', 'filter-movement', 'presets', 'ripple-panel', 'layout-4', 'master-chain', 'devices-follow-selection', 'master-pan', 'track-state', 'context-menu', 'sidechain', 'sluice', 'why-silent'],
   transport: ['all-sound-off', 'transport', 'playhead', 'space-bar', 'track-state', 'discoverability', 'recording', 'stop-to-marker', 'tap-tempo', 'scale', 'key-changes', 'signature-changes', 'command-palette'],
   tracks: ['tracks', 'track-order', 'lane-rows', 'discoverability', 'device-browser'],
   deviceBrowser: ['device-browser', 'devices', 'tracks', 'lane-rows', 'discoverability', 'keyboard-all-views'],
@@ -153,6 +153,7 @@ export const RULES = [
   [/^web\/src\/lib\/components\/ParamControl\.svelte$/, areas('devices', 'valueEntry')],
   [/^web\/src\/lib\/components\/PianoStrip\.svelte$/, areas('keyboard')],
   [/^web\/src\/lib\/components\/ReductionMeter\.svelte$/, areas('devices')],
+  [/^web\/src\/lib\/components\/(SourceMeter|WhyChips)\.svelte$/, areas('devices', 'mixer', 'arrangement')],
   [/^web\/src\/lib\/components\/Slider\.svelte$/, areas('mixer', 'tracks', 'devices', 'valueEntry')],
   [/^web\/src\/lib\/components\/ValueField\.svelte$/, areas('mixer', 'tracks', 'devices', 'valueEntry', 'arrangement')],
   [/^web\/src\/lib\/components\/ValueMenu\.svelte$/, areas('mixer', 'tracks', 'devices', 'valueEntry', 'pianoRoll')],
@@ -174,6 +175,8 @@ export const RULES = [
   [/^web\/src\/lib\/i18n\/audio\.ts$/, areas('arrangement', 'grid', 'clips', 'audio', 'palette')],
   [/^web\/src\/lib\/i18n\/confirm\.ts$/, areas('helper', 'history')], // shown by the agents' question (lib/agents/, views/confirm/)
   [/^web\/src\/lib\/i18n\/(devices|presets|synth|drums|echo|reverb|filter|compressor|stack|trim|lattice|scatter|ceiling|hiccup|bloom|contour|ripple|swing|cascade|sluice)\.ts$/, areas('devices')],
+  // Why a track is silent or pumps (#1104): the chips of the mixer strip and of the track header, Sluice's level, the parameters' accessible names.
+  [/^web\/src\/lib\/i18n\/why\.ts$/, areas('devices', 'mixer', 'arrangement', 'valueEntry', 'tracks', 'shortcutsDialog')],
   [/^web\/src\/lib\/i18n\/controls\.ts$/, areas('mixer', 'tracks', 'devices', 'valueEntry', 'arrangement', 'pianoRoll')],
   [/^web\/src\/lib\/i18n\/engine\.ts$/, areas('arrangement', 'mixer', 'topBar')],
   // The export's texts in Boost are shown through the helper (#319), whose message types share the keys' names.
