@@ -381,6 +381,13 @@ describe('the registry has no two shortcuts on one chord in one scope (#109)', (
     }
   })
 
+  it('lists the edit of a signature from its mark on the ruler (#1084)', () => {
+    const line = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === 'shortcut.sigEdit')
+    expect(line?.chords).toEqual([['F2']])
+    expect(translate('en', 'shortcut.sigEdit')).toMatch(/double-click/)
+    expect(translate('fr', 'shortcut.sigEdit')).toMatch(/double-clic/)
+  })
+
   it('has each line once and every scope in the closed list', () => {
     const labels = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.map((s) => s.label))
     expect(new Set(labels).size).toBe(labels.length)

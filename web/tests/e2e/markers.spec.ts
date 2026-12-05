@@ -67,6 +67,12 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   // Double-click renames in place; Delete removes; undo brings it back. The whole song first: every marker in sight.
   await page.getByTestId('arr-fit-song').click()
   await page.getByTestId('arr-marker').filter({ hasText: 'Section 1' }).dblclick()
+  // A click inside the field puts the caret there: it does not reach the stage, which would move the playhead.
+  // The double-click's own clicks put the playhead on the marker (bar 1) first.
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', '0')
+  const head = await page.getByTestId('arrangement').getAttribute('data-position')
+  await page.getByTestId('arr-marker-field').click()
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', head!)
   await page.getByTestId('arr-marker-field').fill('Intro')
   await page.keyboard.press('Enter')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])

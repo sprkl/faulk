@@ -299,7 +299,7 @@ test.describe('the ruler is one Tab stop (#1060)', () => {
     const last = await activeText(page)
     await page.keyboard.press('Home')
     const first = await activeText(page)
-    expect(walk).toEqual(['6/8', 'Dm', 'Verse', 'Chorus', 'Bridge', 'Bridge'])
+    expect(walk).toEqual(['6/8', 'D min', 'Verse', 'Chorus', 'Bridge', 'Bridge'])
     expect(first).toBe('6/8')
     expect(last).toBe('Bridge')
     await page.keyboard.press('ArrowLeft')

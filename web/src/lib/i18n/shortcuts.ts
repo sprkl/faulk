@@ -70,6 +70,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipCreate': 'Create a one-bar clip at the free cursor',
     'shortcut.remove': 'Delete the selection',
     'shortcut.rename': 'Rename the track or clip',
+    'shortcut.sigEdit': 'On a time-signature change of the ruler: edit its signature (F2, or double-click it)',
     'shortcut.renameProject': 'Rename the project (its name in the top bar focused)',
     'shortcut.presetList': "Open the list of a device's presets (its preset name focused): arrows or a letter to move, Enter to pick",
     'shortcut.trackFold': 'Fold or unfold the selected track',
@@ -212,6 +213,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipCreate': 'Créer un clip d’une mesure au curseur libre',
     'shortcut.remove': 'Supprimer la sélection',
     'shortcut.rename': 'Renommer la piste ou le clip',
+    'shortcut.sigEdit': 'Sur un changement de signature de la règle : modifier sa signature (F2, ou double-clic)',
     'shortcut.renameProject': 'Renommer le projet (son nom dans la barre du haut ayant le focus)',
     'shortcut.presetList':
       "Ouvrir la liste des presets d'un device (le nom de son preset ayant le focus) : flèches ou une lettre pour se déplacer, Entrée pour choisir",
