@@ -36,6 +36,15 @@ export function bindCaption(form: HTMLElement): () => void {
     render()
   }
 
+  let touched = false
+  const keyboardFocus = (li: HTMLElement) => {
+    try {
+      return li.matches(':focus-visible')
+    } catch {
+      return true // No `:focus-visible` to ask: take every focus for the keyboard's.
+    }
+  }
+
   const off: Array<() => void> = []
   const on = (target: EventTarget, type: string, handler: (e: Event) => void) => {
     target.addEventListener(type, handler)
@@ -50,7 +59,10 @@ export function bindCaption(form: HTMLElement): () => void {
     on(li, 'pointerleave', (e) => {
       if ((e as PointerEvent).pointerType !== 'touch' && slot.hover === li) point('hover', undefined)
     })
-    on(li, 'focus', () => point('focus', li))
+    // Only the keyboard's focus points: a click or a tap focuses the section too, and that must not outlast the pointer.
+    on(li, 'focus', () => {
+      if (keyboardFocus(li)) point('focus', li)
+    })
     on(li, 'blur', () => {
       if (slot.focus === li) point('focus', undefined)
       // The tap's pin goes with the focus it gave, unless the tap moved on to another section.
@@ -58,8 +70,12 @@ export function bindCaption(form: HTMLElement): () => void {
     })
     // A tap scrolls or it clicks: only the click pins the section, so scrolling is left alone.
     // (A mouse already points by hovering: its click pins nothing, so leaving lets go.)
-    on(li, 'click', (e) => {
-      if ((e as PointerEvent).pointerType === 'touch') point('pin', li)
+    // The kind of pointer is read at its pointerdown: some browsers' `click` is a plain MouseEvent.
+    on(li, 'pointerdown', (e) => {
+      touched = (e as PointerEvent).pointerType === 'touch'
+    })
+    on(li, 'click', () => {
+      if (touched) point('pin', li)
     })
   }
   // A tap anywhere else lets go of a pinned section.

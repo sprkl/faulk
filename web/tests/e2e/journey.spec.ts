@@ -440,6 +440,12 @@ for (const [lang, size, touch] of [
     if (touch) await page.locator('h1').first().tap()
     else await page.mouse.move(0, 0)
     await expect(caption).toHaveText(await full(0))
+    if (!touch) {
+      // A mouse click focuses the section: moving away must still give the caption back to the playing one.
+      await items.nth(1).click()
+      await page.mouse.move(0, 0)
+      await expect(caption).toHaveText(await full(0))
+    }
     expect(errors).toEqual([])
     await context.close()
   })

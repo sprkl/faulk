@@ -20,6 +20,16 @@ function strip(): { form: HTMLElement; caption: HTMLElement; items: HTMLElement[
 }
 
 const pointer = (type: string, pointerType: string) => Object.assign(new Event(type), { pointerType })
+/** A tap: the touch's pointerdown, then its click. */
+const tap = (li: HTMLElement) => {
+  li.dispatchEvent(pointer('pointerdown', 'touch'))
+  li.dispatchEvent(pointer('click', 'touch'))
+}
+/** Focus as the browser gives it: `:focus-visible` matches for the keyboard, not after a click or a tap. */
+const focus = (li: HTMLElement, visible: boolean) => {
+  li.matches = ((selector: string) => selector === ':focus-visible' && visible) as typeof li.matches
+  li.dispatchEvent(new FocusEvent('focus'))
+}
 
 describe('form caption', () => {
   let s: ReturnType<typeof strip>
@@ -58,22 +68,32 @@ describe('form caption', () => {
   })
 
   it('shows the focused section and lets go on blur', () => {
-    s.items[2].dispatchEvent(new FocusEvent('focus'))
+    focus(s.items[2], true)
     expect(s.caption.textContent).toBe('Outro · 2 bars')
     s.items[2].dispatchEvent(new FocusEvent('blur'))
     expect(s.caption.textContent).toBe('')
+  })
+
+  it('a click or a tap that focuses a section does not make it outlast the pointer', () => {
+    s.items[0].setAttribute('aria-current', 'true')
+    s.items[1].dispatchEvent(pointer('pointerenter', 'mouse'))
+    s.items[1].dispatchEvent(pointer('pointerdown', 'mouse'))
+    focus(s.items[1], false)
+    s.items[1].dispatchEvent(pointer('click', 'mouse'))
+    s.items[1].dispatchEvent(pointer('pointerleave', 'mouse'))
+    return Promise.resolve().then(() => expect(s.caption.textContent).toBe('Intro · 4 bars'))
   })
 
   it('pins a tapped section until a tap elsewhere; a touch hover does nothing', () => {
     s.items[0].dispatchEvent(pointer('pointerenter', 'touch'))
     expect(s.caption.textContent).toBe('')
     s.items[0].dispatchEvent(pointer('pointerleave', 'touch'))
-    s.items[1].dispatchEvent(pointer('click', 'touch'))
+    tap(s.items[1])
     expect(s.caption.textContent).toBe('The false ending · 8 bars')
     // The touch's own pointerleave after the tap must not clear the pin.
     s.items[1].dispatchEvent(pointer('pointerleave', 'touch'))
     expect(s.caption.textContent).toBe('The false ending · 8 bars')
-    s.items[2].dispatchEvent(pointer('click', 'touch'))
+    tap(s.items[2])
     expect(s.caption.textContent).toBe('Outro · 2 bars')
     document.getElementById('elsewhere')!.dispatchEvent(new Event('pointerdown', { bubbles: true }))
     expect(s.caption.textContent).toBe('')
@@ -87,7 +107,7 @@ describe('form caption', () => {
   })
 
   it('a hover that ends does not drop the keyboard focus on another section', () => {
-    s.items[2].dispatchEvent(new FocusEvent('focus'))
+    focus(s.items[2], true)
     s.items[1].dispatchEvent(pointer('pointerenter', 'mouse'))
     expect(s.caption.textContent).toBe('The false ending · 8 bars')
     s.items[1].dispatchEvent(pointer('pointerleave', 'mouse'))
@@ -95,12 +115,12 @@ describe('form caption', () => {
   })
 
   it('undoes everything', () => {
-    s.items[0].dispatchEvent(pointer('click', 'touch'))
+    tap(s.items[0])
     undo()
     expect(s.caption.hidden).toBe(true)
     expect(s.caption.textContent).toBe('')
     expect(s.items.some((li) => li.hasAttribute('tabindex') || li.hasAttribute('data-pointed'))).toBe(false)
-    s.items[1].dispatchEvent(pointer('click', 'touch'))
+    tap(s.items[1])
     expect(s.caption.textContent).toBe('')
   })
 })
