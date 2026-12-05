@@ -48,6 +48,18 @@ export const duplicatePlacements = (placements: string[], linked: boolean, by?: 
   ...(by === undefined ? {} : { by }),
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
 })
+/**
+ * Puts copied placements down at a tick (`arrangement.paste`, #1094): the earliest one at `at`, the others keeping their distance;
+ * on their own tracks, or with `track` for the highest source track and the same gap of rows for the others.
+ */
+export const pastePlacements = (placements: string[], at: Tick, linked: boolean, track?: string, ifOccupied: IfOccupied = 'replace'): Command => ({
+  type: 'arrangement.paste',
+  placements,
+  at,
+  linked,
+  ...(track === undefined ? {} : { track }),
+  ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
+})
 /** Puts a clip of the launch grid in the arrangement from a tick: an independent copy by default, the grid clip itself (linked) with `linked`. */
 export const placeFromSlot = (clip: string, start: Tick, linked: boolean, ifOccupied: IfOccupied = 'replace'): Command => ({
   type: 'arrangement.place_from_slot',

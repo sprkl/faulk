@@ -55,6 +55,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipEnds': 'On a clip: go to the first or the last clip of its track',
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
+    'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
+    'shortcut.clipPaste':
+      'Paste the copied clips, as independent clips: at the free cursor when it has the keyboard, else at the playhead on the selected track',
+    'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
     'shortcut.clipDuplicateLinked': 'Copy the selected clips right after them, linked: editing one changes every copy',
     'shortcut.clipRepeat': 'Repeat the selected clip, linked, end to end up to the end of a bar',
     'shortcut.clipLengthen': 'Set the end of the selected clips at the end of a bar (48) or at a beat (48.3), later or earlier, in one go',
@@ -185,6 +189,10 @@ export const shortcuts = defineFeature(
     'shortcut.clipEnds': 'Sur un clip : aller au premier ou au dernier clip de sa piste',
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
+    'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
+    'shortcut.clipPaste':
+      'Coller les clips copiés, en clips indépendants : au curseur libre quand il a le clavier, sinon à la tête de lecture sur la piste sélectionnée',
+    'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',
     'shortcut.clipDuplicateLinked': 'Copier les clips sélectionnés juste après eux, en lié : modifier un clip change toutes les copies',
     'shortcut.clipRepeat': 'Répéter le clip sélectionné, en lié, bout à bout jusqu’à la fin d’une mesure',
     'shortcut.clipLengthen': 'Fixer la fin des clips sélectionnés à la fin d’une mesure (48) ou à un temps (48.3), plus tard ou plus tôt, en un geste',

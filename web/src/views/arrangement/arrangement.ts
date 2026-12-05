@@ -554,6 +554,53 @@ export function copyShift(selection: readonly Block[]): number | null {
   return last + (last - first) <= MAX_TICK ? last - first : null
 }
 
+// --- paste (#1094) ----------------------------------------------------------------------------------
+
+/**
+ * Where a paste of `sources` puts the highest source track: the shift of rows from it to `targetRow` (`null`: each stays on its
+ * track), or why it cannot be (a copy would fall off the list of tracks, or on a track of the other kind). It is `arrangement.paste`'s
+ * rule seen from the page, which needs it to say which track is wrong.
+ */
+export function pasteShift(
+  sources: readonly Block[],
+  targetRow: number | null,
+  tracks: readonly { id: string; midi: boolean }[],
+): { shift: number } | { refused: 'edge' | 'incompatible'; track?: string } {
+  if (sources.length === 0) return { shift: 0 }
+  const shift = targetRow === null ? 0 : targetRow - sources.reduce((low, b) => Math.min(low, b.row), Infinity)
+  for (const b of sources) {
+    const target = tracks[b.row + shift]
+    if (!target) return { refused: 'edge' }
+    if (target.midi === (b.audio !== null)) return { refused: 'incompatible', track: target.id }
+  }
+  return { shift }
+}
+
+/**
+ * The first block (the earliest) that a paste of `sources` at `at`, `shift` rows down, would land on, or `null`. Unlike a move
+ * the sources are in the way too: they stay where they are. It is what `if_occupied: "refuse"` sees.
+ */
+export function pasteBlocker(sources: readonly Block[], at: number, shift: number, blocks: readonly Block[]): Block | null {
+  if (sources.length === 0) return null
+  const by = at - sources.reduce((low, b) => Math.min(low, b.start), Infinity)
+  let found: Block | null = null
+  for (const b of sources) {
+    for (const o of blocks) {
+      if (o.row !== b.row + shift || o.start >= b.end + by || b.start + by >= o.end) continue
+      if (!found || o.start < found.start) found = o
+    }
+  }
+  return found
+}
+
+/** Whether a paste of `sources` at `at` ends within the last tick (the command refuses it past). */
+export function pasteFits(sources: readonly Block[], at: number): boolean {
+  if (sources.length === 0) return true
+  const first = sources.reduce((low, b) => Math.min(low, b.start), Infinity)
+  const last = sources.reduce((high, b) => Math.max(high, b.end), 0)
+  return at + (last - first) <= MAX_TICK
+}
+
 // --- drawing a clip and the box (#615) ------------------------------------------------------------
 
 /**

@@ -14,6 +14,7 @@
     insertTime,
     movePlacements,
     moveToTrack,
+    pastePlacements,
     repeatPlacement,
     resizePlacement,
     splitPlacement,
@@ -99,6 +100,9 @@
     maxScrollY,
     copyBlocked,
     copyShift,
+    pasteBlocker,
+    pasteFits,
+    pasteShift,
     landingOn,
     repeatCovers,
     loops,
@@ -130,6 +134,7 @@
     MAX_TICK,
     type Block,
   } from './arrangement'
+  import { boardPlacements, setBoardPlacements } from './clipboard'
   import { drawArrangement } from './draw'
   import { drawAutomation, type LaneScene } from './automation/draw'
   import {
@@ -1995,7 +2000,7 @@
 
   /**
    * The right click on a clip (#524): the clip joins the selection when it is not part of it, and its actions open. On the
-   * free part of a MIDI track's row: creating a clip there. On the ruler, `rulerContext`; on the master or an audio track nothing opens.
+   * free part of a track's row: creating a clip there (MIDI track) and pasting the copied clips (any track, #1094). On the ruler, `rulerContext`.
    */
   function clipContext(event: MouseEvent, where: Row, x: number, y: number) {
     autoPick = null
@@ -2014,7 +2019,8 @@
           shortcut: chordText(['Enter']),
           run: () => openBlock(block),
         },
-        { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), separator: true, run: () => duplicate(false) },
+        { id: 'copy', label: t('arrangement.copy'), shortcut: mod(['C']), separator: true, run: () => copyToBoard() },
+        { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), run: () => duplicate(false) },
         { id: 'duplicate-linked', label: t('arrangement.duplicateLinked'), shortcut: mod(['Shift', 'D']), run: () => duplicate(true) },
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
         { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size === 0, run: openLengthen },
@@ -2049,6 +2055,15 @@
             run(createClipAt(entry.id, start, length))
           },
         })
+      }
+      // The copied clips can be pasted on any free part of a track: the highest goes on this row, at this bar (#1094).
+      const projectId = project.view?.project.id
+      if (entry && projectId && boardPlacements(projectId).length > 0) {
+        const spot = { row: where.track, tick: start }
+        items.push(
+          { id: 'paste', label: t('arrangement.pasteHere'), shortcut: chordText(['Mod', 'V']), run: () => pasteFromBoard(false, spot) },
+          { id: 'paste-linked', label: t('arrangement.pasteLinkedHere'), shortcut: chordText(['Mod', 'Shift', 'V']), run: () => pasteFromBoard(true, spot) },
+        )
       }
     }
     ui.openMenu(event, items, t('arrangement.menu'))
@@ -2201,6 +2216,71 @@
       .filter((b): b is Block => !!b)
       .sort((x, y) => x.start - y.start)[0]
     if (copied && keyboard && first) void focusItem(first.id)
+  }
+
+  // --- copy and paste (#1094) ---------------------------------------------------------------------------------------
+  /** Ctrl+C: the clips (the selection by default) are put aside on the page's board, to be pasted anywhere. */
+  function copyToBoard(from: readonly Block[] = selection) {
+    const id = project.view?.project.id
+    if (!id || from.length === 0) return announce(t('arrangement.saidCopyNone'))
+    setBoardPlacements(
+      id,
+      from.map((b) => b.id),
+    )
+    announce(from.length === 1 ? t('arrangement.saidBoardOne') : t('arrangement.saidBoard', { n: from.length }))
+  }
+
+  /** Whether the free cursor has the keyboard on a track's row: a paste then goes where it stands. */
+  const cursorHasKeyboard = () => (document.activeElement as HTMLElement | null)?.dataset?.testid === 'arr-cursor' && cursorPos !== null && cursorPos.row >= 0
+
+  /**
+   * Ctrl+V (Ctrl+Shift+V linked): the copied clips at the free cursor when it has the keyboard, else at the playhead on the
+   * selected track; `where` says another place (the menu of an empty part). The highest copied track goes there and the others
+   * keep their gap. Everything or nothing: a taken place, a track that does not fit, or a copied clip that is gone is said and
+   * nothing changes (the rule of #805, the clip in the way is named).
+   */
+  function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }) {
+    const projectId = project.view?.project.id
+    const ids = projectId ? boardPlacements(projectId) : []
+    if (ids.length === 0) return announce(t('arrangement.saidPasteNone'))
+    const sources = ids.map((id) => blocks.find((b) => b.id === id))
+    if (sources.some((b) => !b)) return announce(t('arrangement.saidPasteGone'))
+    const copied = sources as Block[]
+    const keyboard = (document.activeElement as HTMLElement | null)?.dataset?.block !== undefined
+    let at = where
+    if (!at) {
+      if (cursorHasKeyboard()) at = { row: cursorPos!.row, tick: cursorPos!.tick }
+      else {
+        const row = entries.findIndex((e) => e.id === project.selected?.id)
+        if (row < 0) return announce(t('tracks.saidSelect'))
+        at = { row, tick: headTick() }
+      }
+    }
+    const target = entries[at.row]
+    if (!target) return announce(t('arrangement.saidNoTrack'))
+    const landing = pasteShift(copied, at.row, trackList)
+    if ('refused' in landing) {
+      if (landing.refused === 'edge') return announce(t('arrangement.saidNoTrack'))
+      const entry = entries.find((e) => e.id === landing.track)
+      const track = entry ? trackLabel(entry, t) : ''
+      return announce(entry && isMidi(entry.track) ? t('audio.saidNotAudioTrack', { track }) : t('arrangement.saidNotMidiTrack', { track }))
+    }
+    if (linked && landing.shift !== 0) return announce(t('arrangement.saidPasteLinked'))
+    if (!pasteFits(copied, at.tick)) return announce(t('arrangement.saidPasteEnd'))
+    const blocker = pasteBlocker(copied, at.tick, landing.shift, blocks)
+    if (blocker)
+      return announce(t('arrangement.saidPasteBlocked', { clip: blocker.name || t('arrangement.clipDefault'), bar: barNumberOf(meter, blocker.start) }))
+    const before = new Set(blocks.map((b) => b.id))
+    const top = copied.reduce((low, b) => Math.min(low, b.row), Infinity)
+    if (!run(pastePlacements(ids as string[], at.tick, linked, entries[top + landing.shift]!.id, 'refuse'))) return
+    const fresh = blocks.filter((b) => !before.has(b.id))
+    if (fresh.length === 0) return
+    picked = new Set(fresh.map((b) => b.id))
+    select(entries[top + landing.shift]!.id)
+    const said_ = { n: fresh.length, bar: barNumberOf(meter, at.tick) }
+    announce(fresh.length === 1 ? t('arrangement.saidPastedOne', said_) : t('arrangement.saidPasted', said_))
+    const first = [...fresh].sort((x, y) => x.start - y.start)[0]
+    if (first && keyboard) void focusItem(first.id)
   }
 
   // --- repeat until (#555) ------------------------------------------------------------------------------------------
@@ -2612,6 +2692,14 @@
       const ref = lane ? laneRefs.get(lane) : undefined
       if (lane && ref) autoPick = { lane, ticks: new Set(pointsOf(ref.info.lane).map((p) => p.tick)) }
       else picked = new Set(blocks.map((b) => b.id))
+    } else if (mod && !event.shiftKey && event.key.toLowerCase() === 'c') {
+      // The clip the keyboard focus is on is the one copied, unless it is part of the selection (the rule of Ctrl+D, #805).
+      if (autoSel) return
+      const focused = focusedOutsideSelection(event)
+      copyToBoard(focused ? [focused] : selection)
+    } else if (mod && event.key.toLowerCase() === 'v') {
+      if (autoSel || event.repeat) return
+      pasteFromBoard(event.shiftKey)
     } else if (mod && event.key.toLowerCase() === 'd') {
       // The clip the keyboard focus is on is the one copied, on its own track, unless it is part of the selection: then the
       // selection is copied whole, as the Duplicate button's count says (#528). A selection left on another track (a clip made

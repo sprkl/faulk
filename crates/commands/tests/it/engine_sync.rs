@@ -911,6 +911,24 @@ fn arrangement_commands_send_the_track_table_once_and_new_clips_before_it() {
     let (_, msgs) = run(&mut s, json!({"type": "history.undo"}));
     assert_eq!(uploads(&msgs), 1, "{msgs:?}");
     assert!(matches!(msgs.last(), Some(ControlMsg::ClipRemove { .. })));
+    // A paste (#1094) syncs as a copy does: the clip, then the table; its undo, the table, then the clip goes.
+    let (_, msgs) = run(
+        &mut s,
+        json!({"type": "arrangement.paste", "placements": [first], "at": 20000}),
+    );
+    assert!(
+        matches!(
+            msgs[..],
+            [
+                ControlMsg::ClipNotesUpload { .. },
+                ControlMsg::TrackPlacementsUpload { total: 3, .. }
+            ]
+        ),
+        "{msgs:?}"
+    );
+    let (_, msgs) = run(&mut s, json!({"type": "history.undo"}));
+    assert_eq!(uploads(&msgs), 1, "{msgs:?}");
+    assert!(matches!(msgs.last(), Some(ControlMsg::ClipRemove { .. })));
     // The split and the move are undone with one table each.
     for _ in 0..2 {
         let (_, msgs) = run(&mut s, json!({"type": "history.undo"}));

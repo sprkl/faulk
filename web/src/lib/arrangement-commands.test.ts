@@ -4,6 +4,7 @@ import {
   duplicatePlacements,
   movePlacements,
   moveToTrack,
+  pastePlacements,
   placeFromSlot,
   placeScene,
   repeatPlacement,
@@ -60,6 +61,15 @@ describe('moving to another track', () => {
       if_occupied: 'refuse',
     })
     expect(duplicatePlacements(['p'], true)).toEqual({ type: 'arrangement.duplicate', placements: ['p'], linked: true })
+    expect(pastePlacements(['p'], 960, false)).toEqual({ type: 'arrangement.paste', placements: ['p'], at: 960, linked: false })
+    expect(pastePlacements(['p'], 960, true, 't', 'refuse')).toEqual({
+      type: 'arrangement.paste',
+      placements: ['p'],
+      at: 960,
+      linked: true,
+      track: 't',
+      if_occupied: 'refuse',
+    })
     expect(movePlacements(['p'], 960)).toEqual({ type: 'arrangement.move', placements: ['p'], by: 960 })
     expect(movePlacements(['p'], 960, 'refuse')).toEqual({ type: 'arrangement.move', placements: ['p'], by: 960, if_occupied: 'refuse' })
     expect(repeatPlacement('p', 7680, 'refuse')).toEqual({ type: 'arrangement.repeat', placement: 'p', until: 7680, if_occupied: 'refuse' })

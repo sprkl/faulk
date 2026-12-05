@@ -22,6 +22,9 @@ import {
   copyBlocked,
   landingOn,
   repeatCovers,
+  pasteShift,
+  pasteBlocker,
+  pasteFits,
   playsAt,
   resizeTo,
   resized,
@@ -640,6 +643,43 @@ describe('moves and copies that never replace a clip (#805)', () => {
     expect(landingOn([a, b], 100, [a, b])).toBeNull()
     // Touching is not landing on.
     expect(landingOn([a], 0, [a, b])).toBeNull()
+  })
+
+  it('puts the highest source track on the target row and keeps the gap of the others (#1094)', () => {
+    const tracks = [
+      { id: 't0', midi: true },
+      { id: 't1', midi: true },
+      { id: 'a2', midi: false },
+      { id: 't3', midi: true },
+    ]
+    const [x, y] = [box('x', 0, 0, 100), box('y', 1, 0, 100)]
+    expect(pasteShift([x, y], null, tracks)).toEqual({ shift: 0 })
+    expect(pasteShift([y, x], 0, tracks)).toEqual({ shift: 0 })
+    // x goes to t1, y to the audio track: refused, naming it.
+    expect(pasteShift([x, y], 1, tracks)).toEqual({ refused: 'incompatible', track: 'a2' })
+    // Falls off the list of tracks.
+    expect(pasteShift([x, y], 3, tracks)).toEqual({ refused: 'edge' })
+    expect(pasteShift([x], 3, tracks)).toEqual({ shift: 3 })
+    expect(pasteShift([box('s', 2, 0, 50, true)], 2, tracks)).toEqual({ shift: 0 })
+  })
+
+  it('names the earliest clip a paste would land on, the copied clips included (#1094)', () => {
+    const [a, b] = [box('a', 0, 100, 200), box('b', 0, 300, 400)]
+    const other = box('o', 1, 1000, 1100)
+    // a and b land 900 ticks later, from tick 1000: on `o` when one row down.
+    expect(pasteBlocker([a, b], 1000, 1, [a, b, other])?.id).toBe('o')
+    expect(pasteBlocker([a, b], 1000, 0, [a, b, other])).toBeNull()
+    // On the sources themselves: pasting where they are.
+    expect(pasteBlocker([a], 100, 0, [a, b])?.id).toBe('a')
+    // Touching is not landing on.
+    expect(pasteBlocker([a], 200, 0, [a, b])).toBeNull()
+    expect(pasteBlocker([], 0, 0, [a])).toBeNull()
+  })
+
+  it('refuses a paste that would end past the last tick (#1094)', () => {
+    const a = box('a', 0, 100, 200)
+    expect(pasteFits([a], MAX_TICK - 100)).toBe(true)
+    expect(pasteFits([a], MAX_TICK - 99)).toBe(false)
   })
 
   it('names the first clip a repeat up to a tick would cover (#805)', () => {

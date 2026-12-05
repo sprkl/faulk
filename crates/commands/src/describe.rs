@@ -570,6 +570,9 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             | ar::Command::Delete { placements: ids }
             | ar::Command::Duplicate {
                 placements: ids, ..
+            }
+            | ar::Command::Paste {
+                placements: ids, ..
             } => placements(p, ids),
             ar::Command::MoveToTrack { moves, .. } => {
                 let ids: Vec<_> = moves.iter().map(|m| m.placement.clone()).collect();
