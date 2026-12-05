@@ -3,7 +3,7 @@
  * (#494) instead of playing live. The pure part: which key means what, and the bookkeeping of the steps written
  * (so that Backspace and the lengthen key know what the last step was). The view sends the commands.
  *
- * Keys, all by position (`KeyboardEvent.code`) so the layout does not matter, none a note, none a shortcut already:
+ * Keys, all by position (`KeyboardEvent.code`) so the layout does not matter (Alt+E, the mode's switch, follows the character instead: `mnemonicCode`), none a note, none a shortcut already:
  * - the letters of musical typing write a note at the cursor, of the toolbar's length; the cursor advances by that
  *   length when the last letter held is released, so letters held together are a chord on one step;
  * - Period (".") is a rest: the cursor advances, nothing is written;

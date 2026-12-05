@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { bindMnemonicKeys, MNEMONIC_LETTERS } from './keyboard'
 import { COMMAND_CATALOG } from './generated/protocol'
 import { translate } from './i18n'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
@@ -178,11 +179,31 @@ describe('the lettered Alt shortcuts are named by their letter, never by the key
     ['KeyZ', 'w'],
   ])
   const find = (label: string) => SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === label)!
+  afterEach(() => bindMnemonicKeys(null))
   it('writes Measure level as Alt+Shift+M, not Alt+Shift+, on AZERTY', () => {
+    bindMnemonicKeys(new Map([...azerty, ...'bcdefghijklnoprstuvxy'.split('').map((c) => [`Key${c.toUpperCase()}`, c] as [string, string])]))
     expect(labelShortcutText('shortcut.measureLevel', false, azerty)).toBe('Alt+Shift+M')
     expect(labelShortcutText('shortcut.panel', false, azerty)).toBe('Alt+M')
     expect(labelShortcutText('shortcut.fitSong', false, azerty)).toBe('Alt+Z')
     expect(labelShortcutText('shortcut.measureLevel', false, null)).toBe('Alt+Shift+M')
+  })
+  it('names the key that acts when a letter fell back to its position under a known layout', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['KeyM', ','],
+        ['Quote', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // M on two keys: Alt+M keeps KeyM, which types ","
+    expect(labelShortcutText('shortcut.panel', false, new Map([['KeyM', ',']]))).toBe('Alt+,')
+    expect(labelShortcutText('shortcut.panel', false, null)).toBe('Alt+M')
+  })
+  it('every lettered Alt chord of the registry is a letter that keyboard.ts binds', () => {
+    const letters = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords))
+      .filter((c) => c.includes('Alt'))
+      .flatMap((c) => c.filter((t) => /^[A-Z]$/.test(t)))
+    expect(new Set(letters)).toEqual(new Set(['M', 'Z', 'K', 'N', 'L', 'A', 'G', 'R', 'C', 'E', 'P', 'B', 'T']))
+    for (const letter of letters) expect(MNEMONIC_LETTERS as readonly string[]).toContain(letter)
   })
   it('no lettered Alt chord of the registry is a Key<X> token (Period and Comma keep theirs, by position)', () => {
     const lettered = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords)).filter(

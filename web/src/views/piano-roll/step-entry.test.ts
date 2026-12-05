@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
-import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE, mnemonicCode } from '../../lib/keyboard'
+import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE, bindMnemonicKeys, mnemonicCode } from '../../lib/keyboard'
 import { advanceTo, barBeat, dropLast, isStepEntryToggle, LENGTHEN_CODE, lengthenLast, REST_CODE, stepEntryKey, type EntryStep } from './step-entry'
 
 const key = (over: Partial<Parameters<typeof stepEntryKey>[0]> = {}) => ({
@@ -50,6 +50,17 @@ describe('stepEntryKey', () => {
 })
 
 describe('isStepEntryToggle', () => {
+  afterEach(() => bindMnemonicKeys(null))
+  it('follows the key that types E on the layout (#1090)', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['KeyR', 'e'],
+        ['KeyE', 'r'],
+      ]),
+    ) // a layout that swaps E and R
+    expect(isStepEntryToggle(key({ code: 'KeyR', altKey: true }))).toBe(true)
+    expect(isStepEntryToggle(key({ code: 'KeyE', altKey: true }))).toBe(false)
+  })
   it('is Alt+E alone, without a repeat', () => {
     expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true }))).toBe(true)
     expect(isStepEntryToggle(key({ code: mnemonicCode('E') }))).toBe(false)

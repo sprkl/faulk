@@ -164,11 +164,16 @@
 
   // The keyboard layout names the keys that work by position (Q quantizes: the key marked A on AZERTY); read again when it changes.
   onMount(() => {
-    const read = () =>
+    // The newest read wins: an older promise that resolves late must not bind a layout the user has left.
+    let latest = 0
+    const read = () => {
+      const mine = ++latest
       void readKeyLayout().then((layout) => {
+        if (mine !== latest) return
         ui.keyLayout = layout
         bindMnemonicKeys(layout)
       })
+    }
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)

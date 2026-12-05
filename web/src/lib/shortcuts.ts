@@ -6,7 +6,17 @@
  */
 import type { MessageKey } from './i18n'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
-import { BARE_SHORTCUT_CODES, isTextTarget, NOTE_KEY_CODES, OCTAVE_DOWN_CODE, OCTAVE_UP_CODE, TYPING_TOGGLE_CODE } from './keyboard'
+import {
+  BARE_SHORTCUT_CODES,
+  isTextTarget,
+  MNEMONIC_LETTERS,
+  mnemonicCode,
+  type MnemonicLetter,
+  NOTE_KEY_CODES,
+  OCTAVE_DOWN_CODE,
+  OCTAVE_UP_CODE,
+  TYPING_TOGGLE_CODE,
+} from './keyboard'
 
 /** A key as shown: `Mod` is Ctrl (Cmd on macOS), `Alt` is Option on macOS, the rest is shown as written. */
 export type KeyToken = string
@@ -403,9 +413,23 @@ export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLay
   return token
 }
 
+/**
+ * The keys of a chord as written, one text per key. A letter after Alt is a lettered shortcut (#1090): it follows the
+ * character of the layout, so it is written as the letter; where the layout map is known but the letter fell back to its
+ * QWERTY position (`bindMnemonicKeys`), the key that acts is written as the layout names it, never the letter.
+ */
+export function chordLabels(chord: readonly KeyToken[], mac: boolean = isMac(), layout: KeyLayout | null = null): string[] {
+  const lettered = chord.includes('Alt')
+  return chord.map((token) =>
+    lettered && layout && (MNEMONIC_LETTERS as readonly string[]).includes(token)
+      ? positionKey(mnemonicCode(token as MnemonicLetter), layout)
+      : keyLabel(token, mac, layout),
+  )
+}
+
 /** A chord as one phrase for tooltips and screen readers: "Ctrl+Shift+Z". */
 export function chordText(chord: readonly KeyToken[], mac: boolean = isMac(), layout: KeyLayout | null = null): string {
-  return chord.map((token) => keyLabel(token, mac, layout)).join('+')
+  return chordLabels(chord, mac, layout).join('+')
 }
 
 /** A tooltip or label with its shortcut: "Play (Space)". */

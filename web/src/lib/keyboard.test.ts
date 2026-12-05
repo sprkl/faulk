@@ -877,6 +877,20 @@ describe('the lettered Alt shortcuts follow the character of the layout (#1090)'
     bindMnemonicKeys(new Map([['KeyW', 'm']]))
     expect(mnemonicCode('M')).toBe('KeyW')
     expect(mnemonicCode('Z')).toBe('KeyZ')
+    bindMnemonicKeys(
+      new Map([
+        ['KeyM', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // a letter given twice
+    expect(mnemonicCode('M')).toBe('KeyM')
+    bindMnemonicKeys(
+      new Map([
+        ['Quote', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // given twice, neither on its own position
+    expect(mnemonicCode('M')).toBe('KeyM')
     bindMnemonicKeys(new Map([['KeyZ', 'm']])) // M on Z's key, and Z nowhere: Z falls back to KeyZ, which M took
     expect(MNEMONIC_LETTERS.map(mnemonicCode)).toEqual(MNEMONIC_LETTERS.map((l) => `Key${l}`))
     bindMnemonicKeys(new Map([['KeyQ', 'm']]))
