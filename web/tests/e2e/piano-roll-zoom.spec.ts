@@ -204,6 +204,33 @@ test('Fit to notes frames the pitches and the time of the notes, and the zoom co
   expect(seen.errors).toEqual([])
 })
 
+test('Fit to notes on an empty drum kit frames its sounds', async ({ page }) => {
+  const seen = watch(page)
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button').click()
+  await engineUp(page)
+  test.skip((await page.evaluate(() => typeof (window as unknown as { __faulkRun?: unknown }).__faulkRun)) !== 'function', 'the dev server only')
+  await page.getByTestId('add-track').click()
+  await page.getByRole('menuitem', { name: 'Drums', exact: true }).click()
+  await page.getByTestId('panel-piano-roll').click()
+  await page.getByTestId('roll-create-clip').click()
+  await expect(roll(page)).toHaveAttribute('data-note-count', '0')
+  await expect(page.getByTestId('roll-fit-notes')).toBeEnabled()
+  // The shortest rows, then Fit: the sounds (36 to 46) are framed with rows taller than the shortest.
+  for (let i = 0; i < 20 && (await page.getByTestId('roll-rows-shorter').isEnabled()); i++) await page.getByTestId('roll-rows-shorter').click()
+  expect(await rows(page)).toBe(MIN_ROWS)
+  await page.getByTestId('roll-fit-notes').click()
+  await expect.poll(() => rows(page)).toBeGreaterThan(MIN_ROWS)
+  const height = (await stageSize(page)).height
+  for (const pitch of [36, 46]) {
+    expect(await rowTop(page, pitch), `sound ${pitch}`).toBeGreaterThanOrEqual(RULER)
+    expect((await rowTop(page, pitch)) + (await rows(page)), `sound ${pitch}`).toBeLessThanOrEqual(height)
+  }
+  await expect(page.getByTestId('roll-said')).toContainText('Framed on the notes')
+  expect(seen.errors).toEqual([])
+})
+
 test('Fit to notes with no note moves nothing and says so', async ({ page }) => {
   await open(page)
   await run(page, {
@@ -244,6 +271,26 @@ for (const theme of ['dark', 'light'] as const) {
     expect(quiet.dimmed, 'dimmed rows 60').toBeGreaterThan(middle.dimmed)
     expect(middle.dimmed, 'dimmed rows 80').toBeGreaterThan(loud.dimmed)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/roll-velocities-${theme}.png` })
+
+    // The same order at taller rows, and on selected notes (drawn in the text colour, so the dimmed top is their cue).
+    const dimmed = async () => [(await strength(page, 0, 64)).dimmed, (await strength(page, 0, 67)).dimmed, (await strength(page, 0, 71)).dimmed]
+    const settle = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+    await page.getByTestId('roll-rows-taller').click()
+    await page.getByTestId('roll-rows-taller').click()
+    await page.mouse.move(5, 5)
+    await settle()
+    expect(await rows(page)).toBe(25)
+    const taller = await dimmed()
+    expect(taller[0], 'rows 25: 60 over 80').toBeGreaterThan(taller[1]!)
+    expect(taller[1], 'rows 25: 80 over 105').toBeGreaterThan(taller[2]!)
+    await page.getByTestId('roll-items').locator('[tabindex="0"]').focus()
+    await page.keyboard.press('Control+a')
+    await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
+    await page.mouse.move(5, 5)
+    await settle()
+    const selected = await dimmed()
+    expect(selected[0], 'selected: 60 over 80').toBeGreaterThan(selected[1]!)
+    expect(selected[1], 'selected: 80 over 105').toBeGreaterThan(selected[2]!)
     expect(seen.errors).toEqual([])
   })
 }

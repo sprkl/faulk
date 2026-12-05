@@ -12,13 +12,14 @@ describe('the look of a velocity (#1102)', () => {
     expect(alphaOf(900)).toBeCloseTo(1, 10)
   })
 
-  it('tells 60, 80 and 105 apart by at least 0.1 of opacity', () => {
-    expect(alphaOf(80) - alphaOf(60)).toBeGreaterThanOrEqual(0.1)
-    expect(alphaOf(105) - alphaOf(80)).toBeGreaterThanOrEqual(0.1)
+  it('tells 60, 80 and 105 apart by at least 0.11 of opacity', () => {
+    expect(alphaOf(80) - alphaOf(60)).toBeGreaterThanOrEqual(0.11)
+    expect(alphaOf(105) - alphaOf(80)).toBeGreaterThanOrEqual(0.11)
   })
 
   it('tells them apart by the dimmed top as well, at every row height', () => {
-    for (const rows of [MIN_ROW_HEIGHT, 12, DEFAULT_ROW_HEIGHT, 24, MAX_ROW_HEIGHT]) {
+    // Every height the buttons, the keys and the wheel can reach.
+    for (let rows = MIN_ROW_HEIGHT; rows <= MAX_ROW_HEIGHT; rows++) {
       const caps = [60, 80, 105].map((v) => velocityCap(v, rows))
       expect(caps[0], `rows ${rows}`).toBeGreaterThan(caps[1]!)
       expect(caps[1], `rows ${rows}`).toBeGreaterThan(caps[2]!)

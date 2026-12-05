@@ -1739,11 +1739,12 @@
   function fitToNotes() {
     if (!edited) return
     const rows = fitRows(notes, keyNames ? [...keyNames.keys()] : [], stageH, RULER_HEIGHT)
-    const time = fitTime(notes, stageW, totalTicks)
-    if (!rows || !time) return announce(t('pianoRoll.saidFitNone'))
+    if (!rows) return announce(t('pianoRoll.saidFitNone'))
     rowHeight = rows.rowHeight
     scrollY = rows.scrollY
-    view = time
+    // An empty clip on a drum kit: the sounds are framed, there is no time to frame.
+    const time = fitTime(notes, stageW, totalTicks)
+    if (time) view = time
     follow = false
     announce(t('pianoRoll.saidFitNotes'))
   }
@@ -2467,50 +2468,6 @@
       <button class="follow" aria-pressed={follow} title={t('pianoRoll.followHint')} data-testid="roll-follow" onclick={followAgain}
         >{t('pianoRoll.follow')}</button
       >
-      <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
-        <span>{t('pianoRoll.zoom')}</span>
-        <button
-          class="step"
-          aria-label={t('pianoRoll.zoomOut')}
-          title={t('pianoRoll.zoomOutHint')}
-          data-testid="roll-zoom-out"
-          disabled={atZoomOut}
-          onclick={() => zoomTime(-1)}>−</button
-        >
-        <button
-          class="step"
-          aria-label={t('pianoRoll.zoomIn')}
-          title={t('pianoRoll.zoomInHint')}
-          data-testid="roll-zoom-in"
-          disabled={atZoomIn}
-          onclick={() => zoomTime(1)}>+</button
-        >
-      </div>
-      <div class="field" role="group" aria-label={t('pianoRoll.rowsGroup')}>
-        <span>{t('pianoRoll.rows')}</span>
-        <button
-          class="step"
-          aria-label={t('pianoRoll.rowsShorter')}
-          aria-keyshortcuts="Alt+Minus"
-          title={withShortcut(t('pianoRoll.rowsShorterHint'), ['Alt', 'Minus'])}
-          data-testid="roll-rows-shorter"
-          disabled={rowHeight <= MIN_ROW_HEIGHT}
-          onclick={() => stepRows(-1)}>−</button
-        >
-        <button
-          class="step"
-          aria-label={t('pianoRoll.rowsTaller')}
-          aria-keyshortcuts="Alt+Equal"
-          title={withShortcut(t('pianoRoll.rowsTallerHint'), ['Alt', 'Equal'])}
-          data-testid="roll-rows-taller"
-          disabled={rowHeight >= MAX_ROW_HEIGHT}
-          onclick={() => stepRows(1)}>+</button
-        >
-      </div>
-      <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
-      <button title={t('pianoRoll.fitNotesHint')} disabled={notes.length === 0 && !keyNames} data-testid="roll-fit-notes" onclick={fitToNotes}
-        >{t('pianoRoll.fitNotes')}</button
-      >
       <button disabled={chosenNotes.length === 0} data-testid="roll-delete" onclick={removeSelected}>{t('pianoRoll.delete')}</button>
       <div class="group" role="group" aria-label={t('pianoRoll.edit')}>
         <button title={t('pianoRoll.duplicateHint')} disabled={chosenNotes.length === 0} data-testid="roll-duplicate" onclick={duplicateChosen}
@@ -2600,6 +2557,29 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
+      <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
+        <span aria-hidden="true" title={t('pianoRoll.zoomTime')}>↔</span>
+        <button
+          class="step"
+          aria-label={t('pianoRoll.zoomOut')}
+          title={t('pianoRoll.zoomOutHint')}
+          data-testid="roll-zoom-out"
+          disabled={atZoomOut}
+          onclick={() => zoomTime(-1)}>−</button
+        >
+        <button
+          class="step"
+          aria-label={t('pianoRoll.zoomIn')}
+          title={t('pianoRoll.zoomInHint')}
+          data-testid="roll-zoom-in"
+          disabled={atZoomIn}
+          onclick={() => zoomTime(1)}>+</button
+        >
+      </div>
+      <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
+      <button title={t('pianoRoll.fitNotesHint')} disabled={notes.length === 0 && !keyNames} data-testid="roll-fit-notes" onclick={fitToNotes}
+        >{t('pianoRoll.fitNotes')}</button
+      >
       <NoteInspector
         clip={edited.id}
         notes={chosenNotes}
@@ -2648,6 +2628,27 @@
         onpointercancel={keysUp}
         onlostpointercapture={keysUp}
       >
+        <!-- A press on these buttons is not a press on the keyboard under them (it would sound a note). -->
+        <div class="keys-tools" role="group" onpointerdown={(e) => e.stopPropagation()} aria-label={t('pianoRoll.rowsGroup')}>
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsShorter')}
+            aria-keyshortcuts="Alt+Minus"
+            title={withShortcut(t('pianoRoll.rowsShorterHint'), ['Alt', 'Minus'])}
+            data-testid="roll-rows-shorter"
+            disabled={rowHeight <= MIN_ROW_HEIGHT}
+            onclick={() => stepRows(-1)}>−</button
+          >
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsTaller')}
+            aria-keyshortcuts="Alt+Equal"
+            title={withShortcut(t('pianoRoll.rowsTallerHint'), ['Alt', 'Equal'])}
+            data-testid="roll-rows-taller"
+            disabled={rowHeight >= MAX_ROW_HEIGHT}
+            onclick={() => stepRows(1)}>+</button
+          >
+        </div>
         <Surface
           label={t('pianoRoll.keyboard')}
           draw={(ctx, w, h, colors, font) => drawKeys(ctx, w, h, layout, colors, font, activePitches, keyNames, rollScale)}
@@ -2949,9 +2950,24 @@
     grid-template-rows: minmax(0, 1fr) var(--lane);
   }
   .keys {
+    position: relative;
     border-right: 1px solid var(--fk-line);
     cursor: pointer;
     touch-action: none;
+  }
+  /* The height of the rows (#1102): at the head of the keyboard, in the ruler's height, so that the toolbar does not grow by a row. */
+  .keys-tools {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+    cursor: default;
+  }
+  .keys-tools button {
+    width: 24px;
+    height: 24px;
   }
   .stage {
     /* The notes' cells (#471) are placed in the stage's own coordinates. */
