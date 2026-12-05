@@ -181,3 +181,39 @@ impl Scale {
             .any(|i| (self.root % 12 + i) % 12 == pc)
     }
 }
+
+/// Where `degrees` steps of the scale take a MIDI pitch (#1096), or `None` when the result
+/// leaves 0 to 127 (never clamped). With no scale (chromatic) a degree is a semitone.
+///
+/// A note of the scale goes to the note of the scale `degrees` places along. A note out of the
+/// scale follows its neighbour instead of being snapped to the scale: it keeps its distance below the
+/// nearest note of the scale above it (or above the nearest one below it, past the top of the
+/// scale), so a passing note stays a passing note. Every octave counts: the scale's notes
+/// are the pitches 0 to 127 whose pitch class is in it.
+pub fn step_degrees(scale: Option<Scale>, pitch: u8, degrees: i32) -> Option<u8> {
+    let Some(scale) = scale else {
+        return u8::try_from(i64::from(pitch) + i64::from(degrees))
+            .ok()
+            .filter(|p| *p <= 127);
+    };
+    let classes = scale.pitch_classes();
+    let notes: Vec<u8> = (0..=127u8)
+        .filter(|p| classes.contains(&(p % 12)))
+        .collect();
+    if notes.is_empty() {
+        return None;
+    }
+    let (index, offset) = match notes.binary_search(&pitch) {
+        Ok(i) => (i as i64, 0i64),
+        Err(above) if above < notes.len() => {
+            (above as i64, i64::from(pitch) - i64::from(notes[above]))
+        }
+        Err(_) => {
+            let last = notes.len() - 1;
+            (last as i64, i64::from(pitch) - i64::from(notes[last]))
+        }
+    };
+    let to = usize::try_from(index + i64::from(degrees)).ok()?;
+    let landed = i64::from(*notes.get(to)?) + offset;
+    u8::try_from(landed).ok().filter(|p| *p <= 127)
+}

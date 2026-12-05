@@ -33,7 +33,7 @@ export const AREA = {
   clips: ['clip-pool'],
   grid: ['audio-clip-loop', 'clip-names', 'clip-pool', 'grid', 'grid-clips', 'grid-to-arrangement', 'recording', 'devices-follow-selection'],
   history: ['history', 'history-cost', 'history-names', 'keyboard-create'],
-  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-select-time', 'piano-roll-signature', 'piano-roll-step', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
+  pianoRoll: ['clip-names', 'snapping', 'piano-roll', 'piano-roll-edit', 'piano-roll-euclid', 'piano-roll-inspector', 'piano-roll-jump', 'piano-roll-degrees', 'piano-roll-select-time', 'piano-roll-signature', 'piano-roll-step', 'bottom-panel', 'playhead', 'typing-mode', 'ux-quick-wins', 'timeline-keyboard', 'keyboard-create', 'recording', 'piano-roll-follow', 'piano-roll-follow-play', 'context-menu', 'scale', 'command-palette', 'roll-to-placement'],
   mixer: ['automation', 'continuous', 'layout-4', 'mixer', 'mixer-sound', 'master-chain', 'master-pan', 'track-state'],
   devices: ['automation', 'continuous', 'contour', 'cascade-panel', 'device-browser', 'devices', 'filter-movement', 'presets', 'ripple-panel', 'layout-4', 'master-chain', 'devices-follow-selection', 'master-pan', 'track-state', 'context-menu', 'sidechain', 'sluice'],
   transport: ['all-sound-off', 'transport', 'playhead', 'space-bar', 'track-state', 'discoverability', 'recording', 'stop-to-marker', 'tap-tempo', 'scale', 'key-changes', 'signature-changes', 'command-palette'],

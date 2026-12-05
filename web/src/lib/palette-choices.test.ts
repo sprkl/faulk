@@ -199,6 +199,7 @@ const QUANTITIES: string[] = [
   'bpm',
   'by',
   'count_in_bars',
+  'degrees',
   'denominator',
   'frames',
   'from',

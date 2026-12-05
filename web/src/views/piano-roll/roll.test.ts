@@ -44,6 +44,8 @@ import {
   quantizeChanges,
   quantizeSaid,
   transposeChanges,
+  transposeDegreeChanges,
+  offScaleKeys,
   toBoard,
   fromBoard,
   endOf,
@@ -405,6 +407,29 @@ describe('quantize, transpose, copy and paste (PN-2)', () => {
     expect(transposeChanges([note(0, 60), note(0, 127)], 1)).toBeNull()
     expect(transposeChanges([note(0, 0)], -1)).toBeNull()
     expect(transposeChanges([note(0, 120)], 7)?.[0]?.to.pitch).toBe(127)
+  })
+
+  it('transposes by degrees in the scale at each note (#1096), a note out of the scale following its neighbour', () => {
+    const c = { root: 0, mode: 'major' } as const
+    const d = { root: 2, mode: 'natural_minor' } as const
+    const scaleOf = (n: Note) => (n.start < 3840 ? c : d)
+    // Bb: out of C major (follows the B, to the C a semitone down), a note of D minor (to the C).
+    expect(transposeDegreeChanges([note(0, 70), note(3840, 70)], 1, scaleOf)?.map((x) => x.to.pitch)).toEqual([71, 72])
+    expect(transposeDegreeChanges([note(0, 60), note(0, 64)], 1, scaleOf)?.map((x) => x.to.pitch)).toEqual([62, 65])
+    expect(transposeDegreeChanges([note(0, 60)], 0, scaleOf)).toEqual([])
+    expect(transposeDegreeChanges([], 1, scaleOf)).toEqual([])
+    expect(transposeDegreeChanges([note(0, 60), note(0, 127)], 1, scaleOf)).toBeNull()
+    // No scale: a semitone.
+    expect(transposeDegreeChanges([note(0, 60)], -2, () => null)?.[0]?.to.pitch).toBe(58)
+  })
+
+  it('finds the notes out of the scale in force at their own tick (#1096)', () => {
+    const c = { root: 0, mode: 'major' } as const
+    const d = { root: 2, mode: 'natural_minor' } as const
+    const notes = [note(0, 60), note(0, 61), note(0, 70), note(3840, 70), note(3840, 66)]
+    const off = offScaleKeys(notes, (n) => (n.start < 3840 ? c : d))
+    expect([...off].sort()).toEqual([noteKey(notes[1]!), noteKey(notes[2]!), noteKey(notes[4]!)].sort())
+    expect(offScaleKeys(notes, () => null).size).toBe(0)
   })
 
   it('puts notes aside relative to the earliest and puts them back anywhere', () => {
