@@ -495,9 +495,12 @@ test('the signature field: leaving it applies a valid text and drops a wrong one
   const field = page.getByTestId('arr-signature-field')
   await mark.dblclick()
   await expect(field).toBeFocused()
-  const head = await page.getByTestId('arrangement').getAttribute('data-position')
+  // The double-click's own clicks put the playhead on the mark (a seek that lands late on a slow machine): wait for it, then
+  // park the playhead at bar 1, far from the field, so that a press that reached the stage would move it.
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', String(2 * BAR))
+  await seek(page, 0)
   await field.click()
-  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', head!)
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', '0')
   await page.keyboard.press('Control+a')
   await page.keyboard.type('4/3')
   await page.getByTestId('transport-numerator').focus()
