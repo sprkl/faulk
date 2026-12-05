@@ -56,11 +56,15 @@ export function bindCaption(form: HTMLElement): () => void {
     on(li, 'pointerdown', (e) => {
       down = { li, touch: (e as PointerEvent).pointerType === 'touch' }
     })
-    on(li, 'keydown', () => {
+    // A touch that became a scroll never clicks: its pointerdown must not taint a later keyboard focus.
+    on(li, 'pointercancel', () => {
       down = undefined
     })
     on(li, 'focus', () => {
-      if (down?.li !== li) point('focus', li)
+      const byPointer = down?.li === li
+      if (!byPointer) point('focus', li)
+      // The click still reads `down` (a tap pins); a mouse's is spent with this focus.
+      if (byPointer && !down?.touch) down = undefined
     })
     on(li, 'blur', () => {
       if (slot.focus === li) point('focus', undefined)

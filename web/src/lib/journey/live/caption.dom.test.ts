@@ -97,7 +97,13 @@ describe('form caption', () => {
     focus(s.items[1], 'mouse')
     s.items[1].dispatchEvent(pointer('click', 'mouse'))
     s.items[1].dispatchEvent(new FocusEvent('blur'))
-    s.items[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab' }))
+    focus(s.items[1], 'keyboard')
+    expect(shown(s.caption)).toBe('The false ending · 8 bars')
+  })
+
+  it('a touch that turned into a scroll does not taint a later keyboard focus', () => {
+    s.items[1].dispatchEvent(pointer('pointerdown', 'touch'))
+    s.items[1].dispatchEvent(pointer('pointercancel', 'touch'))
     focus(s.items[1], 'keyboard')
     expect(shown(s.caption)).toBe('The false ending · 8 bars')
   })
