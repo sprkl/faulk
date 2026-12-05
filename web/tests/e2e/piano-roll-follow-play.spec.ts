@@ -13,6 +13,16 @@ const startAudio = (page: Page) =>
     .click()
 const transport = (page: Page, name: string) => page.getByTestId('transport').getByRole('button', { name, exact: true })
 const roll = (page: Page) => page.getByTestId('piano-roll')
+/** The placement of the clip runs for four passes of it (the dev server's command hook). */
+const resizePlacement = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as {
+      __faulkRun(c: object): boolean
+      __faulkView(): { project: { tracks: Record<string, { placements?: Record<string, unknown> }> } }
+    }
+    const placements = Object.values(w.__faulkView().project.tracks).flatMap((t) => Object.keys(t.placements ?? {}))
+    w.__faulkRun({ type: 'arrangement.resize', placement: placements[0], edge: 'end', to: 4 * 16 * 3840 })
+  })
 const grid = (page: Page) => page.getByTestId('roll-stage').getByTestId('timegrid')
 
 test('piano roll: follow the play position through a clip longer than the view, a hand scroll, Play and the clip loop', async ({ page }) => {
@@ -31,11 +41,11 @@ test('piano roll: follow the play position through a clip longer than the view, 
   await page.getByTestId('roll-create-clip').click()
   await expect(roll(page)).toHaveAttribute('data-note-count', '0')
 
-  // A clip of 8 bars: longer than the view (about two and a half bars wide).
+  // A clip of 16 bars: longer than the view (about two and a half bars wide).
   const length = page.getByTestId('roll-length')
-  await length.fill('8')
+  await length.fill('16')
   await length.press('Enter')
-  await expect(roll(page)).toHaveAttribute('data-clip-length', String(8 * 3840))
+  await expect(roll(page)).toHaveAttribute('data-clip-length', String(16 * 3840))
   const num = async (attribute: string) => Number(await grid(page).getAttribute(attribute))
   const scroll = () => num('data-scroll-tick')
   const width = (await page.getByTestId('roll-stage').boundingBox())!.width
@@ -64,12 +74,7 @@ test('piano roll: follow the play position through a clip longer than the view, 
   const held = await scroll()
   expect(held).toBeGreaterThan(turned)
   await expect(page.getByTestId('roll-offscreen')).toHaveAttribute('data-side', /before|after/, { timeout: 20_000 })
-  // Past the window: the mark says so on one edge (the loop of the clip is off: the head runs to the clip's end and stops there).
-  expect(await scroll()).toBe(held)
-  // Another tab and back, while the transport runs: the roll built again keeps what the hand left.
-  await page.getByTestId('panel-devices').click()
-  await page.getByTestId('panel-piano-roll').click()
-  await expect(roll(page)).toHaveAttribute('data-follow', 'false')
+  // Past the window: the mark says so on one edge.
   expect(await scroll()).toBe(held)
 
   // Follow: the following is back, the mark is gone and the head is in the window.
@@ -104,15 +109,7 @@ test('piano roll: follow the play position through a clip longer than the view, 
   // The loop of the clip: at each pass the head goes back to the start and the view turns back with it.
   await page.getByTestId('roll-loop').click()
   await expect(page.getByTestId('roll-loop')).toHaveAttribute('aria-pressed', 'true')
-  // The placement runs for four passes of the clip (the dev server's command hook): the arrangement repeats a looped clip inside it.
-  await page.evaluate(() => {
-    const w = window as unknown as {
-      __faulkRun(c: object): boolean
-      __faulkView(): { project: { tracks: Record<string, { placements?: Record<string, unknown> }> } }
-    }
-    const placements = Object.values(w.__faulkView().project.tracks).flatMap((t) => Object.keys(t.placements ?? {}))
-    w.__faulkRun({ type: 'arrangement.resize', placement: placements[0], edge: 'end', to: 4 * 8 * 3840 })
-  })
+  await resizePlacement(page)
   await transport(page, 'Play').click()
   await expect.poll(scroll, { timeout: 20_000 }).toBeGreaterThan(turned)
   await expect.poll(scroll, { timeout: 20_000 }).toBeLessThan(turned)

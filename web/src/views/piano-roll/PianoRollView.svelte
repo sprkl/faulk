@@ -388,11 +388,9 @@
       if (next) view = next
     })
   })
-  // A new Play follows again (not a roll built while the transport already runs: it keeps what the hand left).
-  let wasRunning = untrack(() => running)
+  // A Play follows again, as in the arrangement: a roll built while the transport runs (a Play started from another tab) too.
   $effect(() => {
-    if (running && !wasRunning) untrack(() => (follow = true))
-    wasRunning = running
+    if (running) untrack(() => (follow = true))
   })
   function followAgain() {
     follow = true
