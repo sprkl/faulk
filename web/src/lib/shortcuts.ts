@@ -6,7 +6,17 @@
  */
 import type { MessageKey } from './i18n'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
-import { BARE_SHORTCUT_CODES, isTextTarget, NOTE_KEY_CODES, OCTAVE_DOWN_CODE, OCTAVE_UP_CODE, TYPING_TOGGLE_CODE } from './keyboard'
+import {
+  BARE_SHORTCUT_CODES,
+  isTextTarget,
+  MNEMONIC_LETTERS,
+  mnemonicCode,
+  type MnemonicLetter,
+  NOTE_KEY_CODES,
+  OCTAVE_DOWN_CODE,
+  OCTAVE_UP_CODE,
+  TYPING_TOGGLE_CODE,
+} from './keyboard'
 
 /** A key as shown: `Mod` is Ctrl (Cmd on macOS), `Alt` is Option on macOS, the rest is shown as written. */
 export type KeyToken = string
@@ -22,6 +32,7 @@ export const SHORTCUT_SCOPES = [
   'timeline.ruler',
   'timeline.view',
   'timeline.marker',
+  'timeline.signature',
   'timeline.lane',
   'timeline.point',
   'pianoRoll.note',
@@ -31,6 +42,7 @@ export const SHORTCUT_SCOPES = [
   'grid',
   'control.slider',
   'control.tempo',
+  'device.presets',
 ] as const
 export type ShortcutScope = (typeof SHORTCUT_SCOPES)[number]
 
@@ -85,6 +97,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', '3'],
         ],
       },
+      { label: 'shortcut.presetList', scope: 'device.presets', chords: [['Enter']] },
       { label: 'shortcut.panel', chords: [['Alt', 'M']] },
       { label: 'shortcut.tap', chords: [['Alt', 'T']] },
       { label: 'shortcut.browser', chords: [['Alt', 'B']] },
@@ -105,6 +118,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.typing', chords: [['`'], ['²']], covers: [TYPING_TOGGLE_CODE] },
       { label: 'shortcut.notes', chords: [], params: (layout) => ({ notes: noteKeysText(layout) }), layoutNote: true },
       { label: 'shortcut.octave', chords: [[OCTAVE_DOWN_CODE], [OCTAVE_UP_CODE]] },
+      { label: 'shortcut.pianoKeys', chords: [] },
     ],
   },
   {
@@ -116,7 +130,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.tlStart', scope: 'timeline.view', chords: [['Home']], covers: ['Home'] },
       { label: 'shortcut.tlZoom', scope: 'timeline.view', chords: [['+'], ['-']], covers: ['+', '=', '-', '_'] },
       { label: 'shortcut.fitSong', chords: [['Alt', 'Z']] },
-      { label: 'shortcut.measureLevel', chords: [['Alt', 'Shift', 'KeyM']] },
+      { label: 'shortcut.measureLevel', chords: [['Alt', 'Shift', 'M']] },
       { label: 'shortcut.clipNew', chords: [['Alt', 'N']] },
       { label: 'shortcut.markerAdd', chords: [['Alt', 'K']] },
       {
@@ -150,7 +164,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', 'Shift', '→'],
         ],
       },
+      { label: 'shortcut.clipEnds', chords: [['Home'], ['End']] },
       { label: 'shortcut.clipOpen', chords: [['Enter']], covers: ['Enter'] },
+      { label: 'shortcut.clipCopy', chords: [['Mod', 'C']] },
+      { label: 'shortcut.clipPaste', chords: [['Mod', 'V']] },
+      { label: 'shortcut.clipPasteLinked', chords: [['Mod', 'Shift', 'V']] },
       { label: 'shortcut.clipDuplicate', chords: [['Mod', 'D']] },
       { label: 'shortcut.clipDuplicateLinked', chords: [['Mod', 'Shift', 'D']] },
       { label: 'shortcut.clipRepeat', chords: [['Mod', 'Shift', 'R']] },
@@ -179,9 +197,11 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.rulerStep', scope: 'timeline.marker', chords: [['←'], ['→'], ['Home'], ['End']] },
       { label: 'shortcut.remove', scope: 'timeline.marker', chords: [['Delete'], ['Backspace']], covers: ['Delete', 'Backspace'] },
       { label: 'shortcut.rename', scope: 'timeline.marker', chords: [['F2']], covers: ['F2'] },
+      { label: 'shortcut.sigEdit', scope: 'timeline.signature', chords: [['F2']] },
       // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
-      { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'KeyL']] },
-      { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'KeyL']] },
+      { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'L']] },
+      { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'L']] },
+      { label: 'shortcut.laneFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'A']] },
       { label: 'shortcut.trackTaller', scope: 'timeline.view', chords: [['Alt', 'Period']] },
       { label: 'shortcut.trackShorter', scope: 'timeline.view', chords: [['Alt', 'Comma']] },
       { label: 'shortcut.laneVolume', scope: 'timeline.lane', chords: [['Enter'], ['0-9']] },
@@ -196,6 +216,10 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         label: 'shortcut.pointNudge',
         scope: 'timeline.point',
         chords: [
+          ['↑'],
+          ['↓'],
+          ['Shift', '↑'],
+          ['Shift', '↓'],
           ['Alt', '↑'],
           ['Alt', '↓'],
           ['Alt', 'Shift', '↑'],
@@ -227,15 +251,40 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.noteRepeat', chords: [['Mod', 'Shift', 'R']] },
       { label: 'shortcut.noteGenerate', chords: [['Alt', 'G']] },
       { label: 'shortcut.noteQuantize', chords: [['KeyQ']] },
-      { label: 'shortcut.stepEntry', scope: 'pianoRoll.cursor', chords: [['Alt', 'KeyE']] },
-      { label: 'shortcut.clipPlacement', chords: [['Alt', 'KeyP']] },
+      { label: 'shortcut.stepEntry', scope: 'pianoRoll.cursor', chords: [['Alt', 'E']] },
+      { label: 'shortcut.clipPlacement', chords: [['Alt', 'P']] },
+      {
+        label: 'shortcut.noteRows',
+        chords: [
+          ['Alt', 'Minus'],
+          ['Alt', 'Equal'],
+        ],
+      },
       { label: 'shortcut.stepRest', scope: 'pianoRoll.step', chords: [['Period']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepLengthen', scope: 'pianoRoll.step', chords: [['Comma']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepBack', scope: 'pianoRoll.step', chords: [['Backspace']] },
+      { label: 'shortcut.stepAccent', scope: 'pianoRoll.step', chords: [['Shift', 'KeyA']], params: (layout) => stepKeyParams(layout) },
+      {
+        label: 'shortcut.stepVelocity',
+        scope: 'pianoRoll.step',
+        chords: [['BracketLeft'], ['BracketRight']],
+        params: (layout) => stepKeyParams(layout),
+      },
+      {
+        label: 'shortcut.stepLength',
+        scope: 'pianoRoll.step',
+        chords: [
+          ['Shift', 'BracketLeft'],
+          ['Shift', 'BracketRight'],
+        ],
+        params: (layout) => stepKeyParams(layout),
+      },
       {
         label: 'shortcut.noteStep',
         chords: [['←'], ['→'], ['↑'], ['↓'], ['Shift', '←'], ['Shift', '→'], ['Shift', '↑'], ['Shift', '↓']],
       },
+      { label: 'shortcut.noteSelectBar', chords: [['Alt', 'R']] },
+      { label: 'shortcut.noteSelectChord', chords: [['Alt', 'C']] },
       { label: 'shortcut.noteSelect', shadows: true, chords: [['Space'], ['Enter']] },
       {
         label: 'shortcut.noteShift',
@@ -260,6 +309,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
           ['Alt', 'Shift', '↓'],
         ],
       },
+      {
+        label: 'shortcut.noteTransposeDegree',
+        chords: [
+          ['Mod', 'Alt', '↑'],
+          ['Mod', 'Alt', '↓'],
+        ],
+      },
       { label: 'shortcut.noteCursor', scope: 'pianoRoll.cursor', chords: [['←'], ['→'], ['↑'], ['↓'], ['Shift', '↑'], ['Shift', '↓']] },
       { label: 'shortcut.noteCreate', scope: 'pianoRoll.cursor', chords: [['Enter']] },
       { label: 'shortcut.noteCursorEnds', scope: 'pianoRoll.cursor', chords: [['Home'], ['End']] },
@@ -276,6 +332,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         chords: [['Page Up'], ['Page Down'], ['Shift', 'Page Up'], ['Shift', 'Page Down']],
         covers: ['PageUp', 'PageDown'],
       },
+      // The note inspector's fields (#1086): the label says how to type, as there is no key of its own.
+      { label: 'shortcut.noteInspector', chords: [] },
     ],
   },
   {
@@ -355,12 +413,40 @@ export async function readKeyLayout(nav: KeyboardNav | undefined = globalThis.na
   }
 }
 
+/**
+ * The reader of the layout the page runs (#1090): each call reads the map again; the newest read wins (an older promise that
+ * resolves late is dropped), and a refused read (null) after a good one keeps the layout already known, so a focus event at a
+ * bad moment never unbinds a working layout. The first read may be null (a browser without the map).
+ */
+export function layoutReader(read: () => Promise<KeyLayout | null>, apply: (layout: KeyLayout | null) => void): () => Promise<void> {
+  let latest = 0
+  let goodAt = 0
+  return async () => {
+    const mine = ++latest
+    const layout = await read()
+    if (layout !== null) {
+      // A map the browser gave is never lost to a read that was refused, only to a newer map.
+      if (mine < goodAt) return
+      goodAt = mine
+      apply(layout)
+      return
+    }
+    // A refused read says nothing when a map is already known, or when a newer read is on its way.
+    if (goodAt > 0 || mine !== latest) return
+    apply(null)
+  }
+}
+
 /** A position-based token (`KeyQ`) as written on the key: the layout's character in capitals, else the letter of the code. */
 export function positionKey(code: string, layout: KeyLayout | null = null): string {
   const named = layout?.get(code)
   if (named && named.length === 1) return named.toUpperCase()
   if (code === 'Period') return '.'
   if (code === 'Comma') return ','
+  if (code === 'BracketLeft') return '['
+  if (code === 'BracketRight') return ']'
+  if (code === 'Minus') return '-'
+  if (code === 'Equal') return '='
   return code.replace(/^Key/, '')
 }
 
@@ -371,7 +457,12 @@ export function noteKeysText(layout: KeyLayout | null): string {
 
 /** What the texts that name the step entry's keys fill their holes with (the "?" list and the step entry's tooltip). */
 export function stepKeyParams(layout: KeyLayout | null): Record<string, string> {
-  return { rest: positionKey('Period', layout), lengthen: positionKey('Comma', layout) }
+  return {
+    rest: positionKey('Period', layout),
+    lengthen: positionKey('Comma', layout),
+    velDown: positionKey('BracketLeft', layout),
+    velUp: positionKey('BracketRight', layout),
+  }
 }
 
 /** What the Keyboard tab's help fills its holes with: the same keys as the "?" list, from the same functions. */
@@ -387,13 +478,38 @@ export function keyHelpParams(layout: KeyLayout | null): Record<string, string> 
 export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLayout | null = null): string {
   if (token === 'Mod') return mac ? 'Cmd' : 'Ctrl'
   if (token === 'Alt') return mac ? 'Option' : 'Alt'
-  if (/^(Key[A-Z]|Period|Comma)$/.test(token)) return positionKey(token, layout)
+  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight|Minus|Equal)$/.test(token)) return positionKey(token, layout)
   return token
+}
+
+/**
+ * A lettered shortcut's key as written: the letter when it follows the layout; when it fell back to its position, the
+ * character the layout has there, unless that is a letter of another script (a Cyrillic or Greek map), where the Latin
+ * letter stays, as the fixed texts and the legends of such keyboards write it.
+ */
+function letteredLabel(letter: MnemonicLetter, layout: KeyLayout): string {
+  const code = mnemonicCode(letter)
+  if (code === `Key${letter}` && !layout.get(code)?.match(/^[ -~]$/)) return letter
+  return positionKey(code, layout)
+}
+
+/**
+ * The keys of a chord as written, one text per key. A letter after Alt is a lettered shortcut (#1090): it follows the
+ * character of the layout, so it is written as the letter; where the layout map is known but the letter fell back to its
+ * QWERTY position (`bindMnemonicKeys`), the key that acts is written as the layout names it, never the letter.
+ */
+export function chordLabels(chord: readonly KeyToken[], mac: boolean = isMac(), layout: KeyLayout | null = null): string[] {
+  const lettered = chord.includes('Alt')
+  return chord.map((token) =>
+    lettered && layout && (MNEMONIC_LETTERS as readonly string[]).includes(token)
+      ? letteredLabel(token as MnemonicLetter, layout)
+      : keyLabel(token, mac, layout),
+  )
 }
 
 /** A chord as one phrase for tooltips and screen readers: "Ctrl+Shift+Z". */
 export function chordText(chord: readonly KeyToken[], mac: boolean = isMac(), layout: KeyLayout | null = null): string {
-  return chord.map((token) => keyLabel(token, mac, layout)).join('+')
+  return chordLabels(chord, mac, layout).join('+')
 }
 
 /** A tooltip or label with its shortcut: "Play (Space)". */

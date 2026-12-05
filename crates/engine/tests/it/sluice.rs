@@ -13,8 +13,8 @@ use assert_no_alloc::assert_no_alloc;
 use engine::device::testing::{TONE, tone};
 use engine::device::{AudioIo, BlockCtx, Device, DeviceSetup, Event, EventBuffer, Key, Transport};
 use engine::devices::sluice::{
-    self, ATTACK, CLOSE, DEPTH, DEPTH_MAX_DB, DESCRIPTOR, HOLD, HPF, INVERT, LOOKAHEAD, LPF,
-    RELEASE, STATE_READOUT, Sluice, THRESHOLD,
+    self, ATTACK, CLOSE, DEPTH, DEPTH_MAX_DB, DESCRIPTOR, HOLD, HPF, INVERT, LEVEL_READOUT,
+    LOOKAHEAD, LPF, RELEASE, STATE_READOUT, Sluice, THRESHOLD,
 };
 use engine::engine::{Engine, Preparer, channel};
 use engine::msg::{ControlMsg as M, DeviceSlot, ParamId, TrackKind, TrackSlot, encode_state};
@@ -1062,4 +1062,82 @@ fn a_pad_is_gated_by_a_hi_hat_track_through_the_engine() {
     let muted = rig.run(100);
     assert!(peak(&muted[4_000..]) > 0.1);
     let _ = sluice::DEPTH;
+}
+
+// ------------------------------------------------------------ the source level (#1104)
+
+/// The level readout (id 101, not a parameter) of `g`.
+fn level_of(g: &Sluice) -> f32 {
+    let (id, value) = g.readout_level().expect("the gate reports its level");
+    assert_eq!(id, ParamId(LEVEL_READOUT));
+    value
+}
+
+/// The card's level is what the thresholds are compared with: a sine of -20 dB peak reads
+/// -20 dB (the peak follower holds the peak), the silence reads the floor, a fresh gate too.
+#[test]
+fn the_level_readout_is_the_detection_level_in_decibels() {
+    assert!(DESCRIPTOR.param(ParamId(LEVEL_READOUT)).is_none());
+    let mut g = with(&[]);
+    assert_eq!(level_of(&g), -120.0);
+    let input = sine(9_600, 1000.0, amp(-20.0));
+    mono(&mut g, &input);
+    let level = level_of(&g);
+    assert!((level + 20.0).abs() < 1.0, "{level}");
+    mono(&mut g, &vec![0.0; 5 * 48_000]);
+    assert_eq!(level_of(&g), -120.0, "silence reads the floor");
+}
+
+/// The report samples the level about every 33 ms: a hit must not read far under its peak
+/// wherever the sample falls (the gate's own 8 ms follower would lose 36 dB by then).
+#[test]
+fn the_level_readout_holds_a_hit_between_two_reports() {
+    let mut g = with(&[]);
+    let hit = sine(480, 1000.0, amp(-10.0));
+    mono(&mut g, &hit);
+    // One report interval later, in silence.
+    mono(&mut g, &vec![0.0; 1_600]);
+    let level = level_of(&g);
+    assert!((level + 10.0).abs() < 2.0, "{level}");
+    // And it falls: seconds later it is far down.
+    mono(&mut g, &vec![0.0; 3 * 48_000]);
+    assert!(level_of(&g) < -60.0, "{}", level_of(&g));
+}
+
+/// With an external source the level is the source's, not the gate's own input; the detection
+/// filters are in it (a high-pass takes the low tone out of what the thresholds see).
+#[test]
+fn the_level_readout_follows_the_source_and_the_detection_filters() {
+    let program = sine(9_600, 200.0, amp(-6.0));
+    let source = sine(9_600, 1000.0, amp(-30.0));
+    let mut g = with(&[]);
+    keyed(&mut g, &program, &source, BLOCK);
+    let level = level_of(&g);
+    assert!(
+        (level + 30.0).abs() < 1.0,
+        "the source, not the input: {level}"
+    );
+    let mut filtered = with(&[(HPF, 2000.0)]);
+    let low = sine(9_600, 100.0, amp(-6.0));
+    mono(&mut filtered, &low);
+    assert!(level_of(&filtered) < -40.0, "{}", level_of(&filtered));
+}
+
+/// Never NaN, never out of the range the card draws, whatever the input.
+#[test]
+fn the_level_readout_is_finite_and_bounded() {
+    for input in [
+        vec![f32::NAN; 512],
+        vec![f32::INFINITY; 512],
+        vec![1e30; 512],
+        vec![-1e30; 512],
+    ] {
+        let mut g = with(&[]);
+        mono(&mut g, &input);
+        let level = level_of(&g);
+        assert!(
+            level.is_finite() && (-120.0..=120.0).contains(&level),
+            "{level}"
+        );
+    }
 }

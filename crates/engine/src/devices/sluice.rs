@@ -104,6 +104,10 @@ pub const LOOKAHEAD: u32 = 9;
 /// The id of the device's readout (not a parameter: no control is drawn for it): the gate's
 /// state and reduction for the visual feedback ([`Device::readout`]).
 pub const STATE_READOUT: u32 = 100;
+/// The id of the device's second readout (not a parameter either): the level the thresholds
+/// are compared with, in decibels, for the card's source meter (#1104,
+/// [`Device::readout_level`]).
+pub const LEVEL_READOUT: u32 = 101;
 
 /// The deepest depth, in decibels: a closed gate at this depth is silent (the gain is 0).
 pub const DEPTH_MAX_DB: f64 = 80.0;
@@ -111,6 +115,9 @@ pub const DEPTH_MAX_DB: f64 = 80.0;
 pub const LOOKAHEAD_MAX_SECONDS: f64 = 0.005;
 /// The time constant of the peak follower's fall.
 pub const DETECT_RELEASE_SECONDS: f32 = 0.008;
+/// The time constant of the card's level meter's fall (#1104): slow enough that the report,
+/// which samples it about every 33 ms, never reads a hit far under its peak.
+pub const LEVEL_FALL_SECONDS: f32 = 0.3;
 /// The detection high-pass is off at this frequency, in hertz, and the low-pass at its top.
 pub const HPF_OFF_HZ: f64 = 20.0;
 pub const HPF_MAX_HZ: f64 = 2000.0;
@@ -368,6 +375,10 @@ pub struct Sluice {
     hp: [Channel; 2],
     lp: [Channel; 2],
     detect_release: f32,
+    /// The fall of the card's level meter, per frame ([`LEVEL_FALL_SECONDS`]).
+    level_fall: f32,
+    /// The level the card shows: the detection level with a slow fall (see `level_fall`).
+    shown: f32,
     /// The peak follower.
     envelope: f32,
     /// The trigger (fired while the level is above the thresholds) and the frames of hold left.
@@ -425,6 +436,8 @@ impl Sluice {
             hp: [Channel::default(); 2],
             lp: [Channel::default(); 2],
             detect_release: coefficient(DETECT_RELEASE_SECONDS, sample_rate),
+            level_fall: coefficient(LEVEL_FALL_SECONDS, sample_rate),
+            shown: 0.0,
             envelope: 0.0,
             fired: false,
             hold_left: 0,
@@ -577,6 +590,7 @@ impl Sluice {
         }
         let level = dl.abs().max(dr.abs());
         self.envelope = flush(level.max(self.envelope * self.detect_release));
+        self.shown = flush(level.max(self.shown * self.level_fall));
         let level_db = DB_PER_NEPER * self.envelope.max(LEVEL_FLOOR).ln();
 
         // The trigger: fires at the opening threshold, holds above the closing one, then
@@ -696,6 +710,15 @@ impl Device for Sluice {
         Some((ParamId(STATE_READOUT), if passing { r } else { -1.0 - r }))
     }
 
+    /// The detection level in decibels, after the source and the detection filters: what the
+    /// thresholds see, as a peak meter (a slow fall, [`LEVEL_FALL_SECONDS`]: a report samples
+    /// it about every 33 ms, and the gate's own 8 ms follower would read a hit anywhere
+    /// along its decay). Floored at -120 dB, so never NaN.
+    fn readout_level(&self) -> Option<(ParamId, f32)> {
+        let level = DB_PER_NEPER * self.shown.max(LEVEL_FLOOR).ln();
+        Some((ParamId(LEVEL_READOUT), level.clamp(-120.0, 120.0)))
+    }
+
     fn latency_frames(&self) -> u32 {
         self.latency()
     }
@@ -722,6 +745,7 @@ impl Device for Sluice {
         self.close.snap();
         self.depth.snap();
         self.envelope = 0.0;
+        self.shown = 0.0;
         self.fired = false;
         self.hold_left = 0;
         self.hp = [Channel::default(); 2];

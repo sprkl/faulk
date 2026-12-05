@@ -694,8 +694,10 @@ fn compile_event(
         | ProjectEvent::ControlChange { .. }
         | ProjectEvent::TrackChanged { .. }
         | ProjectEvent::TrackFolded { .. }
+        | ProjectEvent::LanesChanged { .. }
         | ProjectEvent::SnapChanged { .. }
         | ProjectEvent::ExportNameChanged { .. }
+        | ProjectEvent::ExportRangeChanged { .. }
         | ProjectEvent::SceneChanged { .. }
         | ProjectEvent::MidiInputSelected { .. }
         | ProjectEvent::HistoryChanged { .. }

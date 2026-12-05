@@ -58,8 +58,8 @@ export const TYPING_TOGGLE_CODE = 'Backquote'
  * a track (in its inspector), Escape cancels (a rename, the add-track menu, a tempo edit), Enter confirms a rename or a
  * tempo, the arrows step the tempo field, Space plays and stops the transport. With the time grid
  * focused, Left and Right scroll, Home goes to the start, plus and minus (and the keys that share
- * them) zoom, bare or with Ctrl or Cmd (#471: Ctrl keeps the browser's page zoom off while the grid has the focus). On the selected track's row of the arrangement (#471), Enter opens the field that types its volume (F2 renames the track, #625), and a digit, a sign or a decimal point opens it with that key typed (`views/arrangement/lane-keys.ts`); the row's height handle moves with Up and Down (Shift for a big step), Home and End, and Enter gives back the default height. Digits play nothing. With a clip of the timeline or a note of the piano roll focused (their named cells, #471, `roving.ts`), the arrows move between them, Shift+arrows extend the selection, Alt+arrows move the selection (Alt+Up and Down transpose notes, Alt+Shift+Left and Right lengthen or shorten them by the drawing step, #623), Enter opens a clip in the piano roll (on that placement: its origin, play position and entry in the clip list, #494) or selects and sounds a note (Space too; in the piano roll a bare arrow leaves the selection as it is, #771), Home and End take the piano roll's free cursor to the start and the end of the clip and Ctrl or Cmd + Left and Right move it by a bar, and Delete or Backspace removes the selection. Free cursor (#494): the timeline and the piano roll each have a cursor cell (a track and a tick; a pitch and a tick), the only cell in the tab order when they hold no clip or note; Escape on a clip or a note frees the cursor there (Escape again clears the selection); the arrows move it by the snap step, never finer than a beat, in the timeline (the drawing step in the roll) and by a track or a semitone, Shift+Left and Right by a bar (Shift+Up and Down by an octave in the roll); Enter on it creates a clip of one bar on a MIDI track (`clip.create`) or a note of the piano roll's Length field (`clip.notes.add`, #623), then focuses it, or focuses the clip or note already under it. Velocity (#494): in the piano roll, Page Up and Page Down raise and lower the velocity of the selection (or of the focused note) by 10, by 1 with Shift, kept in 1–127, as one `clip.notes.update`; the new value is said. Undo and redo (Ctrl or Cmd + Z, Shift or Y) are said in the live regions of the timeline and the piano roll ("Undone: Add notes"). With the launch grid focused, the arrows move between cells, and a scene's name is renamed with F2 (Enter confirms, Escape cancels, as for a track); on a clip, F2 renames it, Delete and Backspace remove it, and Ctrl or Cmd + C then + V copies it into an empty cell. With the piano roll focused, Delete and Backspace remove the selected notes, Escape clears the
- * selection, Ctrl or Cmd + A selects all, Ctrl or Cmd + C, X and V copy, cut and paste notes (pasted at the focused note or free cursor, #771, else at the play position of the clip), Ctrl or Cmd + D duplicates the selection right after itself, and Up and Down transpose it by a semitone (an octave with Shift). Q quantizes the selection (or the whole clip), by position (`isQuantizeKey`): it is a bare letter that is a shortcut, because it plays nothing and Ctrl + Q belongs to the browser. On an automation lane's head or one of its points (#769, `views/arrangement/automation/keys.ts`), I (or Insert) opens the field of a point at the playhead and R the "Ramp to…" dialog, by position: two more bare letters that are shortcuts, for the same reason (neither plays a note); on a point, the arrows go from point to point, Home and End to the first and the last (a point's cell, not the piano roll's cursor), Enter types its value, Delete or Backspace removes it, Alt+Up and Down change its value by a step, Alt+Left and Right move it by the snap step, C gives it the next curve and Shift+C the previous one (#881: the fourth bare letter that is a shortcut, C plays no note either), and Escape goes back to the lane's head. With a continuous control (`Slider`) focused, the arrows (with Ctrl, Cmd on macOS, for a fine step), Page Up, Page Down, Home and End move it and Delete and Backspace put its default value back (`continuous.ts`), Enter opens a field to type its value (Enter applies, Escape cancels; the field takes every key without Ctrl or Cmd); Tab closes its menu. With the bottom panel's handle focused (a separator), Up and Down resize the panel (Shift for a big step), Home and End go to its smallest and largest size, and Enter folds or unfolds it. The key left of 1 (Backquote, `TYPING_TOGGLE_CODE`) toggles musical typing (#470): with it off, the playing keys play nothing; it is not listed here, because it must not make a mouse-focused slider keyboard-focused. None of them plays a note: the playing keys are letters and Semicolon. Step entry in the piano roll (#882, `views/piano-roll/step-entry.ts`) adds three keys that play nothing and are not in this list: Period (rest) and Comma (lengthen the last step), by position, and Alt+E (the mode); its Backspace removes the last step written instead of the selection.
+ * them) zoom, bare or with Ctrl or Cmd (#471: Ctrl keeps the browser's page zoom off while the grid has the focus). On the selected track's row of the arrangement (#471), Enter opens the field that types its volume (F2 renames the track, #625), and a digit, a sign or a decimal point opens it with that key typed (`views/arrangement/lane-keys.ts`); the row's height handle moves with Up and Down (Shift for a big step), Home and End, and Enter gives back the default height. Digits play nothing. With a clip of the timeline or a note of the piano roll focused (their named cells, #471, `roving.ts`), the arrows move between them, Shift+arrows extend the selection, Alt+arrows move the selection (Alt+Up and Down transpose notes, Alt+Shift+Left and Right lengthen or shorten them by the drawing step, #623), Enter opens a clip in the piano roll (on that placement: its origin, play position and entry in the clip list, #494) or selects and sounds a note (Space too; in the piano roll a bare arrow leaves the selection as it is, #771), Home and End take the piano roll's free cursor to the start and the end of the clip (on a placement of the timeline, they go to the first and the last placement of its track, #1105; Alt+Shift+Left and Right from the timeline's free cursor act on the selected placements) and Ctrl or Cmd + Left and Right move it by a bar, and Delete or Backspace removes the selection. Free cursor (#494): the timeline and the piano roll each have a cursor cell (a track and a tick; a pitch and a tick), the only cell in the tab order when they hold no clip or note; Escape on a clip or a note frees the cursor there (Escape again clears the selection); the arrows move it by the snap step, never finer than a beat, in the timeline (the drawing step in the roll) and by a track or a semitone, Shift+Left and Right by a bar (Shift+Up and Down by an octave in the roll); Enter on it creates a clip of one bar on a MIDI track (`clip.create`) or a note of the piano roll's Length field (`clip.notes.add`, #623), then focuses it, or focuses the clip or note already under it. Velocity (#494): in the piano roll, Page Up and Page Down raise and lower the velocity of the selection (or of the focused note) by 10, by 1 with Shift, kept in 1–127, as one `clip.notes.update`; the new value is said. Undo and redo (Ctrl or Cmd + Z, Shift or Y) are said in the live regions of the timeline and the piano roll ("Undone: Add notes"). With the launch grid focused, the arrows move between cells, and a scene's name is renamed with F2 (Enter confirms, Escape cancels, as for a track); on a clip, F2 renames it, Delete and Backspace remove it, and Ctrl or Cmd + C then + V copies it into an empty cell. With the piano roll focused, Delete and Backspace remove the selected notes, Escape clears the
+ * selection, Ctrl or Cmd + A selects all, Ctrl or Cmd + C, X and V copy, cut and paste notes (pasted at the focused note or free cursor, #771, else at the play position of the clip), Ctrl or Cmd + D duplicates the selection right after itself, Alt+R selects the notes that start in the bar of the focused note or free cursor (again: and the next bar) and Alt+C those that start at the focused note's instant (#1098: Alt alone, by position), and Up and Down transpose it by a semitone (an octave with Shift). Q quantizes the selection (or the whole clip), by position (`isQuantizeKey`): it is a bare letter that is a shortcut, because it plays nothing and Ctrl + Q belongs to the browser. On an automation lane's head or one of its points (#769, `views/arrangement/automation/keys.ts`), I (or Insert) opens the field of a point at the playhead and R the "Ramp to…" dialog, by position: two more bare letters that are shortcuts, for the same reason (neither plays a note); on a point, the arrows go from point to point, Home and End to the first and the last (a point's cell, not the piano roll's cursor), Enter types its value, Delete or Backspace removes it, Up and Down change its value by a step (Shift: a big one; Alt+Up and Down too, #1088), Alt+Left and Right move it by the snap step, C gives it the next curve and Shift+C the previous one (#881: the fourth bare letter that is a shortcut, C plays no note either), and Escape goes back to the lane's head. With a continuous control (`Slider`) focused, the arrows (with Ctrl, Cmd on macOS, for a fine step), Page Up, Page Down, Home and End move it and Delete and Backspace put its default value back (`continuous.ts`), Enter opens a field to type its value (Enter applies, Escape cancels; the field takes every key without Ctrl or Cmd); Tab closes its menu. With the bottom panel's handle focused (a separator), Up and Down resize the panel (Shift for a big step), Home and End go to its smallest and largest size, and Enter folds or unfolds it. The key left of 1 (Backquote, `TYPING_TOGGLE_CODE`) toggles musical typing (#470): with it off, the playing keys play nothing; it is not listed here, because it must not make a mouse-focused slider keyboard-focused. None of them plays a note: the playing keys are letters and Semicolon. Step entry in the piano roll (#882, `views/piano-roll/step-entry.ts`) adds keys that play nothing and are not in this list: Period (rest) and Comma (lengthen the last step), by position, BracketLeft and BracketRight (lower and raise the writing velocity; with Shift, the previous and next step length, #1097; Shift + a letter writes an accented note), and Alt+E (the mode); its Backspace removes the last step written instead of the selection.
  */
 export const BARE_SHORTCUT_CODES: readonly string[] = [
   'F2',
@@ -113,6 +113,77 @@ export const NOTE_KEY_CODES: readonly string[] = Object.entries(KEY_OFFSETS)
 /** The octave keys (down, up), by physical position. */
 export const OCTAVE_DOWN_CODE = 'KeyZ'
 export const OCTAVE_UP_CODE = 'KeyX'
+
+/**
+ * The Alt shortcuts named by a letter follow the character, not the position (#1090). "Alt+M" is the key the user reads as M:
+ * on AZERTY, the key at the position QWERTY calls `Semicolon`. The browser's layout map (`navigator.keyboard.getLayoutMap()`)
+ * says which `KeyboardEvent.code` carries each character; without it (Firefox, Safari), or when the character is on no key,
+ * the shortcut keeps its QWERTY position. The bare keys (musical typing, quantize, the automation lanes) and the Period and
+ * Comma pair stay by position, named by the map (`positionKey`).
+ */
+export const MNEMONIC_LETTERS = ['A', 'B', 'C', 'E', 'G', 'K', 'L', 'M', 'N', 'P', 'R', 'T', 'Z'] as const
+export type MnemonicLetter = (typeof MNEMONIC_LETTERS)[number]
+
+/** What the layout map is asked: the character a code types, or undefined. */
+export interface CodeNames {
+  get(code: string): string | undefined
+}
+
+/** Where a character can sit on any layout: the letter rows, the punctuation keys and the digit row (a map has no other codes). */
+const SEARCHED_CODES: readonly string[] = [
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => `Key${c}`),
+  'Semicolon',
+  'Quote',
+  'BracketLeft',
+  'BracketRight',
+  'Backquote',
+  'Backslash',
+  'IntlBackslash',
+  'Slash',
+  'Minus',
+  'Equal',
+  ...'0123456789'.split('').map((d) => `Digit${d}`),
+  'Comma',
+  'Period',
+]
+/** The positions other Alt shortcuts keep for themselves: a letter that the layout puts there keeps its QWERTY position instead. */
+const RESERVED_CODES: ReadonlySet<string> = new Set([
+  'Period',
+  'Comma',
+  'BracketLeft',
+  'BracketRight',
+  'Minus',
+  'Equal',
+  'PageUp',
+  'PageDown',
+  ...'0123456789'.split('').map((d) => `Digit${d}`),
+])
+
+const defaultCodes = (): Record<MnemonicLetter, string> => Object.fromEntries(MNEMONIC_LETTERS.map((l) => [l, `Key${l}`])) as Record<MnemonicLetter, string>
+let mnemonicCodes: Record<MnemonicLetter, string> = defaultCodes()
+
+/** The `KeyboardEvent.code` that an Alt shortcut named by this letter listens to. */
+export function mnemonicCode(letter: MnemonicLetter): string {
+  return mnemonicCodes[letter]
+}
+
+/**
+ * Binds the lettered Alt shortcuts to the layout: each letter to the one code that types it. A letter the map does not give,
+ * gives twice, gives on a reserved position, or that would land on the same code as another letter, keeps its QWERTY
+ * position (all of them, on a clash, so two shortcuts never share a key). `null` goes back to the positions.
+ */
+export function bindMnemonicKeys(layout: CodeNames | null): void {
+  const next = defaultCodes()
+  if (layout) {
+    for (const letter of MNEMONIC_LETTERS) {
+      const found = SEARCHED_CODES.filter((code) => layout.get(code)?.toLowerCase() === letter.toLowerCase())
+      const code = found.length === 1 ? found[0] : undefined
+      if (code !== undefined && !RESERVED_CODES.has(code)) next[letter] = code
+    }
+    if (new Set(Object.values(next)).size !== MNEMONIC_LETTERS.length) Object.assign(next, defaultCodes())
+  }
+  mnemonicCodes = next
+}
 
 /** Octave change for the octave keys, by physical position. */
 export function octaveStep(code: string): -1 | 1 | 0 {
@@ -325,23 +396,46 @@ export function lengthenShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 
 }
 
 /**
- * The piano roll's "Generate" (#694): Alt+G, by position. Alt alone (never a bare letter: G plays a note), no repeat, nothing
+ * The piano roll's "Generate" (#694): Alt+G, the key that types G. Alt alone (never a bare letter: G plays a note), no repeat, nothing
  * from a text field (a second press while the generator is open does nothing). Playing ignores every Alt event
  * (`ignoreKeyEvent`), so it plays nothing.
  */
-const GENERATE_CODE = 'KeyG'
 export function generateShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  return event.code === GENERATE_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+  return event.code === mnemonicCode('G') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 }
 
 /**
- * "Go to the placement" from the piano roll (#944): Alt+P, by position. Alt alone (never a bare letter: P plays a note), no
+ * "Go to the placement" from the piano roll (#944): Alt+P, the key that types P. Alt alone (never a bare letter: P plays a note), no
  * repeat, nothing from a text field. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const PLACEMENT_CODE = 'KeyP'
 export function placementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  return event.code === PLACEMENT_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+  return event.code === mnemonicCode('P') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 }
+
+/**
+ * Selecting notes by time in the piano roll (#1098): Alt+R selects the notes that start in the bar of the focused note or of the
+ * free cursor, and adds the next bar at each press; Alt+C selects the notes that start at the same instant as the focused
+ * note (the chord). The keys that type R and C (`mnemonicCode`), Alt alone (never a bare letter: R and C play notes), no repeat, nothing from a text field.
+ * Playing ignores every Alt event (`ignoreKeyEvent`), so neither plays a note.
+ */
+const timeSelection = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>, code: string): boolean =>
+  event.code === code && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+export const selectBarShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
+  timeSelection(event, mnemonicCode('R'))
+export const selectChordShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
+  timeSelection(event, mnemonicCode('C'))
+
+/**
+ * The piano roll's row height (#1102): Alt+Equal makes the rows taller, Alt+Minus shorter (1 or -1; the keys of the plus and the
+ * minus signs, by position, as the arrangement's Alt+Period and Alt+Comma make its tracks taller and shorter). Alt alone (never a bare
+ * key), nothing from a text field; a held key goes on, as the track height's does. Playing ignores every Alt event (`ignoreKeyEvent`).
+ */
+export function rowHeightShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 1 | -1 | null {
+  if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || isTextTarget(event.target)) return null
+  return ROW_HEIGHT_CODES[event.code] ?? null
+}
+/** The codes of `rowHeightShortcut`, always with Alt (so not bare shortcuts). */
+const ROW_HEIGHT_CODES: Readonly<Record<string, 1 | -1>> = { Equal: 1, Minus: -1 }
 
 /** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
@@ -353,72 +447,73 @@ export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
 }
 
 /**
- * The layout shortcuts (#472), all with Alt alone (never Ctrl: the browser takes Ctrl+digit for its tabs; never a bare
- * letter: the keys play). By position, so the layout does not matter: Alt+1, Alt+2, Alt+3 show the main views in the
- * registry's order (Arrangement, Grid, Mixer), Alt+M maximises the bottom panel or gives it back its size. Not in a
- * text field. Playing ignores any Alt event (`ignoreKeyEvent`), so none of these plays a note.
- */
-const PANEL_CODE = 'KeyM'
-/**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
  * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
- * unfolds the selected track, Alt+Shift+L every track, Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Alt+Shift+M measures the level of the selected bars (#201). Never bare
+ * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
 export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
-  if (event.shiftKey) return event.code === FOLD_CODE ? 'foldAll' : event.code === MEASURE_CODE ? 'measure' : null
-  return ARRANGEMENT_CODES[event.code] ?? null
+  if (event.shiftKey) return event.code === mnemonicCode('L') ? 'foldAll' : event.code === mnemonicCode('A') ? 'foldLanes' : null
+  return arrangementCodes()[event.code] ?? null
 }
 
-type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'taller' | 'shorter' | 'measure'
-const FOLD_CODE = 'KeyL'
-/** Alt+Shift+M (#201): "Measure level". Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift). */
-const MEASURE_CODE = 'KeyM'
+type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter'
+/**
+ * Alt+Shift+M (#201): "Measure level", in every view (#1087: the level panel owns it, so the mixer has it too). The key that types M.
+ * Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift).
+ */
+export function measureShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
+  return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === mnemonicCode('M')
+}
 
 /** The codes of `arrangementShortcut`, always with Alt (so not bare shortcuts). */
-const ARRANGEMENT_CODES: Readonly<Record<string, ArrangementAction>> = {
-  KeyK: 'addMarker',
-  KeyN: 'newClip',
+const arrangementCodes = (): Readonly<Record<string, ArrangementAction>> => ({
+  [mnemonicCode('K')]: 'addMarker',
+  [mnemonicCode('N')]: 'newClip',
   PageUp: 'prevMarker',
   PageDown: 'nextMarker',
-  KeyZ: 'fitSong',
-  [FOLD_CODE]: 'fold',
+  [mnemonicCode('Z')]: 'fitSong',
+  [mnemonicCode('L')]: 'fold',
   Period: 'taller',
   Comma: 'shorter',
-}
+})
 
+/**
+ * The layout shortcuts (#472), all with Alt alone (never Ctrl: the browser takes Ctrl+digit for its tabs; never a bare
+ * letter: the keys play). Alt+1, Alt+2, Alt+3 show the main views in the registry's order (Arrangement, Grid, Mixer),
+ * by the digit row's position; Alt+M, the key that types M, maximises the bottom panel or gives it back its size. Not in a
+ * text field. Playing ignores any Alt event (`ignoreKeyEvent`), so none of these plays a note.
+ */
 export function layoutShortcut(
   event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>,
 ): { view: number } | 'panel' | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat || isTextTarget(event.target)) return null
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
   if (digit) return { view: Number(digit[1]) - 1 }
-  return event.code === PANEL_CODE ? 'panel' : null
+  return event.code === mnemonicCode('M') ? 'panel' : null
 }
 
 /**
- * The device browser (#190): Alt+B, by position. Alt alone (never a bare letter: B plays no note, but the rule is the
+ * The device browser (#190): Alt+B, the key that types B. Alt alone (never a bare letter: B plays no note, but the rule is the
  * same for every shortcut), no repeat, nothing from a text field except the browser's own search field, where the
  * same key closes it. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const BROWSER_CODE = 'KeyB'
 export function browserShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  if (event.code !== BROWSER_CODE || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false
+  if (event.code !== mnemonicCode('B') || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false
   const target = event.target as HTMLElement | null
   return !isTextTarget(target) || (typeof target?.closest === 'function' && target.closest('[data-browser-search]') !== null)
 }
 
 /**
- * Tap tempo (#195): Alt+T, by position. Alt alone (never a bare letter: T plays a note), no repeat (a held key is one tap),
+ * Tap tempo (#195): Alt+T, the key that types T. Alt alone (never a bare letter: T plays a note), no repeat (a held key is one tap),
  * nothing from a text field. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const TAP_CODE = 'KeyT'
 export function tapShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
   return isTapChord(event) && !event.repeat && !isTextTarget(event.target)
 }
 
 /** The tap chord itself, repeats and text fields included: what a series of taps must not mistake for another key. */
 export function isTapChord(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
-  return event.code === TAP_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  return event.code === mnemonicCode('T') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
 }

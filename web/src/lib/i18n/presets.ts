@@ -9,6 +9,9 @@ import { defineFeature } from './feature'
 export const presets = defineFeature(
   {
     'presets.none': 'No preset',
+    'presets.pick': 'Choose a preset of {name}',
+    'presets.whereShort.project': 'Project',
+    'presets.whereShort.library': 'Library',
     'presets.previous': 'Previous preset of {name}',
     'presets.next': 'Next preset of {name}',
     'presets.modified': 'Modified: the settings differ from the preset',
@@ -29,6 +32,9 @@ export const presets = defineFeature(
   },
   {
     'presets.none': 'Aucun preset',
+    'presets.pick': 'Choisir un preset de {name}',
+    'presets.whereShort.project': 'Projet',
+    'presets.whereShort.library': 'Bibliothèque',
     'presets.previous': 'Preset précédent de {name}',
     'presets.next': 'Preset suivant de {name}',
     'presets.modified': 'Modifié : les réglages diffèrent du preset',

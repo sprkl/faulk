@@ -40,11 +40,11 @@ pub use ids::{
 };
 pub use model::*;
 pub use order::OrderKey;
-pub use scale::{Scale, ScaleKind, ScaleMode};
+pub use scale::{Scale, ScaleKind, ScaleMode, step_degrees};
 pub use serde_util::Rgb;
 pub use session::{
-    InputGrid, MAX_EXPORT_NAME_CHARS, RecordSettings, SessionState, SnapSetting, SnapSettings,
-    is_export_name,
+    ExportRange, ExportRangeKind, InputGrid, LaneOwner, MAX_EXPORT_NAME_CHARS, RecordSettings,
+    SessionState, SnapSetting, SnapSettings, is_export_name,
 };
 pub use slots::{EngineSlots, SlotTable, Take, TrackSlots};
 pub use validate::{Violation, ViolationKind};

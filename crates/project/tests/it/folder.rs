@@ -796,7 +796,14 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
         midi_input: Some("Keys".into()),
         armed: [t.clone()].into(),
         monitor: [gone.clone()].into(),
-        folded: [t.clone(), gone].into(),
+        folded: [t.clone(), gone.clone()].into(),
+        lanes_open: [
+            LaneOwner::Track(t.clone()),
+            LaneOwner::Track(gone.clone()),
+            LaneOwner::Master,
+        ]
+        .into(),
+        lanes_closed: [LaneOwner::Track(t.clone()), LaneOwner::Track(gone.clone())].into(),
         record: project::RecordSettings {
             offset_ms: -12,
             replace: true,
@@ -808,6 +815,13 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
             piano_roll: project::SnapSetting::EighthTriplet,
         },
         export_name: Some("Ricochet - sans lead".into()),
+        export_name_before: Some("Ricochet".into()),
+        export_bars_name: Some("essai".into()),
+        export_range: Some(project::ExportRange {
+            region: project::ExportRangeKind::Bars,
+            from_bar: Some(29),
+            to_bar: Some(32),
+        }),
     };
     assert!(save_session(&mut fs, &session).unwrap());
     assert!(
@@ -824,6 +838,50 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.midi_input.as_deref(), Some("Keys"));
     assert_eq!(loaded.snap, session.snap);
     assert_eq!(loaded.export_name.as_deref(), Some("Ricochet - sans lead"));
+    assert_eq!(loaded.export_name_before.as_deref(), Some("Ricochet"));
+    assert_eq!(loaded.export_bars_name.as_deref(), Some("essai"));
+    assert_eq!(loaded.export_range, session.export_range);
+    // The open lanes (#1114): the owners the project still has come back, a track that is gone does not.
+    assert_eq!(
+        loaded.lanes_open,
+        [LaneOwner::Track(t.clone()), LaneOwner::Master].into()
+    );
+    assert_eq!(loaded.lanes_closed, [LaneOwner::Track(t.clone())].into());
+
+    // A session written before them has none; a value that is not an owner is dropped and the rest stays.
+    let mut plain = serde_json::to_value(SessionState::default()).unwrap();
+    assert!(plain.get("lanes_open").is_none() && plain.get("lanes_closed").is_none());
+    plain["lanes_open"] = serde_json::json!(["master", "elsewhere", 3, {"track": 7}, {"track": t}]);
+    plain["lanes_closed"] = serde_json::json!("master");
+    let read: SessionState = serde_json::from_value(plain).unwrap();
+    assert_eq!(
+        read.lanes_open,
+        [LaneOwner::Master, LaneOwner::Track(t.clone())].into()
+    );
+    assert!(read.lanes_closed.is_empty());
+
+    // An export range that is not one (#1083) is none, and the rest of the session is kept.
+    for (range, kept) in [
+        (r#"{"region":"song"}"#, true),
+        (r#"{"region":"bars","from_bar":2,"to_bar":2}"#, true),
+        (r#"{"region":"bars","from_bar":3,"to_bar":2}"#, false),
+        (r#"{"region":"bars","from_bar":0,"to_bar":2}"#, false),
+        (r#"{"region":"bars"}"#, false),
+        (r#"{"region":"song","from_bar":1,"to_bar":2}"#, false),
+        (r#"{"region":"a-later-one"}"#, false),
+        (r#"{"region":"loop","extra":1}"#, false),
+        ("3", false),
+        ("null", false),
+    ] {
+        let text = format!(
+            r#"{{"selected_track": null, "solo": ["{t}"], "midi_input": "Keys", "export_range": {range}}}"#
+        );
+        fs.insert(".faulk/session.json", text.as_bytes());
+        let (s, how) = load_session(&fs, &project);
+        assert_eq!(how, SessionLoad::Loaded, "{range}");
+        assert_eq!(s.solo, [t.clone()].into(), "{range}");
+        assert_eq!(s.export_range.is_some(), kept, "{range}");
+    }
 
     // An export name that is not a name (#1078) is none, and the rest of the session is kept;
     // a session written before the field has none.

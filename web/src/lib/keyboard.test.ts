@@ -14,15 +14,19 @@ import {
   playsNote,
   generateShortcut,
   placementShortcut,
+  selectBarShortcut,
+  selectChordShortcut,
   gotoShortcut,
   lengthenShortcut,
   paletteShortcut,
   repeatShortcut,
+  rowHeightShortcut,
   saveShortcut,
   spaceTogglesTransport,
   trackFocusOrigin,
 } from './keyboard'
-import { arrangementShortcut, isPlainButton, isTapChord, layoutShortcut, tapShortcut } from './keyboard'
+import { bindMnemonicKeys, browserShortcut, mnemonicCode, MNEMONIC_LETTERS } from './keyboard'
+import { arrangementShortcut, isPlainButton, isTapChord, layoutShortcut, measureShortcut, tapShortcut } from './keyboard'
 
 describe('the tap tempo key (#195)', () => {
   const alt = { code: 'KeyT', altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null }
@@ -437,10 +441,12 @@ describe('playing and shortcuts never meet (UI-3)', () => {
     expect(handlers).toEqual({
       'lib/keyboard.ts': ['Space'], // trackFocusOrigin only notes that a key was pressed; it triggers nothing
       'lib/components/ColorPicker.svelte': ['End', 'Escape', 'Home', 'Home', 'Tab'], // the palette's grid of a popup, like a menu: it reads no letter; arrows, Home, End, Escape and Tab only
+      // the on-screen piano's keys (#1103), push buttons: Space and Enter hold the note, the arrows, Home and End move between keys
+      'lib/components/PianoStrip.svelte': ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Enter', 'Enter', 'Home', 'Space', 'Space'],
       'lib/components/Slider.svelte': ['Enter'], // opens the value field (#365)
       'lib/journey/live/index.ts': [], // the Journey page's seek slider (not the DAW): arrows, Page keys, Home and End through seekByKey (live/time.ts), no letter
       'lib/components/ValueField.svelte': ['Enter', 'Escape'],
-      'lib/components/ContextMenu.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Escape', 'Home', 'Tab'], // the shared menu (#524): arrows, Home, End, Escape and Tab; no letter
+      'lib/components/ContextMenu.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Escape', 'Home', 'Space', 'Tab'], // the shared menu (#524): arrows, Home, End, Escape and Tab; a letter only in a list that asks for the letter search (#1099), never a bare shortcut
       'lib/continuous.ts': ['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'Backspace', 'Delete', 'End', 'Home', 'PageDown', 'PageUp'],
       'lib/components/timegrid/TimeGrid.svelte': ['+', '-', '=', 'ArrowLeft', 'ArrowRight', 'Home', '_'],
       'views/arrangement/ArrangementView.svelte': [
@@ -469,13 +475,16 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'Enter',
         'Enter',
         'Enter',
+        'Enter',
+        'Escape',
         'Escape',
         'Escape',
         'Escape',
         'F2',
+        'F2',
         'Home',
         'Home',
-      ], // the ruler's items walk by arrows, Home and End (#1060); a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473), Escape cancels its drag (#194); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990)
+      ], // the ruler's items walk by arrows, Home and End (#1060); a section marker: F2 renames, Delete removes, Alt+arrows move it (#554), the name field takes Enter and Escape (#473), Escape cancels its drag (#194); Shift+Enter on the free cursor puts the playhead there (#554); a key change or a time-signature change on the ruler: Alt+arrows move it by a bar, Delete removes it (#953, #990); F2 on a time-signature change opens its signature field, which takes Enter and Escape (#1084)
       'views/browser/BrowserPanel.svelte': ['ArrowDown', 'ArrowUp', 'Enter', 'Escape'], // the search field: the arrows move the highlighted row, Enter inserts it, Escape clears then closes; a text field keeps every other key
       'views/arrangement/LaneHeader.svelte': ['Enter', 'Enter', 'Escape', 'F2'], // the rename field and F2 on the row (#625); the row's other keys are in lane-keys.ts (digits, signs, Enter, the height handle's arrows): no letter
       'views/clips/AudioLoop.svelte': ['Enter', 'Escape'], // the loop's bounds (#1008): Enter sends them, Escape drops what is typed; only with the focus in a bound's field
@@ -505,9 +514,12 @@ describe('playing and shortcuts never meet (UI-3)', () => {
       'views/piano-roll/PianoRollView.svelte': [
         'ArrowDown',
         'ArrowDown',
+        'ArrowDown',
         'ArrowLeft',
         'ArrowLeft',
         'ArrowRight',
+        'ArrowUp',
+        'ArrowUp',
         'ArrowUp',
         'ArrowUp',
         'ArrowUp',
@@ -524,14 +536,14 @@ describe('playing and shortcuts never meet (UI-3)', () => {
         'PageDown',
         'PageUp',
         'Space',
-      ], // Page Up and Down: the selection's velocity (#494); Space on a note selects it (#771); Backspace ahead of the stage in step entry (#882), no letter
+      ], // Page Up and Down: the selection's velocity (#494); Space on a note selects it (#771); Ctrl+Alt+Up and Down: a degree of the scale (#1096); Backspace ahead of the stage in step entry (#882), no letter
       'views/piano-roll/NoteInspector.svelte': ['Enter', 'Escape'], // the fields of the selected notes (#192): Enter applies and goes back to the notes, Escape drops the text; every other key stays in the field
       'views/piano-roll/EuclideanPanel.svelte': ['Enter', 'Escape'], // the euclidean generator's fields (#694): Enter places, Escape closes; every other key stays in the field
       'views/shell/BottomPanel.svelte': ['ArrowDown', 'ArrowUp', 'End', 'Enter', 'Home'],
       'views/shell/CommandPalette.svelte': ['ArrowDown', 'ArrowUp', 'Enter'], // the search field drives the result list (#108)
       'views/shell/EngineDialog.svelte': ['Enter'], // the recording offset's field (#470)
       'views/shell/ExportDialog.svelte': ['Escape'],
-      'views/shell/LevelPanel.svelte': ['Escape'], // closes the level panel (#201)
+      'views/shell/LevelPanel.svelte': ['Enter', 'Escape'], // Escape closes the level panel (#201); Enter in a bar field measures (#1087)
       'views/shell/ProjectMenu.svelte': ['Enter', 'Enter', 'Escape', 'Escape', 'F2'], // the name's field (#627): Enter and Escape; F2 on the name
       'views/shell/Shell.svelte': [],
       'views/tracks/TrackInspector.svelte': ['Enter', 'Enter', 'Escape', 'Escape', 'F2'],
@@ -706,6 +718,9 @@ describe('arrangementShortcut (#473)', () => {
   it('reads Alt+L, Alt+Shift+L, Alt+Period and Alt+Comma (#198), and no other Alt+Shift key', () => {
     expect(arrangementShortcut(key('KeyL'))).toBe('fold')
     expect(arrangementShortcut(key('KeyL', { shiftKey: true }))).toBe('foldAll')
+    expect(arrangementShortcut(key('KeyA', { shiftKey: true }))).toBe('foldLanes')
+    expect(arrangementShortcut(key('KeyA'))).toBeNull()
+    expect(arrangementShortcut(key('KeyA', { shiftKey: true, ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('Period'))).toBe('taller')
     expect(arrangementShortcut(key('Comma'))).toBe('shorter')
     expect(arrangementShortcut(key('Period', { shiftKey: true }))).toBeNull()
@@ -714,11 +729,14 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyL', { ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('KeyL', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
   })
-  it('reads Alt+Shift+M as "Measure level" (#201), and Alt+M not (the bottom panel)', () => {
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true }))).toBe('measure')
-    expect(arrangementShortcut(key('KeyM'))).toBeNull()
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true, ctrlKey: true }))).toBeNull()
-    expect(arrangementShortcut(key('KeyM', { shiftKey: true, target: { closest: () => ({}) } }))).toBeNull()
+  it('reads Alt+Shift+M as "Measure level" in every view (#201, #1087), and Alt+M not (the bottom panel)', () => {
+    expect(measureShortcut(key('KeyM', { shiftKey: true }))).toBe(true)
+    expect(measureShortcut(key('KeyM'))).toBe(false)
+    expect(measureShortcut(key('KeyM', { shiftKey: true, ctrlKey: true }))).toBe(false)
+    expect(measureShortcut(key('KeyM', { shiftKey: true, altKey: false }))).toBe(false)
+    expect(measureShortcut(key('KeyL', { shiftKey: true }))).toBe(false)
+    // The arrangement's keys no longer own it: the level panel does.
+    expect(arrangementShortcut(key('KeyM', { shiftKey: true }))).toBeNull()
   })
 })
 
@@ -789,5 +807,176 @@ describe('placementShortcut (#944)', () => {
   })
   it('leaves a text field alone', () => {
     expect(placementShortcut(press({ target: document.createElement('input') }))).toBe(false)
+  })
+})
+
+describe('selecting notes by time (#1098)', () => {
+  const press = (code: string, over: object = {}) => ({
+    code,
+    altKey: true,
+    ctrlKey: false,
+    metaKey: false,
+    shiftKey: false,
+    repeat: false,
+    target: null,
+    ...over,
+  })
+  it('takes the bar on Alt+R and the chord on Alt+C by position, alone, without repeat', () => {
+    expect(selectBarShortcut(press('KeyR'))).toBe(true)
+    expect(selectChordShortcut(press('KeyC'))).toBe(true)
+    expect(selectBarShortcut(press('KeyC'))).toBe(false)
+    expect(selectChordShortcut(press('KeyR'))).toBe(false)
+    for (const over of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { repeat: true }]) {
+      expect(selectBarShortcut(press('KeyR', over)), JSON.stringify(over)).toBe(false)
+      expect(selectChordShortcut(press('KeyC', over)), JSON.stringify(over)).toBe(false)
+    }
+  })
+  it('leaves a text field alone', () => {
+    expect(selectBarShortcut(press('KeyR', { target: document.createElement('input') }))).toBe(false)
+    expect(selectChordShortcut(press('KeyC', { target: document.createElement('textarea') }))).toBe(false)
+  })
+})
+
+describe('the lettered Alt shortcuts follow the character of the layout (#1090)', () => {
+  // The positions an AZERTY keyboard changes among the letters and Semicolon, as `getLayoutMap()` reports them.
+  const azerty = new Map([
+    ['KeyQ', 'a'],
+    ['KeyA', 'q'],
+    ['KeyW', 'z'],
+    ['KeyZ', 'w'],
+    ['KeyM', ','],
+    ['Semicolon', 'm'],
+    ['Comma', ';'],
+    ['Period', ':'],
+    ...'bcdefghijklnoprstuvxy'.split('').map((c) => [`Key${c.toUpperCase()}`, c] as [string, string]),
+  ])
+  const key = (code: string, mods: Record<string, unknown> = {}) =>
+    ({ code, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null, ...mods }) as unknown as KeyboardEvent
+  afterEach(() => bindMnemonicKeys(null))
+
+  it('keeps the QWERTY positions without a layout map', () => {
+    bindMnemonicKeys(null)
+    for (const letter of MNEMONIC_LETTERS) expect(mnemonicCode(letter)).toBe(`Key${letter}`)
+    expect(measureShortcut(key('KeyM', { shiftKey: true }))).toBe(true)
+  })
+
+  it('binds Measure, the panel and Show all to the keys that type M and Z on AZERTY', () => {
+    bindMnemonicKeys(azerty)
+    expect(mnemonicCode('M')).toBe('Semicolon')
+    expect(mnemonicCode('Z')).toBe('KeyW')
+    expect(mnemonicCode('A')).toBe('KeyQ')
+    expect(measureShortcut(key('Semicolon', { shiftKey: true }))).toBe(true)
+    expect(measureShortcut(key('KeyM', { shiftKey: true }))).toBe(false) // the key marked "," on AZERTY
+    expect(layoutShortcut(key('Semicolon'))).toBe('panel')
+    expect(layoutShortcut(key('KeyM'))).toBeNull()
+    expect(arrangementShortcut(key('KeyW'))).toBe('fitSong')
+    expect(arrangementShortcut(key('KeyZ'))).toBeNull() // the key marked W
+    expect(arrangementShortcut(key('KeyQ', { shiftKey: true }))).toBe('foldLanes')
+    expect(browserShortcut(key('KeyB'))).toBe(true)
+  })
+
+  it('keeps Period and Comma by position, whatever the layout puts there', () => {
+    bindMnemonicKeys(new Map([...azerty, ['Comma', 'k'], ['KeyK', ';']]))
+    expect(mnemonicCode('K')).toBe('KeyK') // a reserved position is never taken
+    expect(arrangementShortcut(key('Comma'))).toBe('shorter')
+    expect(arrangementShortcut(key('Period'))).toBe('taller')
+  })
+
+  it('goes back to the positions when a letter is missing, given twice, or two letters would share a key', () => {
+    bindMnemonicKeys(new Map([['KeyW', 'm']]))
+    expect(mnemonicCode('M')).toBe('KeyW')
+    expect(mnemonicCode('Z')).toBe('KeyZ')
+    bindMnemonicKeys(
+      new Map([
+        ['KeyM', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // a letter given twice
+    expect(mnemonicCode('M')).toBe('KeyM')
+    bindMnemonicKeys(
+      new Map([
+        ['Quote', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // given twice, neither on its own position
+    expect(mnemonicCode('M')).toBe('KeyM')
+    bindMnemonicKeys(new Map([['KeyZ', 'm']])) // M on Z's key, and Z nowhere: Z falls back to KeyZ, which M took
+    expect(MNEMONIC_LETTERS.map(mnemonicCode)).toEqual(MNEMONIC_LETTERS.map((l) => `Key${l}`))
+    bindMnemonicKeys(new Map([['KeyQ', 'm']]))
+    expect(mnemonicCode('M')).toBe('KeyQ')
+    bindMnemonicKeys(new Map()) // a layout with no Latin letter (Cyrillic, Greek)
+    expect(mnemonicCode('M')).toBe('KeyM')
+  })
+
+  it('never takes the bracket keys of step entry (velocity and length, #1127)', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['BracketLeft', 'm'],
+        ['BracketRight', 'z'],
+      ]),
+    )
+    expect(mnemonicCode('M')).toBe('KeyM')
+    expect(mnemonicCode('Z')).toBe('KeyZ')
+  })
+  it('never gives two lettered shortcuts the same key', () => {
+    for (const layout of [
+      azerty,
+      new Map([
+        ['KeyA', 'b'],
+        ['KeyB', 'a'],
+      ]),
+      null,
+    ]) {
+      bindMnemonicKeys(layout)
+      expect(new Set(MNEMONIC_LETTERS.map(mnemonicCode)).size).toBe(MNEMONIC_LETTERS.length)
+    }
+  })
+})
+
+describe('the piano roll row height keys (#1102)', () => {
+  const key = (code: string, mods: Record<string, unknown> = {}) =>
+    ({ code, altKey: true, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, target: null, ...mods }) as unknown as KeyboardEvent
+  afterEach(() => bindMnemonicKeys(null))
+
+  it('makes the rows taller on Alt+Equal and shorter on Alt+Minus, by position', () => {
+    expect(rowHeightShortcut(key('Equal'))).toBe(1)
+    expect(rowHeightShortcut(key('Minus'))).toBe(-1)
+    // A held key goes on, as the track height's does.
+    expect(rowHeightShortcut(key('Equal', { repeat: true }))).toBe(1)
+  })
+
+  it('wants Alt alone, and reads nothing else', () => {
+    for (const mods of [{ altKey: false }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      expect(rowHeightShortcut(key('Equal', mods)), JSON.stringify(mods)).toBeNull()
+      expect(rowHeightShortcut(key('Minus', mods)), JSON.stringify(mods)).toBeNull()
+    }
+    for (const code of ['KeyM', 'Period', 'Comma', 'BracketLeft', 'Digit1', 'NumpadAdd']) expect(rowHeightShortcut(key(code)), code).toBeNull()
+  })
+
+  it('does nothing in a text field', () => {
+    const field = document.createElement('input')
+    field.type = 'text'
+    expect(rowHeightShortcut(key('Equal', { target: field }))).toBeNull()
+  })
+
+  it('is never a lettered shortcut: a letter a layout puts on those keys keeps its position', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['Minus', 'm'],
+        ['Equal', 'z'],
+      ]),
+    )
+    expect(mnemonicCode('M')).toBe('KeyM')
+    expect(mnemonicCode('Z')).toBe('KeyZ')
+  })
+
+  it('shares no key with the arrangement or the layout shortcuts', () => {
+    for (const code of ['Equal', 'Minus']) {
+      expect(arrangementShortcut(key(code)), code).toBeNull()
+      expect(layoutShortcut(key(code)), code).toBeNull()
+      expect(generateShortcut(key(code)), code).toBe(false)
+      expect(placementShortcut(key(code)), code).toBe(false)
+      expect(selectBarShortcut(key(code)), code).toBe(false)
+    }
   })
 })

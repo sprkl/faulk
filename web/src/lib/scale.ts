@@ -43,6 +43,12 @@ export function scaleShort(scale: Scale | null | undefined, t: T): string {
   return t(`scale.short.${scale.mode}`, { root: rootName(scale.root, t) })
 }
 
+/** The mark of a key change on the ruler (#1084): the tonic and an abbreviated mode, "E♭ maj", "A min", "D dor" ("Mi♭ maj", "La min", "Ré dor"); the full name goes in its tooltip. */
+export function scaleMark(scale: Scale | null | undefined, t: T): string {
+  if (!scale) return t('scale.noneShort')
+  return t(`scale.mark.${scale.mode}`, { root: rootName(scale.root, t) })
+}
+
 /** A root's name, "F", "Fa". */
 export const rootLabel = rootName
 
@@ -94,4 +100,41 @@ export function keyOwner(project: Keys | null | undefined, tick: number): { tick
 /** The key and scale in force at `tick`: the last key change at or before it, else the starting key. `null` is no scale. */
 export function scaleAt(project: Keys | null | undefined, tick: number): Scale | null {
   return keyOwner(project, tick).scale
+}
+
+const scaleNotes = new Map<string, readonly number[]>()
+
+/** The MIDI pitches (0 to 127) whose pitch class is in the scale, rising; cached by key. */
+function notesOf(scale: Scale): readonly number[] {
+  const id = `${scale.root}:${scale.mode}`
+  let notes = scaleNotes.get(id)
+  if (!notes) {
+    const classes = pitchClasses(scale)
+    notes = Array.from({ length: 128 }, (_, p) => p).filter((p) => classes?.has(p % 12))
+    scaleNotes.set(id, notes)
+  }
+  return notes
+}
+
+/** Whether a MIDI pitch is a note of the scale (no scale: every note is). */
+export function inScale(scale: Scale | null | undefined, pitch: number): boolean {
+  return !scale || (pitchClasses(scale)?.has(((pitch % 12) + 12) % 12) ?? true)
+}
+
+/**
+ * Where `degrees` steps of the scale take a pitch (#1096), or `null` when the result leaves 0 to 127 (the command refuses the
+ * whole batch, nothing is clamped). The same rule as `project::step_degrees`: a note of the scale goes to the scale note that
+ * many places along; a note out of it keeps its distance below the nearest scale note above it (above the last one, past the
+ * top) and is not snapped to the scale (it may land on a scale note); with no scale a degree is a semitone.
+ */
+export function stepDegrees(scale: Scale | null | undefined, pitch: number, degrees: number): number | null {
+  const inRange = (p: number) => (p >= 0 && p <= 127 ? p : null)
+  if (!scale) return inRange(pitch + degrees)
+  const notes = notesOf(scale)
+  if (notes.length === 0) return null
+  const above = notes.findIndex((p) => p >= pitch)
+  const index = above < 0 ? notes.length - 1 : above
+  const offset = pitch - notes[index]!
+  const landed = notes[index + degrees]
+  return landed === undefined ? null : inRange(landed + offset)
 }

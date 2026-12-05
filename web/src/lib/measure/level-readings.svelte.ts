@@ -40,6 +40,8 @@ export interface LevelReadingsDeps {
   ready(): boolean
   /** The names of the tracks muted and soloed now. */
   mixState(): { muted: string[]; soloed: string[] }
+  /** What the default range is made of: the meter, the loop region and the song's end (ticks); `null` without a project. */
+  context?(): { meter: Meterish; loop: TickRange | null; songEnd: number } | null
 }
 
 /** A range of ticks, its end excluded. */
@@ -96,10 +98,70 @@ export class LevelReadings {
   /** Why the last measure gave nothing; cleared by the next one. */
   failure = $state<MessageKey | null>(null)
 
+  /** The time selection of the arrangement (it shows one), which the fields follow until they are edited (#1087). */
+  selection = $state.raw<TickRange | null>(null)
+  /** What the user typed in the two fields (text, as typed); `null` while they follow the selection, the loop or the song. */
+  edited = $state<{ from: string; to: string } | null>(null)
+
   private nextId = 1
   private controller: AbortController | null = null
 
   constructor(private readonly deps: LevelReadingsDeps) {}
+
+  /** The bars of the selection, else the loop, else the song (`measureRange`); bar 1 without a project. */
+  get suggested(): { fromBar: number; toBar: number } {
+    const context = this.deps.context?.()
+    return context ? measureRange(context.meter, this.selection, context.loop, context.songEnd) : { fromBar: 1, toBar: 1 }
+  }
+
+  /** The text of the "from bar" field: what was typed, else the suggestion. */
+  get fromText(): string {
+    return this.edited?.from ?? String(this.suggested.fromBar)
+  }
+
+  /** The text of the "to bar" field. */
+  get toText(): string {
+    return this.edited?.to ?? String(this.suggested.toBar)
+  }
+
+  setFrom(text: string) {
+    this.edited = { from: text, to: this.toText }
+  }
+
+  setTo(text: string) {
+    this.edited = { from: this.fromText, to: text }
+  }
+
+  /** The arrangement's time selection changed: a newer choice than what was typed, the fields follow it again. */
+  select(selection: TickRange | null) {
+    if (selection?.start === this.selection?.start && selection?.end === this.selection?.end) return
+    this.selection = selection
+    this.edited = null
+  }
+
+  /** The arrangement is not shown any more: its selection is no one's. What was typed stays, for the mixer's measure. */
+  release() {
+    this.selection = null
+  }
+
+  /** The bars of the fields, or `null` when they are not whole bars from 1 with the last one not before the first. */
+  get chosen(): { fromBar: number; toBar: number } | null {
+    const parse = (text: string) => (/^\d+$/.test(text.trim()) ? Number(text.trim()) : NaN)
+    const fromBar = parse(this.fromText)
+    const toBar = parse(this.toText)
+    return Number.isSafeInteger(fromBar) && Number.isSafeInteger(toBar) && fromBar >= 1 && toBar >= fromBar ? { fromBar, toBar } : null
+  }
+
+  /** "Measure level" (the key, the menu, the palette, the panel's button): the bars of the fields, or what is wrong with them. */
+  measureChosen(): Promise<void> {
+    const chosen = this.chosen
+    if (!chosen) {
+      this.open = true
+      this.failure = 'measure.badBars'
+      return Promise.resolve()
+    }
+    return this.measure(chosen.fromBar, chosen.toBar)
+  }
 
   /**
    * Measures bars `fromBar` to `toBar` (both counted from 1, the last one included) and shows the panel. Ignored while a

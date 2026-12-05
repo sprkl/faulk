@@ -6,13 +6,24 @@
    */
   import { goto } from '$app/navigation'
   import { onMount, untrack } from 'svelte'
+  import { layoutLanesAdopter } from '../../lib/lanes-view'
+  import { MASTER } from '../../lib/stores/automated.svelte'
   import { layoutSnapAdopter } from '../../lib/snap'
   import { watchLocalAccess } from '../../lib/engine/local-access'
   import { isMenuKey, menuPointOf, unhandledContextMenu } from '../../lib/context-menu'
-  import { browserShortcut, gotoShortcut, historyShortcut, isTextTarget, layoutShortcut, paletteShortcut, saveShortcut } from '../../lib/keyboard'
+  import {
+    bindMnemonicKeys,
+    browserShortcut,
+    gotoShortcut,
+    historyShortcut,
+    isTextTarget,
+    layoutShortcut,
+    paletteShortcut,
+    saveShortcut,
+  } from '../../lib/keyboard'
   import { takeOpenLink } from '../../lib/open-link'
   import { isPairHash } from '../../lib/pair-link'
-  import { helpShortcut, readKeyLayout } from '../../lib/shortcuts'
+  import { helpShortcut, layoutReader, readKeyLayout } from '../../lib/shortcuts'
   import { save as saveCommand, saveAs as saveAsCommand } from '../../lib/project-commands'
   import { runHistory } from '../../lib/history-said'
   import { createStores, provideStores, type Stores } from '../../lib/stores'
@@ -27,6 +38,7 @@
   import GoToDialog from './GoToDialog.svelte'
   import LevelPanel from './LevelPanel.svelte'
   import SaveAsDialog from './SaveAsDialog.svelte'
+  import { tabTitle } from '../../lib/project/tab-title'
   import ShortcutsDialog from './ShortcutsDialog.svelte'
   import StorageBanners from './StorageBanners.svelte'
   import AgentConfirm from '../confirm/AgentConfirm.svelte'
@@ -46,7 +58,7 @@
     if (ui.masterSelection !== null && ui.masterSelection !== (project.selected?.id ?? '')) ui.masterSelection = null
   })
 
-  // Each project comes back with its layout (#473): the view, the zoom and scroll, the open lanes, the lane heights.
+  // Each project comes back with its layout (#473): the view, the zoom and scroll, the lane heights (the open lanes are the session's, #1114).
   const isMainView = (id: string): id is MainViewId => viewById(id)?.place === 'main'
   $effect(() => ui.useProject(project.view?.project.id ?? null, isMainView))
   // The snapping the layout held before it was the session's (#194) becomes it. After the effect above: the layout is the project's.
@@ -61,6 +73,24 @@
         snap,
         recall: (key) => ui.recall(key),
         forget: (key) => ui.forget(key),
+        run: (command) => dispatcher.run(command, { quiet: true }),
+      }),
+    )
+  })
+
+  // The open lanes the layout held before they were the session's (#1114) become it, once. After the effects above: the layout is the project's.
+  const adoptLanes = layoutLanesAdopter()
+  $effect(() => {
+    const view = project.view
+    if (!view) return
+    const held = project.lanesOpen.length > 0 || project.lanesClosed.length > 0
+    untrack(() =>
+      adoptLanes({
+        project: view.project.id,
+        known: new Set([MASTER, ...Object.keys(view.project.tracks)]),
+        held,
+        recall: () => ui.recall<Record<string, unknown>>('arrangement'),
+        replace: (memory) => ui.remember('arrangement', memory),
         run: (command) => dispatcher.run(command, { quiet: true }),
       }),
     )
@@ -155,11 +185,20 @@
 
   // The keyboard layout names the keys that work by position (Q quantizes: the key marked A on AZERTY); read again when it changes.
   onMount(() => {
-    const read = () => void readKeyLayout().then((layout) => (ui.keyLayout = layout))
+    const reader = layoutReader(readKeyLayout, (layout) => {
+      ui.keyLayout = layout
+      bindMnemonicKeys(layout)
+    })
+    const read = () => void reader()
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)
-    return () => keyboard?.removeEventListener?.('layoutchange', read)
+    // A browser that does not send `layoutchange` (or a switch made while the page was in the background) is caught when the window gets the focus back.
+    window.addEventListener('focus', read)
+    return () => {
+      keyboard?.removeEventListener?.('layoutchange', read)
+      window.removeEventListener('focus', read)
+    }
   })
 
   onMount(() => {
@@ -295,6 +334,10 @@
   }
 </script>
 
+<svelte:head>
+  <title>{tabTitle(project.view?.project.name ?? null, storage.modified)}</title>
+</svelte:head>
+
 <svelte:window
   oncontextmenu={onContextMenu}
   onkeydown={onKeyDown}
@@ -312,7 +355,14 @@
   <AgentConfirm />
   {#if ui.contextMenu}
     {#key ui.contextMenu}
-      <ContextMenu x={ui.contextMenu.x} y={ui.contextMenu.y} items={ui.contextMenu.items} label={ui.contextMenu.label} onclose={() => ui.closeMenu()} />
+      <ContextMenu
+        x={ui.contextMenu.x}
+        y={ui.contextMenu.y}
+        items={ui.contextMenu.items}
+        label={ui.contextMenu.label}
+        typeahead={ui.contextMenu.typeahead}
+        onclose={() => ui.closeMenu()}
+      />
     {/key}
   {/if}
   <ExportDialog />
@@ -439,7 +489,7 @@
   /* The piano roll needs rows to draw in: its panel takes more of the height than the device panel. */
   .body[data-panel='piano-roll'] {
     /* In fr, not %: a percentage track resolves to its content height here and pushes the roll's lane off the screen. */
-    grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 392px), 1.2fr));
+    grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 425px), 1.2fr));
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
   .body[data-browser] {

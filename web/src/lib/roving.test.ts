@@ -63,6 +63,13 @@ describe('the roving focus over items in rows (#471)', () => {
     expect(k('Delete')).toEqual({ kind: 'delete' })
     expect(k('Backspace')).toEqual({ kind: 'delete' })
     expect(k('ArrowLeft', { ctrlKey: true })).toBeNull()
+    // Ctrl or Cmd with Alt and Up or Down: a degree of the scale (#1096); Alt alone stays the semitone, Shift is not a degree.
+    expect(k('ArrowUp', { altKey: true, ctrlKey: true })).toEqual({ kind: 'move', direction: 'up', degrees: true })
+    expect(k('ArrowDown', { altKey: true, metaKey: true })).toEqual({ kind: 'move', direction: 'down', degrees: true })
+    expect(k('ArrowUp', { altKey: true })).toEqual({ kind: 'move', direction: 'up' })
+    expect(k('ArrowUp', { altKey: true, ctrlKey: true, shiftKey: true })).toBeNull()
+    expect(k('ArrowRight', { altKey: true, ctrlKey: true })).toBeNull()
+    expect(k('ArrowUp', { ctrlKey: true })).toBeNull()
     expect(k('Enter', { shiftKey: true })).toBeNull()
     expect(k('a')).toBeNull()
   })

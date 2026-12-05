@@ -23,6 +23,7 @@ import { bloom } from './bloom'
 import { compressor } from './compressor'
 import { ceiling } from './ceiling'
 import { sluice } from './sluice'
+import { why } from './why'
 import { contour } from './contour'
 import { agentConfirm } from './confirm'
 import { echo } from './echo'
@@ -88,6 +89,7 @@ export const features = {
   compressor,
   ceiling,
   sluice,
+  why,
   trim,
   hiccup,
   bloom,

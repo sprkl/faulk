@@ -135,6 +135,20 @@ pub struct Marker {
     pub color: Option<Rgb>,
 }
 
+/// The key in force at `tick` for a starting key and key changes sorted by tick (#953; the
+/// project's own `scale_at`, for a caller that cannot borrow the whole project).
+pub fn scale_in(
+    start: Option<crate::scale::Scale>,
+    changes: &[KeyChange],
+    tick: Tick,
+) -> Option<crate::scale::Scale> {
+    let after = changes.partition_point(|c| c.tick <= tick);
+    match after.checked_sub(1) {
+        Some(i) => changes[i].scale,
+        None => start,
+    }
+}
+
 /// A key change (#953): from `tick` on (a bar start), the project is in `scale`, `None` being
 /// no scale (chromatic) like a project without one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -694,11 +708,7 @@ impl Project {
     /// The key and scale in force at `tick` (#953): the last key change at or before it, else
     /// the starting key. `None` is no scale.
     pub fn scale_at(&self, tick: Tick) -> Option<crate::scale::Scale> {
-        let after = self.key_changes.partition_point(|c| c.tick <= tick);
-        match after.checked_sub(1) {
-            Some(i) => self.key_changes[i].scale,
-            None => self.scale,
-        }
+        scale_in(self.scale, &self.key_changes, tick)
     }
 
     /// The project's tempo: the first point of the map (the only one in the MVP).

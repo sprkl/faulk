@@ -1,11 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
+import { withTargetLock } from '../../scripts/target-lock.mjs'
 import { engineUp, HELPER_PORT, watch } from './support'
 
 // AG-5 (#101): an agent builds a song from start to end. A scripted MCP client (this file) speaks to the real helper
@@ -38,23 +39,43 @@ const BAR = 3840
 
 let exe = ''
 let config = ''
+let bin = '' // the folder of the helper's copy (buildHelper)
 let helper: ChildProcess | null = null
 
-/** Builds the debug helper and gives its executable (cargo's own report of the artifact). */
+/**
+ * Builds the debug helper and gives a copy of its executable (cargo's own report of the artifact). The artifact has one
+ * path for every checkout that shares a target directory (#1115): the build and the copy are one step under the target
+ * lock, and the test runs the copy, which no other build replaces.
+ */
 function buildHelper(): string {
-  const out = spawnSync('cargo', ['build', '-p', 'helper', '--bin', 'faulk-helper', '--message-format=json-render-diagnostics'], {
-    cwd: ROOT,
-    encoding: 'utf8',
-    maxBuffer: 256 * 1024 * 1024,
-    stdio: ['ignore', 'pipe', 'inherit'],
-  })
-  if (out.status !== 0) throw new Error(`cargo build -p helper failed (${out.status})`)
-  for (const line of out.stdout.split('\n')) {
-    if (!line.startsWith('{')) continue
-    const message = JSON.parse(line) as { reason?: string; target?: { name?: string }; executable?: string | null }
-    if (message.reason === 'compiler-artifact' && message.target?.name === 'faulk-helper' && message.executable) return message.executable
-  }
-  throw new Error('cargo did not report the faulk-helper executable')
+  const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+  if (metadata.status !== 0) throw new Error(`cargo metadata failed (${metadata.status})`)
+  const targetDir = (JSON.parse(metadata.stdout) as { target_directory: string }).target_directory
+  // The tree claim makes cargo rebuild this checkout's crates when another checkout built there last (#1115).
+  return withTargetLock(
+    targetDir,
+    () => {
+      const out = spawnSync('cargo', ['build', '-p', 'helper', '--bin', 'faulk-helper', '--message-format=json-render-diagnostics'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      if (out.status !== 0) throw new Error(`cargo build -p helper failed (${out.status})`)
+      for (const line of out.stdout.split('\n')) {
+        if (!line.startsWith('{')) continue
+        const message = JSON.parse(line) as { reason?: string; target?: { name?: string }; executable?: string | null }
+        if (message.reason === 'compiler-artifact' && message.target?.name === 'faulk-helper' && message.executable) {
+          bin = mkdtempSync(join(tmpdir(), 'faulk-helper-bin-'))
+          const copy = join(bin, basename(message.executable))
+          copyFileSync(message.executable, copy)
+          return copy
+        }
+      }
+      throw new Error('cargo did not report the faulk-helper executable')
+    },
+    { tree: ROOT },
+  )
 }
 
 /** The helper's environment: its config folder, no audio output, no tray, no update feed. */
@@ -97,6 +118,8 @@ test.afterAll(() => {
   helper?.kill()
   helper = null
   if (config) rmSync(config, { recursive: true, force: true })
+  // Best effort: on Windows the killed helper may still hold its executable for a moment.
+  if (bin) rmSync(bin, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 
 /** A JSON-RPC client over the helper's MCP stdio bridge, one line per message. */

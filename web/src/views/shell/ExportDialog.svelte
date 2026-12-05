@@ -7,7 +7,7 @@
    * loud, and whether the mix was pushed into the output limiter (#402).
    */
   import type { ExportChoices } from '../../lib/export/audio-export.svelte'
-  import { LIMITER_PUSHED_DB } from '../../lib/export/audio-export.svelte'
+  import { formatDuration, LIMITER_PUSHED_DB } from '../../lib/export/audio-export.svelte'
   import { useStores } from '../../lib/stores'
 
   const { ui, audioExport: exporter } = useStores()
@@ -22,11 +22,7 @@
 
   const percent = $derived(Math.floor(exporter.fraction * 100))
   const result = $derived(exporter.result)
-  const duration = $derived.by(() => {
-    if (!result) return ''
-    const total = Math.round(result.seconds)
-    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`
-  })
+  const duration = $derived(result ? formatDuration(result.seconds) : '')
   const megabytes = $derived(result ? (result.bytes / 1e6).toFixed(1) : '')
 
   let nameField = $state<HTMLInputElement | null>(null)
@@ -72,19 +68,64 @@
           <input type="text" maxlength="100" bind:this={nameField} bind:value={exporter.choices.fileName} data-testid="export-file-name" />
           <span class="ext">.wav</span>
         </label>
+        {#if exporter.recentNames.length > 0}
+          <div class="recent" role="group" aria-label={t('export.recentNames')}>
+            {#each exporter.recentNames as name (name)}
+              <button
+                type="button"
+                class="chip"
+                aria-pressed={exporter.choices.fileName === name}
+                onclick={() => (exporter.choices.fileName = name)}
+                data-testid="export-recent-name">{name}</button
+              >
+            {/each}
+          </div>
+        {/if}
+        {#if exporter.finalName}<p class="note" data-testid="export-final-name">{t('export.finalName', { name: exporter.finalName })}</p>{/if}
+        {#if exporter.mix.soloed.length > 0}<p class="warn" role="status" data-testid="export-solo">
+            {t('export.solo', { names: exporter.mix.soloed.join(', ') })}
+          </p>{/if}
+        {#if exporter.mix.muted.length > 0}<p class="warn" role="status" data-testid="export-muted">
+            {t(exporter.mix.muted.length === 1 ? 'export.mute.one' : 'export.mute.many', {
+              count: exporter.mix.muted.length,
+              names: exporter.mix.muted.join(', '),
+            })}
+          </p>{/if}
         <fieldset>
           <legend>{t('export.range')}</legend>
           <label>
-            <input type="radio" name="export-range" value="song" bind:group={exporter.choices.region} data-testid="export-song" />
+            <input
+              type="radio"
+              name="export-range"
+              value="song"
+              checked={exporter.choices.region === 'song'}
+              onchange={() => exporter.setRegion('song')}
+              data-testid="export-song"
+            />
             {t('export.range.song')}
           </label>
           <label class:off={!exporter.hasLoop}>
-            <input type="radio" name="export-range" value="loop" bind:group={exporter.choices.region} disabled={!exporter.hasLoop} data-testid="export-loop" />
+            <input
+              type="radio"
+              name="export-range"
+              value="loop"
+              checked={exporter.choices.region === 'loop'}
+              onchange={() => exporter.setRegion('loop')}
+              disabled={!exporter.hasLoop}
+              data-testid="export-loop"
+            />
             {t(exporter.hasLoop ? 'export.range.loop' : 'export.range.noLoop')}
           </label>
           <div class="bars">
             <label>
-              <input type="radio" name="export-range" value="bars" bind:group={exporter.choices.region} data-testid="export-bars" />
+              <input
+                type="radio"
+                name="export-range"
+                value="bars"
+                checked={exporter.choices.region === 'bars'}
+                onchange={() => exporter.setRegion('bars')}
+                data-testid="export-bars"
+              />
               {t('export.range.bars')}
             </label>
             <label class="number">
@@ -94,6 +135,7 @@
                 min="1"
                 step="1"
                 bind:value={exporter.choices.fromBar}
+                oninput={() => exporter.barsChanged()}
                 disabled={exporter.choices.region !== 'bars'}
                 aria-invalid={exporter.choices.region === 'bars' && !exporter.barsValid}
                 data-testid="export-from-bar"
@@ -106,6 +148,7 @@
                 min="1"
                 step="1"
                 bind:value={exporter.choices.toBar}
+                oninput={() => exporter.barsChanged()}
                 disabled={exporter.choices.region !== 'bars'}
                 aria-invalid={exporter.choices.region === 'bars' && !exporter.barsValid}
                 data-testid="export-to-bar"
@@ -143,13 +186,22 @@
             {/each}
           </div>
         </fieldset>
+        {#if exporter.planned}<p class="note" data-testid="export-length">
+            {t('export.length', { duration: formatDuration(exporter.planned.seconds), size: (exporter.planned.bytes / 1e6).toFixed(1) })}
+          </p>{/if}
         <p class="note">{t('export.note')}</p>
         {#if exporter.inFolder}<p class="note" data-testid="export-folder-note">{t('export.inFolder')}</p>
         {:else if !exporter.canChoose}<p class="note" data-testid="export-download-note">{t('export.noChoice')}</p>{/if}
+        {#if exporter.notice}<p class="warn" role="status" data-testid="export-notice">{t(exporter.notice)}</p>{/if}
         {#if !exporter.hasContent}<p class="warn" role="status" data-testid="export-empty">{t('export.empty')}</p>{/if}
         <div class="actions">
           <button onclick={() => exporter.close()} data-testid="export-cancel">{t('export.cancel')}</button>
           <button class="primary" disabled={!exporter.canStart} onclick={() => exporter.start()} data-testid="export-start">{t('export.start')}</button>
+        </div>
+      {:else if exporter.phase === 'waiting'}
+        <p role="status" data-testid="export-status">{t('export.waiting')}</p>
+        <div class="actions">
+          <button onclick={() => exporter.cancel()} data-testid="export-abort">{t('export.cancel')}</button>
         </div>
       {:else if exporter.phase === 'picking'}
         <p role="status" data-testid="export-status">{t('export.picking')}</p>
@@ -176,6 +228,9 @@
         {#if result.reductionDb >= LIMITER_PUSHED_DB}<p class="warn" role="alert" data-testid="export-limited">
             {t('export.limited', { db: result.reductionDb.toFixed(1) })}
           </p>{/if}
+        {#if exporter.trim !== null}<div class="actions retry">
+            <button onclick={() => exporter.lowerMasterAndExport()} data-testid="export-lower-master">{t('export.lowerMaster', { db: exporter.trim })}</button>
+          </div>{/if}
         {#if result.tailCut}<p class="warn" role="status" data-testid="export-tail-cut">{t('export.tailCut')}</p>{/if}
         {#if result.missing.length > 0}<p class="warn" role="alert" data-testid="export-missing">
             {t('export.missing', { names: result.missing.join(', ') })}
@@ -256,6 +311,19 @@
     background: var(--fk-surface-2);
     color: var(--fk-text);
     font: inherit;
+  }
+  .recent {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--fk-space-1);
+    margin-bottom: var(--fk-space-3);
+  }
+  .chip[aria-pressed='true'] {
+    border-color: var(--fk-accent);
+  }
+  .retry {
+    justify-content: flex-start;
+    margin-bottom: var(--fk-space-3);
   }
   .ext {
     color: var(--fk-text-muted);

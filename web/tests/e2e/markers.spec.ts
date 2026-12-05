@@ -62,16 +62,26 @@ test('section markers: added, named, jumped to by keys, renamed and deleted, all
   // Alt+K adds one at the playhead's bar.
   await page.keyboard.press('Alt+K')
   await expect.poll(() => markerNames(page)).toEqual(['Section 1@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
+  await expect(page.getByTestId('arr-said')).toHaveText(/^Marker Section 2 placed at bar 9/)
 
   // Double-click renames in place; Delete removes; undo brings it back. The whole song first: every marker in sight.
   await page.getByTestId('arr-fit-song').click()
   await page.getByTestId('arr-marker').filter({ hasText: 'Section 1' }).dblclick()
+  // A click inside the field puts the caret there: it does not reach the stage, which would move the playhead.
+  // The double-click's own clicks put the playhead on the marker (bar 1) first.
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', '0')
+  // Park the playhead at bar 9, far from the field, so that a press that reached the stage would move it.
+  await run(page, { type: 'transport.seek', tick: 8 * 3840 })
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', String(8 * 3840))
+  await page.getByTestId('arr-marker-field').click()
+  await expect(page.getByTestId('arrangement')).toHaveAttribute('data-position', String(8 * 3840))
   await page.getByTestId('arr-marker-field').fill('Intro')
   await page.keyboard.press('Enter')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
   await page.getByTestId('arr-marker').filter({ hasText: 'Section 2' }).focus()
   await page.keyboard.press('Delete')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Chorus@17'])
+  await expect(page.getByTestId('arr-said')).toHaveText(/^Marker Section 2 deleted/)
   await page.keyboard.press('Control+z')
   await expect.poll(() => markerNames(page)).toEqual(['Intro@1', 'Verse@9', 'Section 2@9', 'Chorus@17'])
 

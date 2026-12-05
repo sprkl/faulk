@@ -8,8 +8,8 @@
    */
   import { onDestroy, tick, untrack } from 'svelte'
   import { PIANO_ROLL_GESTURES } from '../../lib/palette-gestures'
-  import { ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
-  import type { Command, Note } from '../../lib/generated/protocol'
+  import { ROLL_INSPECTOR_ROOM, ROLL_TOOLBAR_ROOM } from '../shell/panel-size'
+  import type { Command, Note, Scale } from '../../lib/generated/protocol'
   import {
     addNotes,
     auditionOff,
@@ -23,6 +23,7 @@
     setClipLength,
     setClipLoop,
     transposeNotes,
+    transposeNotesByDegrees,
     updateNotes,
   } from '../../lib/clip-commands'
   import { parseSnap, setSnap } from '../../lib/snap'
@@ -32,10 +33,46 @@
   import { clipLengthText, lengthText as gestureLength, positionText, snapText } from '../../lib/gesture-label'
   import type { MenuItem } from '../../lib/context-menu'
   import { chordText, positionKey, stepKeyParams, withShortcut } from '../../lib/shortcuts'
-  import { DEFAULT_PX_PER_TICK, ROLL_SNAP_SETTINGS, clampView, snapStep, snapTick, xToTick, zoomAt, type View } from '../../lib/components/timegrid/grid'
+  import {
+    DEFAULT_PX_PER_TICK,
+    MAX_PX_PER_TICK,
+    ROLL_SNAP_SETTINGS,
+    clampView,
+    minPxPerTick,
+    snapStep,
+    snapTick,
+    xToTick,
+    zoomAt,
+    type View,
+  } from '../../lib/components/timegrid/grid'
+  import { isScrollKey, isScrollWheel, pageTo, sideOf } from '../../lib/components/timegrid/follow'
   import { RULER_HEIGHT, type BodyFrame } from '../../lib/components/timegrid/render'
-  import { generateShortcut, isQuantizeKey, isTextTarget, noteForKey, placementShortcut, playsNote, QUANTIZE_CODE, repeatShortcut } from '../../lib/keyboard'
-  import { advanceTo, barBeat, dropLast, isStepEntryToggle, lengthenLast, stepEntryKey, type EntryStep } from './step-entry'
+  import {
+    generateShortcut,
+    isQuantizeKey,
+    isTextTarget,
+    noteForKey,
+    placementShortcut,
+    rowHeightShortcut,
+    playsNote,
+    QUANTIZE_CODE,
+    repeatShortcut,
+    selectBarShortcut,
+    selectChordShortcut,
+  } from '../../lib/keyboard'
+  import {
+    accentVelocity,
+    advanceTo,
+    barBeat,
+    beforeZoom,
+    dropLast,
+    isStepEntryToggle,
+    lengthenLast,
+    movedVelocity,
+    neighbourLength,
+    stepEntryKey,
+    type EntryStep,
+  } from './step-entry'
   import BarDialog from '../arrangement/BarDialog.svelte'
   import { defaultRepeatUntil, parseRepeatUntil, repeatCopies } from './repeat'
   import EuclideanPanel from './EuclideanPanel.svelte'
@@ -61,10 +98,12 @@
     type MidiClip,
   } from './clips'
   import { drawKeys, drawLane, drawRoll } from './draw'
+  import { fitRows, fitTime, parseRowHeight, soundsKey, stepRowHeight, wholeClip, zoomRowsAt } from './zoom'
   import { pitchClasses, scaleAt, usesFlats } from '../../lib/scale'
   import {
-    DEFAULT_ROW_HEIGHT,
     DEFAULT_VELOCITY,
+    MAX_ROW_HEIGHT,
+    MIN_ROW_HEIGHT,
     acceptable,
     DRAW_LENGTHS,
     parseDrawLength,
@@ -117,12 +156,15 @@
     sendWithRoom,
     toBoard,
     transposeChanges,
+    transposeDegreeChanges,
+    offScaleKeys,
     type QuantizeGrid,
     type Change,
     type Layout,
     type Rect,
   } from './roll'
   import { liveTick, playheadIn, settle } from './playhead'
+  import { cameBack, selectBars, startingAt, type BarPick } from './select-time'
   import Surface from './Surface.svelte'
   import { boardNotes, setBoard } from './clipboard'
 
@@ -137,7 +179,6 @@
   /** The keyboard column of a drum kit, wide enough for the names of its sounds. */
   const NAMED_KEYS_WIDTH = 96
   const LANE_HEIGHT = 56
-  const ROW = DEFAULT_ROW_HEIGHT
 
   type Tool = 'draw' | 'select'
   type Gesture =
@@ -170,6 +211,19 @@
     const classes = keyNames ? null : pitchClasses(value)
     return value && classes ? { classes, root: value.root, flats: usesFlats(value, t) } : null
   })
+  /**
+   * Where the clip's own tick 0 falls on the timeline for the placement the roll is on (#1096): its start less its head cut. A
+   * clip with no placement reads the starting key, as the command does.
+   */
+  const rollOrigin = $derived.by(() => {
+    const placed = placement ? track?.track.placements[placement.id] : null
+    if (!placed) return 0
+    return 'ticks' in placed.span ? placed.start - placed.span.ticks.offset : placed.start
+  })
+  /** The scale in force at a note's own tick (#1096: a key change inside the clip counts); none on a drum kit, whose rows are its sounds. */
+  const scaleOfNote = (n: Note): Scale | null => (keyNames ? null : scaleAt(project.view?.project, Math.max(0, rollOrigin + n.start)))
+  /** The notes out of the scale in force at their tick (#1096): hatched, counted in the status line, never moved on their own. */
+  const offScale = $derived(offScaleKeys(notes, scaleOfNote))
   /** A key's name in this roll: the drum kit's sound, else the note, with flats in a key that has them (#943). */
   const nameOf = (pitch: number): string => keyNames?.get(pitch) ?? pitchName(pitch, rollScale?.flats)
   // The notes of the clip are drawn in the track's colour; the other tracks' notes at the same time range show hollow (#470).
@@ -247,9 +301,11 @@
   const snap = $derived(project.snap.piano_roll)
   $effect(() => ui.remember('piano-roll-tool', tool))
   // Zoom and scroll of the clip come back when the panel returns to the roll (it is torn down when another tab is shown).
-  const left = ui.recall<{ clip: string | null; view: View; scrollY: number }>('piano-roll')
+  // The height of the rows is that zoom too (#1102): the roll is built again with the height it had.
+  const left = ui.recall<{ clip: string | null; view: View; scrollY: number; rowHeight?: number }>('piano-roll')
   let view = $state<View>(left?.view ?? { pxPerTick: DEFAULT_PX_PER_TICK, scrollTick: 0 })
   let scrollY = $state(left?.scrollY ?? 0)
+  let rowHeight = $state(parseRowHeight(left?.rowHeight))
   let stageW = $state(0)
   let stageH = $state(0)
   let laneH = $state(LANE_HEIGHT)
@@ -278,7 +334,7 @@
   const drawing = $derived(drawStep(snap === 'auto', step))
   /** The length of the next note written by a click or Enter (#623): the "Length" field, or with "Snap" the step and the last length. */
   const nextLength = $derived(writeLength(drawLength, lastLength, drawing, bar))
-  const layout = $derived<Layout>({ rowHeight: ROW, scrollY: clampScrollY(scrollY, stageH, { rowHeight: ROW, top: RULER_HEIGHT }), top: RULER_HEIGHT })
+  const layout = $derived<Layout>({ rowHeight, scrollY: clampScrollY(scrollY, stageH, { rowHeight, top: RULER_HEIGHT }), top: RULER_HEIGHT })
   const chosenNotes = $derived(picked.size === 0 ? [] : notes.filter((n) => picked.has(noteKey(n))))
   const chosenKeys = $derived<ReadonlySet<string>>(new Set(chosenNotes.map(noteKey)))
   // What the command palette fills its forms with (#926): the open clip and the notes selected in it.
@@ -369,6 +425,46 @@
   const onTimeline = $derived(edited?.clip.slot == null)
   const playhead = $derived(running || onTimeline ? live : lastSeen && lastSeen.clip === edited?.id ? lastSeen.at : null)
 
+  // --- following the play position (#1093): the arrangement's rule (`timegrid/follow.ts`), in the clip's own ticks ---
+  /** Whether the view follows the playhead. A hand scroll ends it; Follow or the next Play restores it. */
+  // Kept with the view: the panel is torn down when another tab is shown, and while the transport is stopped a roll built again
+  // comes back with the following and the scroll the hand left. A roll built while the transport runs follows again (the Play rule below).
+  let follow = $state(untrack(() => ui.recall<boolean>('piano-roll-follow')) !== false)
+  $effect(() => ui.remember('piano-roll-follow', follow))
+  /** The page turn onto the playhead; a loop of the clip that fits the window is shown whole, from its start. */
+  const turnPage = () => pageTo(shown, playhead, stageW, totalBars * bar, edited?.looping ?? null)
+  $effect(() => {
+    void playhead
+    // A resize turns the page only while the transport runs, or until the stage has its first width.
+    if (running || untrack(() => stageW) === 0) void stageW
+    // Not under a pointer gesture: the page would not turn beneath the hand. The next move of the head turns it.
+    if (!follow || untrack(() => gesture)) return
+    untrack(() => {
+      const next = turnPage()
+      if (next) view = next
+    })
+  })
+  // A Play follows again, as in the arrangement: a roll built while the transport runs (a Play started from another tab) too.
+  $effect(() => {
+    if (running) untrack(() => (follow = true))
+  })
+  function followAgain() {
+    follow = true
+    const next = turnPage()
+    if (next) view = next
+  }
+  /** Which edge the playhead is past while the view does not follow it: the marker's side. */
+  const edgeSide = $derived(follow ? null : sideOf(shown, playhead, stageW))
+  /** A wheel or a key that scrolls the time axis by hand; the arrows on a note or on the cursor move that, not the view. */
+  function handScroll(event: WheelEvent | KeyboardEvent) {
+    if ('key' in event) {
+      if ((event.target as Element | null)?.closest?.('[role="grid"][data-testid="roll-items"]')) return
+      if (isScrollKey(event)) follow = false
+      return
+    }
+    if (isScrollWheel(event)) follow = false
+  }
+
   /** The notes of a take being recorded on this track (#470), where this clip plays them: shown live, written at the end of the take. */
   const taking = $derived.by<Note[]>(() => {
     const played = track ? recorder.notes[track.id] : undefined
@@ -393,6 +489,7 @@
 
   let grid: ReturnType<typeof TimeGrid> | undefined = $state()
   let stage: HTMLDivElement | undefined = $state()
+  let board: HTMLDivElement | undefined = $state()
 
   /** The note whose resize handle is drawn: the hovered one, or the one being resized (as it would be). */
   const handleNow = $derived.by(() => {
@@ -438,6 +535,7 @@
       loop: loopShown,
       names: keyNames,
       scale: rollScale,
+      offScale,
       trackColor,
       others,
       taking,
@@ -446,7 +544,7 @@
 
   // The grid draws in its own frame and cannot see this state: tell it when something it draws changed.
   $effect(() => {
-    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, trackColor, others, taking, handleNow]
+    void [notes, chosenKeys, ghosts, hidden, band, layout, clipLength, loopShown, keyNames, rollScale, offScale, trackColor, others, taking, handleNow]
     grid?.invalidate()
   })
 
@@ -468,8 +566,10 @@
     openedFor = id
     untrack(() => {
       picked = new Set()
+      barPick = null
       gesture = null
-      scrollY = initialScrollY(notes, stageH, { rowHeight: ROW, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+      // Centred for the notes' area as the inspector's row leaves it (#1086): the first selection must not cover the rows that were in sight.
+      scrollY = initialScrollY(notes, Math.max(0, stageH - ROLL_INSPECTOR_ROOM), { rowHeight, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
     })
   })
 
@@ -482,7 +582,11 @@
   /** Sounds `pitch` on the edited track (or silences with `null`), one note at a time. */
   function sound(pitch: number | null, velocity = drawVelocity) {
     soundSeq++
-    if (sounding && pitch !== null && sounding.pitch === pitch) return
+    endChordSound()
+    if (sounding && pitch !== null && sounding.pitch === pitch) {
+      activePitches = new Set([sounding.pitch])
+      return
+    }
     if (sounding) run(auditionOff(sounding.track, sounding.pitch))
     sounding = null
     if (pitch !== null && track) {
@@ -491,6 +595,25 @@
       soundSince = performance.now()
     }
     activePitches = new Set(sounding ? [sounding.pitch] : [])
+  }
+
+  /** The notes that sound with `sounding` while a chord is written (#1097), on the track they went to. */
+  let chordSounding: { track: string; pitches: Set<number> } | null = null
+
+  /** Another note on top of the one sounding: the letters held together are heard as the chord they write (#1097). Silenced with the rest by `sound`. */
+  function soundAlso(pitch: number, velocity: number) {
+    if (!track || !sounding || sounding.track !== track.id || sounding.pitch === pitch || chordSounding?.pitches.has(pitch)) return
+    soundSeq++
+    run(auditionOn(track.id, pitch, velocity))
+    chordSounding ??= { track: track.id, pitches: new Set() }
+    chordSounding.pitches.add(pitch)
+    activePitches = new Set([sounding.pitch, ...chordSounding.pitches])
+  }
+
+  function endChordSound() {
+    if (!chordSounding) return
+    for (const pitch of chordSounding.pitches) run(auditionOff(chordSounding.track, pitch))
+    chordSounding = null
   }
 
   /** Lets the note go, after it has sounded long enough to be heard. */
@@ -504,7 +627,7 @@
   }
 
   onDestroy(() => {
-    ui.remember('piano-roll', { clip: openedFor, view, scrollY })
+    ui.remember('piano-roll', { clip: openedFor, view, scrollY, rowHeight })
     // The roll is gone: step entry stays armed (#916) but writes nothing, so the letters play until a roll with a clip is back.
     // Said where the page listens, as this roll no longer does.
     ui.stepWriting = false
@@ -730,6 +853,15 @@
     } else if (target === document.body && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
+    } else if (target === document.body && selectBarShortcut(event)) {
+      event.preventDefault()
+      selectBarAt(target)
+    } else if (target === document.body && selectChordShortcut(event)) {
+      event.preventDefault()
+      selectChordAt(target)
+    } else if (target === document.body && rowHeightShortcut(event) !== null) {
+      event.preventDefault()
+      if (edited) stepRows(rowHeightShortcut(event)!)
     } else if (editShortcut(event)) event.preventDefault()
   }
 
@@ -742,6 +874,10 @@
       else picked = new Set()
     } else if (editShortcut(event)) {
       // Handled by editShortcut; the key is consumed below.
+    } else if ((event.ctrlKey || event.metaKey) && event.altKey && !event.shiftKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      // Ctrl+Alt+Up and Ctrl+Alt+Down (#1096): the selection by a degree of the scale.
+      if (chosenNotes.length === 0) announce(t('pianoRoll.saidNoSelection'))
+      else transposeDegreesOf(chosenNotes, event.key === 'ArrowUp' ? 1 : -1)
     } else if (!event.ctrlKey && !event.metaKey && event.altKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
       // Alt+Up and Alt+Down (#529): the selection by a semitone, Alt+Shift by an octave; as from a note's cell or the free cursor.
       transposeChosen((event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 12 : 1))
@@ -782,6 +918,60 @@
       if (itemsHadFocus) void keepItemsFocus()
     })
   })
+  // An undo or a redo gives the notes it brings back as the selection (#1098, #253): a note has no identity but its values, so
+  // the selection of what it undid (a note moved, a note deleted) would otherwise be lost with the old values.
+  let notesSeen = untrack(() => ({ clip: edited?.id ?? null, notes }))
+  let historyHandled = untrack(() => ui.historySaid.n)
+  $effect(() => {
+    const now = notes
+    const clip = edited?.id ?? null
+    const said = ui.historySaid.n
+    untrack(() => {
+      const before = notesSeen
+      notesSeen = { clip, notes: now }
+      if (said === historyHandled) return
+      historyHandled = said
+      if (before.clip !== clip || before.notes === now) return
+      const back = cameBack(before.notes, now)
+      if (back.length === 0) return
+      picked = new Set(back.map(noteKey))
+      barPick = null
+    })
+  })
+
+  // --- selecting by time (#1098) -----------------------------------------------------------------------------------
+  /** What the last selection by bar left, so that the next press adds the following bar (see `selectBars`). */
+  let barPick: BarPick | null = null
+  /** Where a selection by time reads from: the focused note, the free cursor, else the first selected note, else the cursor. */
+  function timeAnchor(target: EventTarget | null): number {
+    const element = target instanceof Element ? target : null
+    const key = element?.closest<HTMLElement>('[data-note]')?.dataset.note
+    const focused = key !== undefined ? notes.find((n) => noteKey(n) === key) : undefined
+    if (focused) return focused.start
+    if (element?.closest('[data-cursor]') || chosenNotes.length === 0) return cursorPos.tick
+    return chosenNotes[0]!.start
+  }
+  /** Says the size of a selection by time: its count, or that nothing starts there. */
+  function saySelected(n: number, none: 'pianoRoll.saidNoNoteBar' | 'pianoRoll.saidNoNoteHere') {
+    announce(n === 0 ? t(none) : n === 1 ? t('pianoRoll.saidSelectedOne') : t('pianoRoll.saidSelectedMany', { n }))
+  }
+  /** Alt+R: the notes that start in the bar of the anchor; again, with the next bar too. */
+  function selectBarAt(target: EventTarget | null) {
+    if (!edited) return
+    const result = selectBars(notes, bar, totalBars, timeAnchor(target), picked, barPick)
+    barPick = result.pick
+    picked = new Set(result.keys)
+    saySelected(result.keys.length, 'pianoRoll.saidNoNoteBar')
+  }
+  /** Alt+C: the notes that start at the instant of the anchor, the chord. */
+  function selectChordAt(target: EventTarget | null) {
+    if (!edited) return
+    const keys = startingAt(notes, timeAnchor(target)).map(noteKey)
+    barPick = null
+    picked = new Set(keys)
+    saySelected(keys.length, 'pianoRoll.saidNoNoteHere')
+  }
+
   /** Whether the keyboard was last in the notes' grid (a focus that leaves it for another element clears it; a removed cell does not). */
   let itemsHadFocus = false
   /** An undo or a redo can take away the focused note (its key holds its values): the focus goes back to the grid's tab stop. */
@@ -819,10 +1009,12 @@
   /** Scrolls the roll until the note is in sight (#835), without moving the focus. */
   function revealNote(item: { start: number; note: Note }) {
     const rect = noteRect(item.note, shown, layout)
-    if (rect.x < 0 || rect.x > stageW - 8)
+    if (rect.x < 0 || rect.x > stageW - 8) {
+      follow = false
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, item.start - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
+    }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
-      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight, top: RULER_HEIGHT })
   }
 
   async function focusNote(key: string) {
@@ -906,10 +1098,12 @@
   async function focusCursor() {
     onCursor = true
     const rect = cursorRect
-    if (rect.x < 0 || rect.x > stageW - 8)
+    if (rect.x < 0 || rect.x > stageW - 8) {
+      follow = false
       view = clampView({ pxPerTick: shown.pxPerTick, scrollTick: Math.max(0, cursorPos.tick - (stageW / shown.pxPerTick) * 0.1) }, stageW, totalBars * bar)
+    }
     if (rect.y < RULER_HEIGHT || rect.y + rect.h > stageH)
-      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + rect.y - (RULER_HEIGHT + stageH) / 2, stageH, { rowHeight, top: RULER_HEIGHT })
     await tick()
     itemsEl?.querySelector<HTMLElement>('[data-cursor]')?.focus()
   }
@@ -1011,30 +1205,56 @@
   }
 
   /** A letter went down: its note is written at the cursor (or at the step's start while another letter is held), sounded and said. */
-  function writeStepNote(code: string) {
+  function writeStepNote(code: string, accent = false) {
     if (!edited || heldLetters.has(code)) return
     const pitch = noteForKey(code, player.octave)
     if (pitch === null) return
     if (entryFull && !chordStep) return announce(t('pianoRoll.saidStepEnd'))
     const start = chordStep?.start ?? entryHere()
-    const note = drawnNote(start, null, pitch, drawVelocity, null, nextLength, clipLength)
-    if (!note || !fits(note, clipLength) || notes.some((n) => noteKey(n) === noteKey(note))) return announce(t('pianoRoll.saidNoRoom'))
+    // Shift: the writing velocity raised by an accent, for this note only (#1097).
+    const velocity = accent ? accentVelocity(drawVelocity) : drawVelocity
+    const note = drawnNote(start, null, pitch, velocity, null, nextLength, clipLength)
+    if (!note || !fits(note, clipLength) || notes.some((n) => n.start === note.start && n.pitch === note.pitch)) return announce(t('pianoRoll.saidNoRoom'))
     run(addNotes(edited.id, [note]))
     // Nothing to say or sound when the command did not apply (a refusal the dispatcher already shows).
     if (!notes.some((n) => noteKey(n) === noteKey(note))) return
+    // The note written is the selection (#1086): the inspector can correct it at once.
+    picked = new Set([noteKey(note)])
     heldLetters.add(code)
     chordStep = chordStep
       ? { ...chordStep, length: Math.max(chordStep.length, note.length), notes: [...chordStep.notes, note] }
       : { start, length: note.length, notes: [note] }
-    sound(note.pitch, note.velocity)
+    // A chord is heard whole (#1097): the first letter sounds, the others join it until the last one is released.
+    if (chordStep && chordStep.notes.length > 1) soundAlso(note.pitch, note.velocity)
+    else sound(note.pitch, note.velocity)
     revealNote({ start: note.start, note })
-    announce(
-      t('pianoRoll.saidStepNote', {
-        pitch: nameOf(note.pitch),
-        ...place(note.start),
-        ...cursorWords(note.start + note.length),
-      }),
-    )
+    const said = t(accent ? 'pianoRoll.saidStepAccent' : 'pianoRoll.saidStepNote', {
+      pitch: nameOf(note.pitch),
+      velocity: note.velocity,
+      ...place(note.start),
+      ...cursorWords(note.start + note.length),
+    })
+    // A drum kit has no sound on this key (#1097): the note is written all the same, and that is said.
+    announce(keyNames && !keyNames.has(note.pitch) ? `${said}. ${t('pianoRoll.saidStepNoSound', { pitch: nameOf(note.pitch) })}` : said)
+  }
+
+  /** "[" and "]" (#1097): the writing velocity down or up by a step, kept in the toolbar's field and remembered; the value is said. */
+  function changeWriteVelocity(delta: number) {
+    const next = movedVelocity(drawVelocity, delta)
+    if (next === drawVelocity) return announce(t('pianoRoll.saidVelocityLimit', { n: drawVelocity }))
+    drawVelocity = next
+    ui.remember('piano-roll-draw-velocity', drawVelocity)
+    announce(t('pianoRoll.saidDrawVelocity', { n: next }))
+  }
+
+  /** Shift + "[" and "]" (#1097): the previous or next value of the "Length" list, from the length written now; the value is said. */
+  function stepDrawLength(direction: -1 | 1) {
+    const next = neighbourLength(nextLength, bar, direction)
+    if (next === null)
+      return announce(t(direction > 0 ? 'pianoRoll.saidStepLengthMax' : 'pianoRoll.saidStepLengthMin', { length: gestureLength(t, signature, nextLength) }))
+    drawLength = next
+    ui.remember('piano-roll-draw-length', drawLength)
+    announce(t('pianoRoll.saidStepLength', { length: t(`pianoRoll.drawLength.${next}`) }))
   }
 
   /** The last letter held went up (or the roll lost the keyboard): the step is complete and the cursor advances by its length. */
@@ -1052,8 +1272,8 @@
 
   function onWindowKeyUp(event: KeyboardEvent) {
     if (!heldLetters.delete(event.code)) return
+    // A letter let go while others are held leaves the chord sounding (#1097): it ends with the last one.
     if (heldLetters.size === 0) endChord()
-    else release()
   }
 
   function restStep() {
@@ -1108,12 +1328,14 @@
     const key = stepEntryKey(event)
     if (!key) return false
     if (key.kind === 'note') {
-      writeStepNote(key.code)
+      writeStepNote(key.code, key.accent)
       return true
     }
     // Another key while letters are held does nothing: the step is not complete.
     if (heldLetters.size > 0) return true
-    if (key.kind === 'rest') restStep()
+    if (key.kind === 'velocity') changeWriteVelocity(key.delta)
+    else if (key.kind === 'length') stepDrawLength(key.direction)
+    else if (key.kind === 'rest') restStep()
     else if (key.kind === 'lengthen') lengthenStep()
     else return backStep()
     return true
@@ -1121,6 +1343,12 @@
 
   /** Backspace ahead of the stage's own (it would remove the selection): in the mode, with a step written, it removes that step. */
   function onRollKeyCapture(event: KeyboardEvent) {
+    // The velocity and length keys go before the grid's zoom, which reads the character ("+" is on the key of "]" on a German layout) (#1097).
+    if (ui.stepEntry && edited && !isTextTarget(event.target) && beforeZoom(event) && playsNote(event) && stepKeyDown(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (event.code !== 'Backspace' || !ui.stepEntry || liveSteps().length === 0 || event.ctrlKey || event.metaKey || event.altKey || isTextTarget(event.target))
       return
     // A held key is no new step, but it must not fall through to "remove the selection" either.
@@ -1166,7 +1394,8 @@
       // Alt+Up and Alt+Down transpose the selection from the free cursor too (#529); Alt+Left and Alt+Right move it by the drawing step (#550).
       if (action.direction === 'up' || action.direction === 'down') {
         if (chosenNotes.length === 0) return announce(t('pianoRoll.saidNoSelection'))
-        transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
+        if (action.degrees) transposeDegreesOf(chosenNotes, action.direction === 'up' ? 1 : -1)
+        else transposeChosen((action.direction === 'up' ? 1 : -1) * (event.shiftKey ? 12 : 1))
       } else if (event.shiftKey) resizeChosen(action.direction === 'left' ? -1 : 1)
       else nudgeChosen(action.direction === 'left' ? -1 : 1)
       return
@@ -1292,6 +1521,13 @@
         // Alt+Shift+Left and Right (#623): the end of the focused note, or of each note of the selection; the focus stays on it.
         const ok = resizeChosen(action.direction === 'left' ? -1 : 1, chosen, current.note)
         const mine = ok?.find((c) => noteKey(c.from) === current.id)
+        if (mine) void focusNote(noteKey(mine.to))
+        return
+      }
+      if (action.degrees) {
+        // Ctrl+Alt+Up and Down (#1096): a degree of the scale; the focus follows the note.
+        const done = transposeDegreesOf(chosen, action.direction === 'up' ? 1 : -1, current.note)
+        const mine = done?.find((c) => noteKey(c.from) === current.id)
         if (mine) void focusNote(noteKey(mine.to))
         return
       }
@@ -1471,6 +1707,96 @@
 
   // --- wheel, toolbar ---------------------------------------------------------------------------
 
+  // --- zoom (#1102): the page's own view state, no command ---------------------------------------------
+
+  /** One step of the time axis's zoom, around the middle of the stage (the buttons' and the keys'). */
+  const ZOOM_STEP = 1.25
+  const totalTicks = $derived(totalBars * bar)
+  const timeMin = $derived(minPxPerTick(stageW, totalTicks))
+  const atZoomOut = $derived(shown.pxPerTick <= timeMin * 1.0001)
+  const atZoomIn = $derived(shown.pxPerTick >= MAX_PX_PER_TICK * 0.9999)
+  function zoomTime(direction: 1 | -1) {
+    view = zoomAt(shown, direction > 0 ? ZOOM_STEP : 1 / ZOOM_STEP, stageW / 2, stageW, totalTicks)
+  }
+
+  /** The rows by one step (the buttons, Alt+Minus and Alt+Equal), around the middle of the stage; said, with the bound when it is reached. */
+  function stepRows(direction: 1 | -1) {
+    const next = stepRowHeight(rowHeight, direction)
+    const bound = direction > 0 ? MAX_ROW_HEIGHT : MIN_ROW_HEIGHT
+    if (next !== rowHeight) setRows(next, RULER_HEIGHT + (stageH - RULER_HEIGHT) / 2)
+    announce(t(next === bound ? (direction > 0 ? 'pianoRoll.saidRowsTallest' : 'pianoRoll.saidRowsShortest') : 'pianoRoll.saidRows', { n: next }))
+  }
+  /** The rows `height` tall, the row under `anchorY` staying where it is. */
+  function setRows(height: number, anchorY: number) {
+    const next = zoomRowsAt(layout, height, anchorY, stageH)
+    rowHeight = next.rowHeight
+    scrollY = next.scrollY
+  }
+  /** "Whole clip": the clip from its start to its end; the view no longer follows the playhead, which would turn the page away. */
+  function showWholeClip() {
+    if (!edited) return
+    view = wholeClip(clipLength, stageW, totalTicks)
+    follow = false
+    announce(t('pianoRoll.saidWholeClip'))
+  }
+  /** "Fit to notes": the pitches and the time of all the notes of the clip; with none, nothing moves and it says so. */
+  function fitToNotes() {
+    if (!edited) return
+    const rows = fitRows(notes, keyNames ? [...keyNames.keys()] : [], stageH, RULER_HEIGHT)
+    if (!rows) return announce(t('pianoRoll.saidFitNone'))
+    rowHeight = rows.rowHeight
+    scrollY = rows.scrollY
+    // An empty clip on a drum kit: the sounds are framed, there is no time to frame.
+    const time = fitTime(notes, stageW, totalTicks)
+    if (time) view = time
+    follow = false
+    announce(t('pianoRoll.saidFitNotes'))
+  }
+
+  // The panel's tab bar shows the zoom while a clip is open and the roll is shown; gone with the roll.
+  $effect(() => {
+    if (!edited) return
+    ui.panelTools = viewTools
+    return () => {
+      if (ui.panelTools === viewTools) ui.panelTools = null
+    }
+  })
+
+  // The instrument of the open clip changed (#310): its keys are other rows, so the roll frames them as it does a clip it opens.
+  let soundsSeen = untrack(() => soundsKey(keyNames))
+  $effect(() => {
+    const now = soundsKey(keyNames)
+    if (now === soundsSeen) return
+    soundsSeen = now
+    untrack(() => {
+      if (stageH > 0 && openedFor === (edited?.id ?? null))
+        scrollY = initialScrollY(notes, stageH, { rowHeight, top: RULER_HEIGHT }, keyNames ? [...keyNames.keys()] : [])
+    })
+  })
+
+  // Ctrl or Cmd + Shift + wheel: the height of the rows around the pointer, over the keyboard and the velocity lane as over the stage.
+  // Taken before the grid's own Ctrl + wheel, which zooms the time.
+  $effect(() => {
+    const element = board
+    if (!element) return
+    const onZoomWheel = (event: WheelEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      // A browser may turn a Shift + wheel into a horizontal one.
+      const delta = (event.deltaY || event.deltaX) * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stageH : 1)
+      if (delta === 0) return
+      const target = rowHeight * Math.exp(-delta * 0.002)
+      // At least a pixel per notch, so that a small wheel still moves between the bounds.
+      const next = Math.round(target) === rowHeight ? rowHeight + (delta < 0 ? 1 : -1) : target
+      // Over the lane, under the stage: the row at the stage's foot.
+      const anchor = event.clientY - (stage?.getBoundingClientRect().top ?? 0)
+      setRows(next, Math.min(stageH, Math.max(RULER_HEIGHT, anchor)))
+    }
+    element.addEventListener('wheel', onZoomWheel, { passive: false, capture: true })
+    return () => element.removeEventListener('wheel', onZoomWheel, { capture: true })
+  })
+
   // A plain vertical wheel scrolls the pitches; the grid keeps Shift and Ctrl for time and zoom.
   $effect(() => {
     const element = stage
@@ -1479,7 +1805,7 @@
       if (event.ctrlKey || event.metaKey || event.shiftKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return
       event.preventDefault()
       const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? stageH : 1
-      scrollY = clampScrollY(layout.scrollY + event.deltaY * scale, stageH, { rowHeight: ROW, top: RULER_HEIGHT })
+      scrollY = clampScrollY(layout.scrollY + event.deltaY * scale, stageH, { rowHeight, top: RULER_HEIGHT })
     }
     element.addEventListener('wheel', onWheel, { passive: false })
     return () => element.removeEventListener('wheel', onWheel)
@@ -1555,10 +1881,14 @@
 
   // The toolbar wraps by width and by font (#887): the panel's minimum grows by what it takes beyond its two rows, so an octave of rows always shows.
   let toolbarH = $state(0)
+  // The inspector's row wraps by width and by font too (#1086): what it takes beyond its room raises the minimum as well.
+  let inspectorH = $state(0)
   $effect(() => {
     // offsetHeight is rounded: a pixel of slack when the toolbar is taller than its room. Applied on the next frame, outside the observers' delivery (a resize caused in it ends in "ResizeObserver loop" errors).
     // No clip, no toolbar: the empty state asks nothing of the panel.
-    const extra = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const bar = edited && toolbarH > ROLL_TOOLBAR_ROOM ? toolbarH - ROLL_TOOLBAR_ROOM + 1 : 0
+    const row = edited && inspectorH > ROLL_INSPECTOR_ROOM ? inspectorH - ROLL_INSPECTOR_ROOM + 1 : 0
+    const extra = bar + row
     const frame = requestAnimationFrame(() => (ui.rollToolbarExtra = extra))
     return () => cancelAnimationFrame(frame)
   })
@@ -1634,6 +1964,32 @@
     picked = afterChanges(picked, changes)
     sound(changes[0]!.to.pitch, changes[0]!.to.velocity)
     release()
+  }
+
+  /**
+   * Moves notes by `degrees` of the scale (#1096), as one `clip.notes.transpose`: each note in the key in force at its own tick, a
+   * note out of the scale following its neighbour. Said when no note has a scale, or when one would leave the keyboard (the
+   * command would refuse the whole batch). The moved notes are the selection afterwards; `focus` is the note the move was
+   * asked from, whose new pitch is said and heard. Returns the changes, or null when nothing moved.
+   */
+  function transposeDegreesOf(chosen: readonly Note[], degrees: number, focus: Note | null = null): Change[] | null {
+    if (!edited) return null
+    if (!chosen.some((n) => scaleOfNote(n))) {
+      announce(t('pianoRoll.saidNoScale'))
+      return null
+    }
+    const changes = transposeDegreeChanges(chosen, degrees, scaleOfNote)
+    if (!changes || changes.length === 0) {
+      announce(t('pianoRoll.saidCannotMove'))
+      return null
+    }
+    run(transposeNotesByDegrees(edited.id, [...chosen], degrees, placement?.id ?? null))
+    picked = afterChanges(new Set(chosen.map(noteKey)), changes)
+    const mine = (focus && changes.find((c) => noteKey(c.from) === noteKey(focus))) || changes[0]!
+    announce(t(degrees > 0 ? 'pianoRoll.saidDegreeUp' : 'pianoRoll.saidDegreeDown', { pitch: nameOf(mine.to.pitch) }))
+    sound(mine.to.pitch, mine.to.velocity)
+    release()
+    return changes
   }
 
   /**
@@ -1787,6 +2143,20 @@
    * From a note's cell outside the selection, that note alone, as Alt+arrows do.
    */
   function onRollKeyDown(event: KeyboardEvent) {
+    if (selectBarShortcut(event) || selectChordShortcut(event)) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (selectBarShortcut(event)) selectBarAt(event.target)
+      else selectChordAt(event.target)
+      return
+    }
+    const rows = rowHeightShortcut(event)
+    if (rows !== null) {
+      event.preventDefault()
+      event.stopPropagation()
+      if (edited) stepRows(rows)
+      return
+    }
     if (generateShortcut(event)) {
       event.preventDefault()
       event.stopPropagation()
@@ -1996,6 +2366,32 @@
 <svelte:window onblur={silence} onkeydown={onWindowKeyDown} onkeyup={onWindowKeyUp} />
 <svelte:document onvisibilitychange={silence} />
 
+<!-- The zoom of the time axis, "Whole clip" and "Fit to notes" (#1102): in the panel's tab bar (`ui.panelTools`), where there is room, so that
+     the toolbar does not take another row from the notes. -->
+{#snippet viewTools()}
+  <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
+    <span aria-hidden="true" title={t('pianoRoll.zoomTime')}>↔</span>
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomOut')}
+      title={t('pianoRoll.zoomOutHint')}
+      data-testid="roll-zoom-out"
+      disabled={atZoomOut}
+      onclick={() => zoomTime(-1)}>−</button
+    >
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomIn')}
+      title={t('pianoRoll.zoomInHint')}
+      data-testid="roll-zoom-in"
+      disabled={atZoomIn}
+      onclick={() => zoomTime(1)}>+</button
+    >
+  </div>
+  <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
+  <button title={t('pianoRoll.fitNotesHint')} data-testid="roll-fit-notes" onclick={fitToNotes}>{t('pianoRoll.fitNotes')}</button>
+{/snippet}
+
 {#if !track}
   <div class="empty" data-testid="roll-empty">
     <p>{t(project.selected ? 'pianoRoll.audioTrack' : 'pianoRoll.noTrack')}</p>
@@ -2015,9 +2411,11 @@
     data-testid="piano-roll"
     data-clip={edited.id}
     data-note-count={notes.length}
+    data-follow={follow}
     data-taking={taking.length}
     data-selected-count={chosenNotes.length}
     data-clip-length={clipLength}
+    data-sounding={[...activePitches].sort((a, b) => a - b).join(',')}
     data-key-names={keyNames ? JSON.stringify(Object.fromEntries(keyNames)) : ''}
     data-scale={rollScale ? [...rollScale.classes].sort((a, b) => a - b).join(',') : ''}
     data-flats={rollScale?.flats ? 'true' : 'false'}
@@ -2113,6 +2511,9 @@
       <button aria-pressed={showOthers} title={t('pianoRoll.othersHint')} data-testid="roll-others" onclick={() => (showOthers = !showOthers)}
         >{t('pianoRoll.others')}</button
       >
+      <button class="follow" aria-pressed={follow} title={t('pianoRoll.followHint')} data-testid="roll-follow" onclick={followAgain}
+        >{t('pianoRoll.follow')}</button
+      >
       <button disabled={chosenNotes.length === 0} data-testid="roll-delete" onclick={removeSelected}>{t('pianoRoll.delete')}</button>
       <div class="group" role="group" aria-label={t('pianoRoll.edit')}>
         <button title={t('pianoRoll.duplicateHint')} disabled={chosenNotes.length === 0} data-testid="roll-duplicate" onclick={duplicateChosen}
@@ -2202,21 +2603,17 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
-      <NoteInspector
-        clip={edited.id}
-        notes={chosenNotes}
-        {signature}
-        sounds={keyNames}
-        {nameOf}
-        apply={applyInspector}
-        say={announce}
-        onleave={leaveInspector}
-      />
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >
-      <span class="count" data-testid="roll-count" title={chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
-        >{t('pianoRoll.count', { n: notes.length })}</span
+      <!-- "64 notes · 12 out of scale" (#1096): a status, so that a change (an edit, an undo) is read out by assistive technology. -->
+      <span
+        class="count"
+        role="status"
+        data-testid="roll-count"
+        data-off-scale={offScale.size}
+        title={offScale.size > 0 ? t('pianoRoll.offScaleHint') : chosenNotes.length > 0 ? t('pianoRoll.selected', { n: chosenNotes.length }) : undefined}
+        >{offScale.size > 0 ? t('pianoRoll.countOffScale', { n: notes.length, off: offScale.size }) : t('pianoRoll.count', { n: notes.length })}</span
       >
     </div>
 
@@ -2232,7 +2629,7 @@
       />
     {/if}
 
-    <div class="board" style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
+    <div class="board" bind:this={board} style:--keys="{keyNames ? NAMED_KEYS_WIDTH : KEYS_WIDTH}px" style:--lane="{LANE_HEIGHT}px">
       <div
         class="keys"
         bind:this={keys}
@@ -2244,6 +2641,27 @@
         onpointercancel={keysUp}
         onlostpointercapture={keysUp}
       >
+        <!-- A press on these buttons is not a press on the keyboard under them (it would sound a note). -->
+        <div class="keys-tools" role="group" onpointerdown={(e) => e.stopPropagation()} aria-label={t('pianoRoll.rowsGroup')}>
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsShorter')}
+            aria-keyshortcuts="Alt+Minus"
+            title={withShortcut(t('pianoRoll.rowsShorterHint'), ['Alt', 'Minus'])}
+            data-testid="roll-rows-shorter"
+            disabled={rowHeight <= MIN_ROW_HEIGHT}
+            onclick={() => stepRows(-1)}>−</button
+          >
+          <button
+            class="step"
+            aria-label={t('pianoRoll.rowsTaller')}
+            aria-keyshortcuts="Alt+Equal"
+            title={withShortcut(t('pianoRoll.rowsTallerHint'), ['Alt', 'Equal'])}
+            data-testid="roll-rows-taller"
+            disabled={rowHeight >= MAX_ROW_HEIGHT}
+            onclick={() => stepRows(1)}>+</button
+          >
+        </div>
         <Surface
           label={t('pianoRoll.keyboard')}
           draw={(ctx, w, h, colors, font) => drawKeys(ctx, w, h, layout, colors, font, activePitches, keyNames, rollScale)}
@@ -2257,6 +2675,7 @@
         role="presentation"
         data-testid="roll-stage"
         data-scroll-y={layout.scrollY}
+        data-row-height={rowHeight}
         data-cursor={gesture ? undefined : cursor}
         onpointerdown={onPointerDown}
         onpointermove={onPointerMove}
@@ -2268,8 +2687,21 @@
         onlostpointercapture={() => gesture && finish(false)}
         oncontextmenu={stageContext}
         onkeydown={onKeyDown}
+        onkeydowncapture={handScroll}
+        onwheelcapture={handScroll}
       >
         <TimeGrid bind:this={grid} {signature} {totalBars} bind:view {snap} {playhead} drawBody={body} label={t('pianoRoll.grid', { name: clipName })} />
+        {#if edgeSide}
+          <div
+            class="edge {edgeSide}"
+            role="img"
+            aria-label={t(edgeSide === 'before' ? 'pianoRoll.playheadBefore' : 'pianoRoll.playheadAfter')}
+            data-testid="roll-offscreen"
+            data-side={edgeSide}
+          >
+            {edgeSide === 'before' ? '◂' : '▸'}
+          </div>
+        {/if}
         {#if gestureLines && pointer}
           <GestureLabel x={pointer.x} y={pointer.y} width={stageW} height={stageH} lines={gestureLines} />
         {/if}
@@ -2339,7 +2771,23 @@
         </div>
         <p class="sr-only" aria-live="polite" data-testid="roll-said" data-n={said.n}>{said.text}</p>
       </div>
-      <div class="corner"></div>
+      <!-- Under the notes, out of the toolbar (#1086): its row comes and goes with the selection, so the notes' top edge, their scroll and the pointer's origin never move; only the bottom edge does. -->
+      <NoteInspector
+        clip={edited.id}
+        notes={chosenNotes}
+        {signature}
+        sounds={keyNames}
+        {nameOf}
+        apply={applyInspector}
+        say={announce}
+        onleave={leaveInspector}
+        bind:height={inspectorH}
+      />
+      <!-- The lane's name and its rule, in sight: the tooltip is out of reach of a touch and of the keyboard. -->
+      <div class="corner" data-testid="roll-lane-caption">
+        <span class="lane-name">{t('pianoRoll.laneName')}</span>
+        <span class="lane-rule" data-testid="roll-lane-rule">{t('pianoRoll.laneRule')}</span>
+      </div>
       <div
         class="lane"
         bind:this={lane}
@@ -2524,12 +2972,27 @@
     min-height: 0;
     display: grid;
     grid-template-columns: var(--keys) minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) var(--lane);
+    grid-template-rows: minmax(0, 1fr) auto var(--lane);
   }
   .keys {
+    position: relative;
     border-right: 1px solid var(--fk-line);
     cursor: pointer;
     touch-action: none;
+  }
+  /* The height of the rows (#1102): at the head of the keyboard, in the ruler's height, so that the toolbar does not grow by a row. */
+  .keys-tools {
+    position: absolute;
+    top: 2px;
+    left: 3px;
+    z-index: 1;
+    display: flex;
+    gap: 2px;
+    cursor: default;
+  }
+  .keys-tools button {
+    width: 24px;
+    height: 24px;
   }
   .stage {
     /* The notes' cells (#471) are placed in the stage's own coordinates. */
@@ -2539,6 +3002,29 @@
     touch-action: none;
     user-select: none;
   }
+  /* The playhead is out of sight and the view does not follow it: a mark on the edge it lies past, under the ruler; the pointer goes through. */
+  .edge {
+    position: absolute;
+    top: 28px; /* RULER_HEIGHT */
+    bottom: 0;
+    width: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.8rem;
+    line-height: 1;
+    color: var(--fk-text);
+    pointer-events: none;
+    z-index: 2;
+  }
+  .edge.before {
+    left: 0;
+    background: linear-gradient(to right, var(--fk-surface), transparent);
+  }
+  .edge.after {
+    right: 0;
+    background: linear-gradient(to left, var(--fk-surface), transparent);
+  }
   .stage[data-cursor='move'] :global(.timegrid) {
     cursor: grab;
   }
@@ -2546,11 +3032,26 @@
     cursor: ew-resize;
   }
   .corner {
+    grid-row: 3;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    overflow: hidden;
+    padding: var(--fk-space-1);
     border-top: 1px solid var(--fk-line);
     background: var(--fk-surface);
+    color: var(--fk-text-muted);
+    font-size: 10px;
+    line-height: 1.15;
+    user-select: none;
+  }
+  .lane-name {
+    color: var(--fk-text);
+    font-weight: 600;
   }
   /* No border on the lane: the pointer's y and the drawn bars share one origin (its top line is drawn on the canvas). */
   .lane {
+    grid-row: 3;
     touch-action: none;
     cursor: ns-resize;
   }

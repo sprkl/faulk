@@ -285,7 +285,7 @@ fn go(s: &mut State, ctx: &mut Context, command: Command) -> Output {
 }
 
 #[test]
-fn a_track_with_no_name_is_said_by_its_position_and_its_instrument() {
+fn a_new_track_is_said_by_its_instrument_name_and_an_old_unnamed_one_by_its_position() {
     let f = fixture();
     let mut s = f.state.clone();
     let mut ctx = context();
@@ -303,11 +303,17 @@ fn a_track_with_no_name_is_said_by_its_position_and_its_instrument() {
     }
     let (name, subject, _) = top(&s);
     assert_eq!(name, "track.create");
-    assert!(subject.objects.is_empty(), "no name to say");
-    assert_eq!(subject.unnamed, [3], "the third track of the project");
+    assert_eq!(
+        subject.objects,
+        ["Oscillator 2"],
+        "the name its instrument gave it (#1100)"
+    );
+    assert!(subject.unnamed.is_empty());
     assert_eq!(subject.within, ["Oscillator"], "the instrument it plays");
-    // A clip made on it names its track by position, never by an empty name.
+    // A project saved before #1100 holds unnamed tracks: a clip made on one names its track
+    // by position, never by an empty name.
     let track = s.project.tracks_in_order()[2].0.clone();
+    s.project.tracks.get_mut(&track).unwrap().name.clear();
     go(
         &mut s,
         &mut ctx,
@@ -448,6 +454,17 @@ fn an_unnamed_track_is_said_by_its_position_when_deleted_or_renamed() {
             }),
         );
     }
+    // Tracks of a project saved before #1100 have no name.
+    let later: Vec<_> = s
+        .project
+        .tracks_in_order()
+        .into_iter()
+        .skip(1)
+        .map(|(id, _)| id.clone())
+        .collect();
+    for id in later {
+        s.project.tracks.get_mut(&id).unwrap().name.clear();
+    }
     let second = s.project.tracks_in_order()[1].0.clone();
     go(
         &mut s,
@@ -504,6 +521,128 @@ fn a_group_keeps_the_parameter_only_when_every_command_agrees() {
     assert_eq!(subject.count, 2);
     assert_eq!(subject.param.as_ref().unwrap().key, "attack");
     assert_eq!(subject.value, None, "two values, none said");
+}
+
+/// A volume and a pan say what they were and what they became, a drag from where it began to where it ended (#1082).
+#[test]
+fn a_volume_and_a_pan_say_the_value_before_and_after() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let set_volume = |gain_db| {
+        Command::Mixer(mixer::Command::SetVolume {
+            track: f.track.clone(),
+            gain_db,
+        })
+    };
+    go(&mut s, &mut ctx, set_volume(Some(-7.0)));
+    go(&mut s, &mut ctx, set_volume(Some(-9.0)));
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "mixer.set_volume");
+    assert_eq!(subject.param.as_ref().unwrap().key, "gain");
+    assert_eq!((subject.from, subject.value), (Some(-7.0), Some(-9.0)));
+    // Silence is the lowest gain, still a number.
+    go(&mut s, &mut ctx, set_volume(None));
+    assert_eq!(top(&s).1.value, Some(::project::MIN_GAIN_DB));
+    assert_eq!(top(&s).1.from, Some(-9.0));
+    // A pan, and the master's, which names no object.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Mixer(mixer::Command::SetPan {
+            track: f.track.clone(),
+            pan: -0.3,
+        }),
+    );
+    let subject = top(&s).1;
+    assert_eq!(subject.param.as_ref().unwrap().key, "pan");
+    assert_eq!((subject.from, subject.value), (Some(0.0), Some(-0.3)));
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Mixer(mixer::Command::SetMasterVolume {
+            gain_db: Some(-3.0),
+        }),
+    );
+    let subject = top(&s).1;
+    assert!(subject.objects.is_empty() && subject.from.is_some());
+    assert_eq!(subject.value, Some(-3.0));
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Mixer(mixer::Command::SetMasterPan { pan: 0.5 }),
+    );
+    let subject = top(&s).1;
+    assert_eq!(subject.param.as_ref().unwrap().key, "pan");
+    assert_eq!((subject.from, subject.value), (Some(0.0), Some(0.5)));
+    // A group on one track: from its first value to its last.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::BeginGroup {}),
+    );
+    for gain in [-1.0, -2.0, -4.0] {
+        go(&mut s, &mut ctx, set_volume(Some(gain)));
+    }
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::EndGroup {}),
+    );
+    let subject = top(&s).1;
+    assert_eq!(
+        (subject.from, subject.value),
+        (Some(::project::MIN_GAIN_DB), Some(-4.0))
+    );
+    // Three commands on one fader are still one track.
+    assert_eq!(
+        (subject.count, subject.objects.clone()),
+        (1, vec!["Synth".to_string()])
+    );
+}
+
+/// A group over two tracks says no single change: no value before, none after, two tracks (#1082).
+#[test]
+fn a_volume_group_over_two_tracks_says_no_single_change() {
+    volume_group_over_two_tracks("Bass");
+}
+
+/// Two tracks of the same name are still two tracks: only an identity tells them apart (#1082).
+#[test]
+fn a_volume_group_over_two_tracks_of_one_name_says_no_single_change() {
+    volume_group_over_two_tracks("Synth");
+}
+
+fn volume_group_over_two_tracks(other_name: &str) {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let other = create_track(&mut s, &mut ctx, other_name);
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::BeginGroup {}),
+    );
+    for (track, gain) in [(f.track.clone(), -3.0), (other, -5.0)] {
+        go(
+            &mut s,
+            &mut ctx,
+            Command::Mixer(mixer::Command::SetVolume {
+                track,
+                gain_db: Some(gain),
+            }),
+        );
+    }
+    go(
+        &mut s,
+        &mut ctx,
+        Command::History(history::Command::EndGroup {}),
+    );
+    let subject = top(&s).1;
+    assert_eq!(
+        (subject.count, subject.from, subject.value),
+        (2, None, None)
+    );
 }
 
 /// Inserted and deleted time are said by where and how much, in the bars the musician counts (#978).

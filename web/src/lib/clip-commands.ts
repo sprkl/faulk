@@ -19,6 +19,14 @@ export const quantizeNotes = (clip: string, notes: Note[] | null, grid: number, 
   strength,
 })
 export const transposeNotes = (clip: string, notes: Note[], semitones: number): Command => ({ type: 'clip.notes.transpose', clip, notes, semitones })
+/** Notes moved by `degrees` of the project's scale (#1096), in the key at each note's tick, the clip placed as `placement` shows it. */
+export const transposeNotesByDegrees = (clip: string, notes: Note[], degrees: number, placement: string | null): Command => ({
+  type: 'clip.notes.transpose',
+  clip,
+  notes,
+  degrees,
+  ...(placement ? { placement } : {}),
+})
 /** Copies of notes shifted by `offset` ticks (null: the span of the selection, so the copies follow it). */
 export const duplicateNotes = (clip: string, notes: Note[], offset: number | null): Command => ({ type: 'clip.notes.duplicate', clip, notes, offset })
 /** Copies of notes end to end up to the tick `until` (#710), their span rounded up to the `grid` step (null: the exact span). */
