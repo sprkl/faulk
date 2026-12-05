@@ -36,11 +36,16 @@ const builds = [
 
 for (const { crate, target, file, out } of builds) {
   // Build and copy under one lock: a checkout that shares the target directory must not replace the artifact in between.
-  withTargetLock(targetDir, () => {
-    execFileSync(cargo, ['build', '-q', '-p', crate, '--release', '--target', target], { cwd: root, stdio: 'inherit' })
-    mkdirSync(dirname(lib + out), { recursive: true })
-    const built = readFileSync(join(targetDir, target, 'release', file))
-    writeFileSync(lib + out, strip ? stripNames(built) : built)
-  })
+  // The tree claim makes cargo rebuild this checkout's crates when another checkout built there last (#1115).
+  withTargetLock(
+    targetDir,
+    () => {
+      execFileSync(cargo, ['build', '-q', '-p', crate, '--release', '--target', target], { cwd: root, stdio: 'inherit' })
+      mkdirSync(dirname(lib + out), { recursive: true })
+      const built = readFileSync(join(targetDir, target, 'release', file))
+      writeFileSync(lib + out, strip ? stripNames(built) : built)
+    },
+    { tree: root },
+  )
   console.log(`built src/lib/${out}${strip ? ' (names stripped)' : ''}`)
 }

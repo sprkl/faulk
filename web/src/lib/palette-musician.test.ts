@@ -174,6 +174,7 @@ describe('the gestures of the registry (#926)', () => {
     'shortcut.noteShift': 'focus',
     'shortcut.noteResize': 'focus',
     'shortcut.noteTranspose': 'later',
+    'shortcut.noteTransposeDegree': 'later',
     'shortcut.noteCursor': 'focus',
     'shortcut.noteCreate': 'focus',
     'shortcut.noteCursorEnds': 'focus',

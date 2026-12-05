@@ -307,11 +307,11 @@ test.describe('the palette for a musician (#926)', () => {
       await page.keyboard.press('Enter')
       const form = page.getByTestId('palette-form')
       await expect(form).toBeVisible()
-      // Only the semitones are asked, labelled in the language of the interface; no identifier, no JSON.
-      await expect(form.locator('[data-field]')).toHaveCount(1)
-      await expect(form.locator('label')).toContainText(semitones)
+      // The degrees and the semitones are asked (both optional, #1096), labelled in the language of the interface; no identifier, no JSON.
+      await expect(form.locator('[data-field]')).toHaveCount(2)
+      await expect(form.locator('label').nth(1)).toContainText(semitones)
       await expect(page.getByTestId('palette-uses').filter({ hasText: uses })).toHaveCount(1)
-      await form.locator('[data-field]').fill('2')
+      await form.locator('[data-field]').nth(1).fill('2')
       await page.keyboard.press('Enter')
       await expect(palette(page)).toBeHidden()
       await expect.poll(pitches).toEqual([62, 64, 66])

@@ -16,17 +16,22 @@ const cargo = process.env.CARGO ?? 'cargo'
 
 // `cargo run` builds, then executes the binary it leaves at one fixed path of the target directory: two runs
 // building into one directory (a shared CARGO_TARGET_DIR, #1115) hold the lock of the WASM builds around both steps.
+// The tree claim makes cargo rebuild this checkout's crates when another checkout built there last: its binary would
+// otherwise be judged fresh (`target-lock.mjs`).
 const targetDir = JSON.parse(
   execFileSync(cargo, ['metadata', '--no-deps', '--format-version', '1'], { cwd: root, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }),
 ).target_directory
-const json = withTargetLock(targetDir, () =>
-  execFileSync(cargo, ['run', '-q', '-p', 'protocol', '--bin', 'export-schema'], {
-    cwd: root,
-    encoding: 'utf8',
-    // Above the 1 MB default of execFileSync since the clip commands; far above the cap of
-    // `schema-size.mjs`, so that an oversized bundle reaches the check and its message.
-    maxBuffer: 256 * 1024 * 1024,
-  }),
+const json = withTargetLock(
+  targetDir,
+  () =>
+    execFileSync(cargo, ['run', '-q', '-p', 'protocol', '--bin', 'export-schema'], {
+      cwd: root,
+      encoding: 'utf8',
+      // Above the 1 MB default of execFileSync since the clip commands; far above the cap of
+      // `schema-size.mjs`, so that an oversized bundle reaches the check and its message.
+      maxBuffer: 256 * 1024 * 1024,
+    }),
+  { tree: root },
 )
 const bundle = JSON.parse(json)
 const schemaText = JSON.stringify(bundle, null, 2) + '\n'

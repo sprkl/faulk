@@ -38,7 +38,7 @@ describe('the height of a track (#490)', () => {
 })
 
 describe('the commands of the track headers', () => {
-  it('creates a MIDI track for each instrument and an audio track, unnamed, with a colour', () => {
+  it('creates a MIDI track for each instrument and an audio track, named after what they are, with a colour', () => {
     const core = ProjectCore.create(module, 'empty', 1)
     for (const [kind, instrument] of [
       ['midi', 'faulk.osc_synth'],
@@ -49,7 +49,7 @@ describe('the commands of the track headers', () => {
     }
     const tracks = sortedTracks(project(core))
     expect(tracks.map((e) => e.track.kind)).toEqual(['midi', 'midi', 'audio'])
-    expect(tracks.map((e) => e.track.name)).toEqual(['', '', ''])
+    expect(tracks.map((e) => e.track.name)).toEqual(['Oscillator', 'Drums', 'Audio 1'])
     expect(tracks.every((e) => e.track.color === '#58c27d')).toBe(true)
     const sources = tracks.map((e) => JSON.stringify(Object.values(e.track.devices).map((d) => d?.source)))
     expect(sources[0]).toContain('faulk.osc_synth')

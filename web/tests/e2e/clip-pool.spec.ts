@@ -131,11 +131,14 @@ for (const lang of ['en', 'fr'] as const) {
     await start(page)
     await skipWithoutDevHooks(page)
     await expect(page.locator('html')).toHaveAttribute('lang', lang)
-    // The first track is named; a second one is added without a name and selected.
+    // A new track is named after its instrument (#1100); a project saved before had tracks without
+    // a name: a second track is added, selected, and its name cleared to be one of those.
     await page.getByTestId('add-track').click()
     await page.getByRole('menuitem', { name: 'Drums', exact: true }).click()
-    const second = Object.values((await view(page)).project.tracks)[1]!
-    expect(second.name).toBe('')
+    const second = Object.entries((await view(page)).project.tracks)[1]!
+    expect(second[1].name).toBe('Drums')
+    await run(page, { type: 'track.rename', track: second[0], name: '' })
+    expect((await view(page)).project.tracks[second[0]]!.name).toBe('')
 
     await page.getByTestId('panel-clips').click()
     await expect(page.getByText(x.empty, { exact: true })).toBeVisible()

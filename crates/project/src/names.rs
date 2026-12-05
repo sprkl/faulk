@@ -17,7 +17,12 @@ pub const CLIP_PREFIX: &str = "Clip";
 /// The base of the default names of a track's clips: the track's name, trimmed and
 /// shortened so that the base, a space and a number of ten digits fit [`MAX_NAME_CHARS`].
 fn clip_base(track: &Track) -> String {
-    let name = track.name.trim();
+    base_of(&track.name)
+}
+
+/// [`clip_base`] from a track's name.
+fn base_of(track_name: &str) -> String {
+    let name = track_name.trim();
     let base = if name.is_empty() { CLIP_PREFIX } else { name };
     base.chars().take(MAX_NAME_CHARS - 11).collect()
 }
@@ -65,7 +70,64 @@ fn split_number(label: &str) -> (&str, u32) {
     (label, 2)
 }
 
+/// The default name of a new track: `base` ("Drums") when no track of `taken` has it, else
+/// the first "base n", n from 2, that none has ("Drums 2"). `base` is trimmed and shortened
+/// so that a number always fits [`MAX_NAME_CHARS`].
+pub fn track_name<'a>(base: &str, taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: BTreeSet<&str> = taken.into_iter().collect();
+    let base: String = base.trim().chars().take(MAX_NAME_CHARS - 11).collect();
+    if !taken.contains(base.as_str()) {
+        return base;
+    }
+    (2u32..)
+        .map(|n| format!("{base} {n}"))
+        .find(|name| !taken.contains(name.as_str()))
+        .unwrap_or(base)
+}
+
+/// The default name of a new audio track: "Audio 1", "Audio 2", the first number no track has.
+pub fn audio_track_name<'a>(taken: impl IntoIterator<Item = &'a str>) -> String {
+    let taken: BTreeSet<&str> = taken.into_iter().collect();
+    (1u32..)
+        .map(|n| format!("Audio {n}"))
+        .find(|name| !taken.contains(name.as_str()))
+        .unwrap_or_else(|| "Audio".to_owned())
+}
+
+impl Track {
+    /// For the copy of a track that was called `from`: the clips that carry a default name of
+    /// `from` ("Drums 1") take the default name of this track's own name, keeping their
+    /// number ("Drums 2 1"). A clip the user named is left alone, and nothing changes when
+    /// the name did not.
+    pub fn follow_name_of(&mut self, from: &str) {
+        let (old, new) = (base_of(from), clip_base(self));
+        if old == new {
+            return;
+        }
+        let mut taken: BTreeSet<String> = self
+            .clips
+            .values()
+            .filter(|c| clip_number(&old, &c.name).is_none())
+            .map(|c| c.name.clone())
+            .collect();
+        for clip in self.clips.values_mut() {
+            if let Some(n) = clip_number(&old, &clip.name) {
+                // A name the user chose that the new one would hit stays out of the way.
+                let renamed = format!("{new} {n}");
+                if taken.insert(renamed.clone()) {
+                    clip.name = renamed;
+                }
+            }
+        }
+    }
+}
+
 impl Project {
+    /// The names of the tracks.
+    pub fn track_names(&self) -> impl Iterator<Item = &str> {
+        self.tracks.values().map(|t| t.name.as_str())
+    }
+
     /// The name of the next new clip of `track`: the track's name and the first number no
     /// clip of the track has with it ("Bass 1", "Bass 2"; a gap left by a deleted clip is
     /// filled). "Clip n" when the track does not exist.
