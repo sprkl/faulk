@@ -2,7 +2,7 @@
 // its states, what it asks the core for, the order of the file's bytes, cancelling at every
 // point, and every way it can fail.
 import { describe, expect, it, vi } from 'vitest'
-import { MAX_EXPORT_STREAM_BYTES, type Command } from '../generated/protocol'
+import { MAX_EXPORT_STREAM_BYTES, type Command, type ExportRange } from '../generated/protocol'
 import type { ExportJob } from '../project/core'
 import {
   AudioExport,
@@ -87,27 +87,40 @@ function setup(
     analysing?: boolean
     gesture?: boolean
     exportName?: string | null
+    exportNameBefore?: string | null
+    barsName?: string | null
+    bars?: number
+    range?: ExportRange | null
+    mix?: { muted: string[]; soloed: string[] }
+    masterDb?: number | null
+    refuseMaster?: boolean
     helper?: FakeHelper | null
   } = {},
 ) {
   const sink = new FakeSink()
   const worker = new FakeWorker()
   let clock = 1000
-  const state = { analysing: overrides.analysing ?? false }
+  const state = { analysing: overrides.analysing ?? false, masterDb: overrides.masterDb === undefined ? 0 : overrides.masterDb }
   // The dispatcher runs the command and, when the project accepts it, tells the controller (an effect).
   const commands: Command[] = []
   const host: ExportHost = {
     run: vi.fn((command: Command) => {
       commands.push(command)
+      if (command.type === 'mixer.set_master_volume' && !overrides.refuseMaster) state.masterDb = command.gain_db
       if (overrides.refuse || command.type !== 'project.export_audio') return
       exporter.request({ region: command.region ?? undefined, bit_depth: command.bit_depth ?? undefined, sample_rate: command.sample_rate ?? undefined })
     }),
     job: vi.fn(() => (overrides.job === undefined ? ready() : overrides.job)),
     projectName: () => 'My: song?',
     exportName: () => overrides.exportName ?? null,
+    exportNameBefore: () => overrides.exportNameBefore ?? null,
+    exportBarsName: () => overrides.barsName ?? null,
+    exportRange: () => overrides.range ?? null,
+    masterGainDb: () => state.masterDb,
+    mixState: () => overrides.mix ?? { muted: [], soloed: [] },
     hasContent: () => overrides.hasContent ?? true,
     hasLoop: () => overrides.hasLoop ?? false,
-    songBars: () => 4,
+    songBars: () => overrides.bars ?? 4,
     folder: async () => null,
     mediaFolder: () => null,
     analysisRunning: () => state.analysing,
@@ -292,8 +305,8 @@ describe('the export dialog', () => {
     await flush()
     expect(exporter.phase).toBe('done')
     // Cleaned as the file is named.
-    expect(commands.map((c) => c.type)).toEqual(['project.export_audio', 'view.set_export_name'])
-    expect(commands[1]).toEqual({ type: 'view.set_export_name', name: 'Take 2-' })
+    expect(commands.map((c) => c.type)).toEqual(['project.export_audio', 'view.set_export_range', 'view.set_export_name'])
+    expect(commands[2]).toEqual({ type: 'view.set_export_name', name: 'Take 2-', bars: false })
   })
 
   it('keeps no name when the project refuses the export, the dialog is closed, the picker cancelled or the render cancelled (#1078)', async () => {
@@ -318,6 +331,251 @@ describe('the export dialog', () => {
     for (const { commands } of [refused, closed, picked, rendering]) {
       expect(commands.map((c) => c.type)).not.toContain('view.set_export_name')
     }
+  })
+
+  describe('the dialog of #1083', () => {
+    const finish = async (worker: FakeWorker, reduction = 0) => {
+      worker.say(chunk(192_000, [3], true))
+      worker.say({ ...done(), reduction } as never)
+      await flush()
+    }
+
+    it('opens on the last range, falls back to the song when its loop is gone, and lets a command win', () => {
+      const bars: ExportRange = { region: 'bars', from_bar: 29, to_bar: 32 }
+      const a = setup({ range: bars, bars: 40 })
+      a.exporter.show()
+      expect(a.exporter.choices).toMatchObject({ region: 'bars', fromBar: 29, toBar: 32 })
+      const b = setup({ range: { region: 'loop' }, hasLoop: false })
+      b.exporter.show()
+      expect(b.exporter.choices.region).toBe('song')
+      const c = setup({ range: { region: 'loop' }, hasLoop: true })
+      c.exporter.show()
+      expect(c.exporter.choices.region).toBe('loop')
+      const d = setup({ range: bars, bars: 40 })
+      d.exporter.show({ region: 'song' })
+      expect(d.exporter.choices.region).toBe('song')
+      // A few bars are proposed under their own name, never the song's.
+      const f = setup({ range: bars, bars: 40, exportName: 'Ricochet' })
+      f.exporter.show()
+      expect(f.exporter.choices.fileName).toBe('Ricochet-29-32')
+      // No range yet: the song, from the first bar to the last.
+      const e = setup()
+      e.exporter.show()
+      expect(e.exporter.choices).toMatchObject({ region: 'song', fromBar: 1, toBar: 4 })
+    })
+
+    it('remembers the range of a written file, and a try-out name apart from the song names', async () => {
+      const song = setup()
+      song.exporter.show()
+      song.exporter.choices.fileName = 'Song'
+      song.exporter.start()
+      await flush()
+      await finish(song.worker)
+      expect(song.commands.slice(1)).toEqual([
+        { type: 'view.set_export_range', range: { region: 'song' } },
+        { type: 'view.set_export_name', name: 'Song', bars: false },
+      ])
+      const trial = setup()
+      trial.exporter.show({ region: 'bars', fromBar: 29, toBar: 32 })
+      trial.exporter.choices.fileName = 'essai-nappe-bloom'
+      trial.exporter.start()
+      await flush()
+      await finish(trial.worker)
+      expect(trial.exporter.phase).toBe('done')
+      expect(trial.commands.slice(1)).toEqual([
+        { type: 'view.set_export_range', range: { region: 'bars', from_bar: 29, to_bar: 32 } },
+        { type: 'view.set_export_name', name: 'essai-nappe-bloom', bars: true },
+      ])
+      // The name made from the song's and the bars is not kept: the next bars would carry the old ones.
+      const made = setup()
+      made.exporter.show({ region: 'bars', fromBar: 5, toBar: 8 })
+      made.exporter.start()
+      await flush()
+      await finish(made.worker)
+      expect(made.commands.map((c) => c.type)).not.toContain('view.set_export_name')
+      // Bars edited after the proposal: the old made name is not kept either.
+      const edited = setup()
+      edited.exporter.show({ region: 'bars', fromBar: 1, toBar: 2 })
+      edited.exporter.choices.toBar = 3
+      edited.exporter.start()
+      await flush()
+      await finish(edited.worker)
+      expect(edited.commands.map((c) => c.type)).not.toContain('view.set_export_name')
+    })
+
+    it('proposes the last name of a range of bars for bars, and the song names for the song, each apart', () => {
+      const bars: ExportRange = { region: 'bars', from_bar: 29, to_bar: 32 }
+      const a = setup({ range: bars, bars: 40, exportName: 'Ricochet', barsName: 'essai-nappe-bloom' })
+      a.exporter.show()
+      expect(a.exporter.choices.fileName).toBe('essai-nappe-bloom')
+      // No try-out name yet: the song's with the bars.
+      const b = setup({ range: bars, bars: 40, exportName: 'Ricochet' })
+      b.exporter.show()
+      expect(b.exporter.choices.fileName).toBe('Ricochet-29-32')
+      // The untouched field follows the range, both ways; a typed one stays.
+      a.exporter.setRegion('song')
+      expect(a.exporter.choices.fileName).toBe('Ricochet')
+      a.exporter.setRegion('bars')
+      expect(a.exporter.choices.fileName).toBe('essai-nappe-bloom')
+      a.exporter.choices.fileName = 'typed'
+      a.exporter.setRegion('song')
+      expect(a.exporter.choices.fileName).toBe('typed')
+      // The name made from the bars follows them while the field is untouched, and stops when it is typed.
+      b.exporter.choices.toBar = 33
+      b.exporter.barsChanged()
+      expect(b.exporter.choices.fileName).toBe('Ricochet-29-33')
+      b.exporter.choices.fileName = 'mine'
+      b.exporter.choices.toBar = 34
+      b.exporter.barsChanged()
+      expect(b.exporter.choices.fileName).toBe('mine')
+      // A command that asks for the song does not inherit the try-out name.
+      const c = setup({ range: bars, bars: 40, exportName: 'Ricochet', barsName: 'essai' })
+      c.exporter.show({ region: 'song' })
+      expect(c.exporter.choices.fileName).toBe('Ricochet')
+      // The song's two names are for the song only.
+      const d = setup({ range: bars, bars: 40, exportName: 'A', exportNameBefore: 'B' })
+      d.exporter.show()
+      expect(d.exporter.recentNames).toEqual([])
+      d.exporter.setRegion('song')
+      expect(d.exporter.recentNames).toEqual(['A', 'B'])
+    })
+
+    it('brings a remembered range that passes the end of the song back into it, and says so', () => {
+      // The song has 4 bars.
+      const cut = setup({ range: { region: 'bars', from_bar: 3, to_bar: 9 } })
+      cut.exporter.show()
+      expect(cut.exporter.choices).toMatchObject({ region: 'bars', fromBar: 3, toBar: 4 })
+      expect(cut.exporter.notice).toBe('export.rangeCut')
+      const gone = setup({ range: { region: 'bars', from_bar: 5, to_bar: 8 } })
+      gone.exporter.show()
+      expect(gone.exporter.choices.region).toBe('song')
+      expect(gone.exporter.notice).toBe('export.rangeGone')
+      const inside = setup({ range: { region: 'bars', from_bar: 2, to_bar: 4 } })
+      inside.exporter.show()
+      expect(inside.exporter.choices).toMatchObject({ region: 'bars', fromBar: 2, toBar: 4 })
+      expect(inside.exporter.notice).toBeNull()
+      // A command's own range is its own business.
+      const asked = setup({ range: { region: 'bars', from_bar: 5, to_bar: 8 } })
+      asked.exporter.show({ region: 'bars', fromBar: 6, toBar: 7 })
+      expect(asked.exporter.notice).toBeNull()
+    })
+
+    it('offers the last two names, only when there are two', () => {
+      expect(setup({ exportName: 'A', exportNameBefore: 'A' }).exporter.recentNames).toEqual([])
+      expect(setup({ exportName: 'A' }).exporter.recentNames).toEqual([])
+      expect(setup().exporter.recentNames).toEqual([])
+      expect(setup({ exportName: 'Song - sans lead', exportNameBefore: 'Song' }).exporter.recentNames).toEqual(['Song - sans lead', 'Song'])
+    })
+
+    it('says the muted and the soloed tracks, as the host names them', () => {
+      expect(setup().exporter.mix).toEqual({ muted: [], soloed: [] })
+      const both = setup({ mix: { muted: ['Lead'], soloed: ['Bass', 'Drums'] } })
+      expect(both.exporter.mix).toEqual({ muted: ['Lead'], soloed: ['Bass', 'Drums'] })
+    })
+
+    it('shows the final name only when a character was replaced, as the helper or the browser will name it', () => {
+      const { exporter } = setup()
+      exporter.show()
+      exporter.choices.fileName = 'essais-arp-15-18'
+      expect(exporter.finalName).toBeNull()
+      exporter.choices.fileName = ' Take 1.WAV '
+      expect(exporter.finalName).toBeNull()
+      exporter.choices.fileName = 'essais/arp 15:18'
+      expect(exporter.finalName).toBe('essais-arp 15-18.wav')
+      exporter.choices.fileName = ''
+      expect(exporter.finalName).toBe('Faulk.wav')
+      const boost = setup({ helper: new FakeHelper() })
+      boost.exporter.show()
+      boost.exporter.choices.fileName = 'con'
+      expect(boost.exporter.finalName).toBe('_con.wav')
+      boost.exporter.choices.fileName = 'a\u0085b'
+      expect(boost.exporter.finalName).toBe('a-b.wav')
+    })
+
+    it('says how long the file will be before launching, and nothing when it cannot', () => {
+      const { exporter, host } = setup()
+      expect(exporter.planned).toBeNull()
+      exporter.show()
+      expect(exporter.planned).toEqual({ seconds: 4, bytes: 192_000 * 6 + 44 })
+      // Asked once per setting, not once per read.
+      void exporter.planned
+      expect(host.job).toHaveBeenCalledTimes(1)
+      exporter.choices.sampleRate = 44_100
+      void exporter.planned
+      expect(host.job).toHaveBeenCalledTimes(2)
+      exporter.choices.region = 'bars'
+      exporter.choices.toBar = 0
+      expect(exporter.planned).toBeNull()
+      const refused = setup({ job: { status: 'refused', error: { code: 'limit' } } as never })
+      refused.exporter.show()
+      expect(refused.exporter.planned).toBeNull()
+    })
+
+    it('says nothing was saved when the file dialog is closed without a choice', async () => {
+      const { exporter } = setup({ pick: { status: 'cancelled' } })
+      exporter.show()
+      exporter.start()
+      await flush()
+      expect(exporter.phase).toBe('options')
+      expect(exporter.notice).toBe('export.nothingSaved')
+    })
+
+    it('lowers the master by the limiter reduction and exports again', async () => {
+      const { exporter, commands, worker } = setup({ masterDb: -3 })
+      exporter.show()
+      exporter.start()
+      await flush()
+      await finish(worker, 0.5)
+      // 6.02 dB of reduction: 7 dB.
+      expect(exporter.trim).toBe(7)
+      exporter.lowerMasterAndExport()
+      await flush()
+      const types = commands.map((c) => c.type)
+      expect(types.slice(-2)).toEqual(['mixer.set_master_volume', 'project.export_audio'])
+      expect(commands.find((c) => c.type === 'mixer.set_master_volume')).toEqual({ type: 'mixer.set_master_volume', gain_db: -10 })
+      expect(exporter.phase).toBe('rendering')
+    })
+
+    it('does not export again when the master command is refused', async () => {
+      const { exporter, commands, worker } = setup({ masterDb: -3, refuseMaster: true })
+      exporter.show()
+      exporter.start()
+      await flush()
+      await finish(worker, 0.5)
+      exporter.lowerMasterAndExport()
+      await flush()
+      expect(commands.filter((c) => c.type === 'project.export_audio')).toHaveLength(1)
+      expect(exporter.phase).toBe('done')
+    })
+
+    it('offers no lowering when the limiter did not work, the master is silent or has no room left', async () => {
+      const quiet = setup()
+      quiet.exporter.show()
+      quiet.exporter.start()
+      await flush()
+      await finish(quiet.worker, 0.05)
+      expect(quiet.exporter.trim).toBeNull()
+      const silent = setup({ masterDb: null })
+      silent.exporter.show()
+      silent.exporter.start()
+      await flush()
+      await finish(silent.worker, 0.5)
+      expect(silent.exporter.trim).toBeNull()
+      silent.exporter.lowerMasterAndExport()
+      expect(silent.commands.map((c) => c.type)).not.toContain('mixer.set_master_volume')
+      const floor = setup({ masterDb: -95.5 })
+      floor.exporter.show()
+      floor.exporter.start()
+      await flush()
+      await finish(floor.worker, 0.5)
+      expect(floor.exporter.trim).toBeNull()
+      const near = setup({ masterDb: -90 })
+      near.exporter.show()
+      near.exporter.start()
+      await flush()
+      await finish(near.worker, 0.99)
+      expect(near.exporter.trim).toBe(6)
+    })
   })
 
   it('cuts a long name on whole characters (#1078)', () => {
@@ -368,7 +626,7 @@ describe('an export', () => {
     expect(exporter.phase).toBe('done')
     expect(worker.terminated).toBe(true)
     // The file is written: the dialog will propose its name again (#1078).
-    expect(commands.at(-1)).toEqual({ type: 'view.set_export_name', name: 'My- song-' })
+    expect(commands.at(-1)).toEqual({ type: 'view.set_export_name', name: 'My- song-', bars: false })
     expect(exporter.result).toMatchObject({
       name: 'Song.wav',
       kind: 'file',

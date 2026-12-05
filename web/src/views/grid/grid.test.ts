@@ -4,7 +4,7 @@ import type { FeedbackReport } from '../../lib/engine/feedback'
 import type { Clip, ProjectView } from '../../lib/generated/protocol'
 import { messages } from '../../lib/i18n'
 import { createStores, storesContext } from '../../lib/stores'
-import { activeCells, activeSignature, cellClips, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
+import { playheadAfterSend, activeCells, activeSignature, cellClips, clipCounts, clipHomes, sortedScenes, visibleRange } from './cells'
 import GridView from './GridView.svelte'
 
 const midi = (name = ''): Clip => ({ name, slot: null, content: { midi: { length: 7680, notes: [] } } }) as unknown as Clip
@@ -294,5 +294,45 @@ describe('the window of drawn cells', () => {
     expect(body).toContain('aria-colcount="33"')
     // The rows below the window keep their room.
     expect(body).toMatch(/class="skip[^"]*" style="height: \d+px;"/)
+  })
+})
+
+describe('what a drag of a clip says (#1085)', () => {
+  const vars = (text: string) => [...text.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort()
+  const keys = ['grid.dragMoved', 'grid.dragMovedTrack', 'grid.dragCopied', 'grid.dragCopiedTrack'] as const
+
+  it('has a moved and a copied text, with and without a track change, with the same placeholders in both languages', () => {
+    for (const key of keys) {
+      expect(vars(messages.fr[key]), key).toEqual(vars(messages.en[key]))
+      expect(vars(messages.en[key])).toEqual(expect.arrayContaining(['clip', 'from', 'to']))
+    }
+    for (const key of ['grid.dragMovedTrack', 'grid.dragCopiedTrack'] as const) expect(vars(messages.en[key])).toContain('track')
+  })
+
+  it('reads in order, from then to, in English and in French', () => {
+    const fill = (text: string) => text.replace('{clip}', 'Riff').replace('{from}', 'Scene 1').replace('{to}', 'Scene 3').replace('{track}', 'Bass')
+    expect(fill(messages.en['grid.dragMoved'])).toBe('Clip Riff moved from Scene 1 to Scene 3')
+    expect(fill(messages.en['grid.dragCopiedTrack'])).toBe('Clip Riff copied from Scene 1 to Scene 3, on Bass')
+    expect(fill(messages.fr['grid.dragMoved'])).toBe('Clip Riff déplacé de Scene 1 à Scene 3')
+    expect(fill(messages.fr['grid.dragCopiedTrack'])).toBe('Clip Riff copié de Scene 1 à Scene 3, sur Bass')
+    expect(messages.en['grid.dragUnnamed']).toBeTruthy()
+    expect(messages.fr['grid.dragUnnamed']).toBeTruthy()
+  })
+})
+
+describe('where the playhead goes after a scene is sent (#1085)', () => {
+  const meter = [{ tick: 0, signature: { numerator: 4, denominator: 4 } }]
+  const BAR = 3840
+  it('goes to the end of the section when the transport is stopped', () => {
+    expect(playheadAfterSend(meter, 4 * BAR, BAR, 'stopped')).toBe(5 * BAR)
+  })
+  it('rounds up to the next bar line when the section stops inside a bar', () => {
+    expect(playheadAfterSend(meter, 0, BAR + 960, 'stopped')).toBe(2 * BAR)
+    // The next send lands on the playhead's bar: right after the section, not over it.
+    expect(playheadAfterSend(meter, 0, BAR + 960, 'stopped')! % BAR).toBe(0)
+  })
+  it('does not move while the transport plays or records', () => {
+    expect(playheadAfterSend(meter, 0, BAR, 'playing')).toBeNull()
+    expect(playheadAfterSend(meter, 0, BAR, 'recording')).toBeNull()
   })
 })

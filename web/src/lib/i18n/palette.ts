@@ -55,6 +55,7 @@ export const palette = defineFeature(
     'palette.cmd.view.fold_track': 'Fold a track',
     'palette.cmd.view.set_snap': 'Set the snapping',
     'palette.cmd.view.set_export_name': 'Set the export file name',
+    'palette.cmd.view.set_export_range': 'Set the range the export opens on',
   },
   {
     'palette.title': 'Commandes',
@@ -104,5 +105,6 @@ export const palette = defineFeature(
     'palette.cmd.view.fold_track': 'Replier une piste',
     'palette.cmd.view.set_snap': 'Régler le magnétisme',
     'palette.cmd.view.set_export_name': 'Régler le nom du fichier exporté',
+    'palette.cmd.view.set_export_range': 'Régler la plage sur laquelle s’ouvre l’export',
   },
 )

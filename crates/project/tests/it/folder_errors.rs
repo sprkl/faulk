@@ -1458,6 +1458,9 @@ fn a_mutated_session_never_stops_the_open() {
             piano_roll: project::SnapSetting::Off,
         },
         export_name: Some("Mix".into()),
+        export_name_before: None,
+        export_bars_name: None,
+        export_range: None,
         record: Default::default(),
     };
     save_session(&mut fs, &session).unwrap();

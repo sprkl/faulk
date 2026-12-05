@@ -28,6 +28,7 @@ let clock = 0
 const TARGET = { at: 'arrangement' } as const
 const changed = (state: 'recording' | 'stopped' | 'committed' | 'discarded'): ProjectEvent => ({ type: 'recording_changed', take: 1, state })
 const notice = () => host.querySelector<HTMLElement>('[data-testid="transport-record-notice"]')
+const said = () => host.querySelector<HTMLElement>('[data-testid="transport-record-said"]')
 const target = () => host.querySelector<HTMLElement>('[data-testid="transport-record-target"]')
 
 function mountBar() {
@@ -69,6 +70,7 @@ afterEach(async () => {
 describe('the transport bar after a take', () => {
   it('says nothing when no take was made', () => {
     mountBar()
+    expect(said()?.textContent).toBe('')
     expect(notice()).toBeNull()
   })
 
@@ -80,7 +82,9 @@ describe('the transport bar after a take', () => {
     flushSync()
     expect(recorder.phase).toBe('idle')
     expect(notice()?.textContent?.trim()).toBe('Notes lost from the take: 3')
-    expect(notice()?.getAttribute('role')).toBe('status')
+    // The live region was there before the take ended, empty, and now holds the text (#1085).
+    expect(said()?.getAttribute('role')).toBe('status')
+    expect(said()?.textContent).toBe('Notes lost from the take: 3')
     ui.lang = 'fr'
     flushSync()
     expect(notice()?.textContent?.trim()).toBe('Notes perdues dans la prise : 3')
@@ -88,6 +92,34 @@ describe('the transport bar after a take', () => {
     startTake()
     expect(notice()).toBeNull()
     expect(target()).not.toBeNull()
+  })
+
+  it('says a take that caught no note, in both languages, and clears it when the next take starts (#1085)', () => {
+    mountBar()
+    startTake()
+    recorder.ran({ type: 'record.stop' }, { take: 1 }, [changed('stopped')])
+    // The engine reports the take over with no note: the page writes nothing and says so.
+    clock = SETTLE_MS
+    recorder.feedback({
+      seq: 3,
+      epoch: 1,
+      recordTake: 1,
+      recordCapturing: false,
+      recordTotal: 0,
+      recordDropped: 0,
+      liveOverflows: 0,
+      recorded: [],
+      clips: [],
+    } as never)
+    flushSync()
+    expect(recorder.dropped).toBe('empty')
+    expect(notice()?.textContent?.trim()).toBe('Nothing was recorded.')
+    expect(said()?.textContent).toBe('Nothing was recorded.')
+    ui.lang = 'fr'
+    flushSync()
+    expect(notice()?.textContent?.trim()).toBe('Rien n’a été enregistré.')
+    startTake()
+    expect(notice()).toBeNull()
   })
 
   it('shows a take dropped because the engine changed, then clears it with the next take', () => {

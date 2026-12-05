@@ -116,6 +116,8 @@
     clampRows,
     trackTargets,
     passCount,
+    audioPassCount,
+    audioLastPassCut,
     lastPassCut,
     followsPlacement,
     markerJump,
@@ -2421,7 +2423,7 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
-        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'KeyM'], undefined, ui.keyLayout), run: measureLevel },
+        { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
           id: 'more-markers',
@@ -2435,7 +2437,7 @@
         {
           id: 'more-fold-lanes',
           label: t('automation.menu.foldAll'),
-          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length === 0,
           separator: true,
           run: foldLanesAll,
@@ -2443,7 +2445,7 @@
         {
           id: 'more-open-lanes',
           label: t('automation.menu.openAll'),
-          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'A'], undefined, ui.keyLayout) : undefined,
           disabled: shownOwners.length > 0 || closedLanes.size === 0,
           run: openLanesAgain,
         },
@@ -2451,14 +2453,14 @@
         {
           id: 'more-fold-all',
           label: t('tracks.menu.foldAll'),
-          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: entries.every((e) => folded.has(e.id)),
           run: () => foldAll(stores, true),
         },
         {
           id: 'more-unfold-all',
           label: t('tracks.menu.unfoldAll'),
-          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
+          shortcut: entries.length > 0 && entries.every((e) => folded.has(e.id)) ? chordText(['Alt', 'Shift', 'L'], undefined, ui.keyLayout) : undefined,
           disabled: !entries.some((e) => folded.has(e.id)),
           run: () => foldAll(stores, false),
         },
@@ -2880,17 +2882,29 @@
     if (b.audio) parts.push(t('audio.clipAudio'))
     // A linked clip and a repeated content are said (#473), as they are drawn.
     if (b.uses > 1) parts.push(t('arrangement.clipLinked'))
-    const passes = b.audio ? 1 : passCount(b)
-    // An empty clip has no content to play again (#898): its placement is its length.
-    // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105).
-    if (passes > 1 && b.notes.length > 0)
-      parts.push(
-        !b.audio && lastPassCut(b)
-          ? passes === 2
-            ? t('arrangement.clipPassesCutOne')
-            : t('arrangement.clipPassesCut', { n: passes - 1 })
-          : t('arrangement.clipPasses', { n: passes }),
-      )
+    // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105). A looped audio
+    // clip says it of its loop, as a MIDI clip does of its content (#1085). An empty clip has no content to play again (#898).
+    if (b.audio) {
+      const loopPasses = audioPassCount(b.audio)
+      if (loopPasses > 1)
+        parts.push(
+          audioLastPassCut(b.audio)
+            ? loopPasses === 2
+              ? t('arrangement.clipLoopPassesCutOne')
+              : t('arrangement.clipLoopPassesCut', { n: loopPasses - 1 })
+            : t('arrangement.clipLoopPasses', { n: loopPasses }),
+        )
+    } else {
+      const passes = passCount(b)
+      if (passes > 1 && b.notes.length > 0)
+        parts.push(
+          lastPassCut(b)
+            ? passes === 2
+              ? t('arrangement.clipPassesCutOne')
+              : t('arrangement.clipPassesCut', { n: passes - 1 })
+            : t('arrangement.clipPasses', { n: passes }),
+        )
+    }
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')
   }

@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
+import { bindMnemonicKeys, MNEMONIC_LETTERS, mnemonicCode, type MnemonicLetter } from './keyboard'
 import { COMMAND_CATALOG } from './generated/protocol'
 import { translate } from './i18n'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
 import { BARE_SHORTCUT_CODES, PLAYING_KEYS, TYPING_TOGGLE_CODE } from './keyboard'
 import {
   chordId,
+  chordLabels,
   chordText,
   commandChords,
   commandShortcutText,
   helpShortcut,
   keyHelpParams,
   keyLabel,
+  layoutReader,
   noteKeysText,
   positionKey,
+  labelShortcutText,
   readKeyLayout,
   SHORTCUT_GROUPS,
   SHORTCUT_SCOPES,
@@ -108,6 +112,8 @@ describe('the keys of musical typing are named by position, from one source (#90
     ['KeyZ', 'w'],
     ['Period', ':'],
     ['Comma', ';'],
+    ['BracketLeft', '^'],
+    ['BracketRight', '$'],
   ])
   const find = (label: string) => SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === label)!
 
@@ -130,8 +136,8 @@ describe('the keys of musical typing are named by position, from one source (#90
   })
 
   it('shows the layout character for the rest and lengthen keys of the step entry, never a word', () => {
-    expect(stepKeyParams(azertyMap)).toEqual({ rest: ':', lengthen: ';' })
-    expect(stepKeyParams(null)).toEqual({ rest: '.', lengthen: ',' })
+    expect(stepKeyParams(azertyMap)).toEqual({ rest: ':', lengthen: ';', velDown: '^', velUp: '$' })
+    expect(stepKeyParams(null)).toEqual({ rest: '.', lengthen: ',', velDown: '[', velUp: ']' })
     for (const lang of ['en', 'fr'] as const) {
       for (const label of ['shortcut.stepRest', 'shortcut.stepLengthen'] as const) {
         expect(translate(lang, label, find(label).params!(azertyMap))).toMatch(/\([:;]\)$/)
@@ -174,6 +180,146 @@ describe('keys by position are written as the layout names them', () => {
     expect(await readKeyLayout({})).toBeNull()
     expect(await readKeyLayout(undefined)).toBeNull()
     expect(await readKeyLayout({ keyboard: { getLayoutMap: () => Promise.reject(new Error('denied')) } })).toBeNull()
+  })
+})
+
+describe('the layout reader (#1090)', () => {
+  const azerty = new Map([['KeyQ', 'a']])
+  const qwerty = new Map([['KeyQ', 'q']])
+  const later = <T>() => {
+    let resolve!: (value: T) => void
+    const promise = new Promise<T>((r) => (resolve = r))
+    return { promise, resolve }
+  }
+  it('applies each read in turn', async () => {
+    const seen: unknown[] = []
+    const maps = [azerty, qwerty]
+    const read = layoutReader(
+      () => Promise.resolve(maps.shift() ?? null),
+      (l) => seen.push(l),
+    )
+    await read()
+    await read()
+    expect(seen).toEqual([azerty, qwerty])
+  })
+  it('drops an older read that resolves after a newer one', async () => {
+    const seen: unknown[] = []
+    const slow = later<Map<string, string>>()
+    const reads = [() => slow.promise, () => Promise.resolve(qwerty)]
+    const read = layoutReader(
+      () => reads.shift()!(),
+      (l) => seen.push(l),
+    )
+    const first = read()
+    await read()
+    slow.resolve(azerty)
+    await first
+    expect(seen).toEqual([qwerty])
+  })
+  it('does not lose a good map to a refused read that was started after it', async () => {
+    const seen: unknown[] = []
+    const slow = later<Map<string, string> | null>()
+    const reads = [() => slow.promise, () => Promise.resolve(null)]
+    const read = layoutReader(
+      () => reads.shift()!(),
+      (l) => seen.push(l),
+    )
+    const first = read()
+    await read()
+    slow.resolve(azerty)
+    await first
+    expect(seen.at(-1)).toBe(azerty) // the refused read may be applied first, the good map is what stays
+  })
+  it('names a letter of another script by its Latin letter when the shortcut kept its position', () => {
+    bindMnemonicKeys(new Map([['KeyM', 'ь']]))
+    expect(chordLabels(['Alt', 'M'], false, new Map([['KeyM', 'ь']]))).toEqual(['Alt', 'M'])
+    expect(chordLabels(['Alt', 'M'], false, new Map([['KeyM', ',']]))).toEqual(['Alt', ','])
+  })
+  it('keeps the known layout when a later read is refused, and applies a first null', async () => {
+    const seen: unknown[] = []
+    const results = [null, azerty, null]
+    const read = layoutReader(
+      () => Promise.resolve(results.shift() ?? null),
+      (l) => seen.push(l),
+    )
+    await read()
+    await read()
+    await read()
+    expect(seen).toEqual([null, azerty])
+  })
+})
+
+describe('the lettered Alt shortcuts are named by their letter, never by the key a position has on another layout (#1090)', () => {
+  const azerty = new Map([
+    ['KeyM', ','],
+    ['Semicolon', 'm'],
+    ['KeyW', 'z'],
+    ['KeyZ', 'w'],
+  ])
+  const find = (label: string) => SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === label)!
+  afterEach(() => bindMnemonicKeys(null))
+  it('writes Measure level as Alt+Shift+M, not Alt+Shift+, on AZERTY', () => {
+    bindMnemonicKeys(new Map([...azerty, ...'bcdefghijklnoprstuvxy'.split('').map((c) => [`Key${c.toUpperCase()}`, c] as [string, string])]))
+    expect(labelShortcutText('shortcut.measureLevel', false, azerty)).toBe('Alt+Shift+M')
+    expect(labelShortcutText('shortcut.panel', false, azerty)).toBe('Alt+M')
+    expect(labelShortcutText('shortcut.fitSong', false, azerty)).toBe('Alt+Z')
+    expect(labelShortcutText('shortcut.measureLevel', false, null)).toBe('Alt+Shift+M')
+  })
+  it('names the key that acts when a letter fell back to its position under a known layout', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['KeyM', ','],
+        ['Quote', 'm'],
+        ['Semicolon', 'm'],
+      ]),
+    ) // M on two keys: Alt+M keeps KeyM, which types ","
+    expect(labelShortcutText('shortcut.panel', false, new Map([['KeyM', ',']]))).toBe('Alt+,')
+    expect(labelShortcutText('shortcut.panel', false, null)).toBe('Alt+M')
+  })
+  it('walks every key bound to a code: the list names the character the layout has there, and the lettered ones the letter that acts', () => {
+    // A full AZERTY map for the letters and the punctuation the registry uses.
+    const entries: [string, string][] = [
+      ...'bcdefghijklnoprstuvxy'.split('').map((c) => [`Key${c.toUpperCase()}`, c] as [string, string]),
+      ['KeyQ', 'a'],
+      ['KeyA', 'q'],
+      ['KeyW', 'z'],
+      ['KeyZ', 'w'],
+      ['KeyM', ','],
+      ['Semicolon', 'm'],
+      ['Comma', ';'],
+      ['Period', ':'],
+    ]
+    const map = new Map(entries)
+    bindMnemonicKeys(map)
+    let walked = 0
+    for (const chord of SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords))) {
+      const labels = chordLabels(chord, false, map)
+      chord.forEach((token, i) => {
+        if (/^(Key[A-Z]|Period|Comma)$/.test(token)) {
+          expect(labels[i], `${chord.join('+')} by position`).toBe(map.get(token)!.toUpperCase())
+          walked++
+        } else if (chord.includes('Alt') && (MNEMONIC_LETTERS as readonly string[]).includes(token)) {
+          expect(labels[i], `${chord.join('+')} by letter`).toBe(token)
+          expect(map.get(mnemonicCode(token as MnemonicLetter))?.toUpperCase(), `${token} acts on the key that types it`).toBe(token)
+          walked++
+        }
+      })
+    }
+    expect(walked).toBeGreaterThan(20)
+  })
+  it('every lettered Alt chord of the registry is a letter that keyboard.ts binds', () => {
+    const letters = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords))
+      .filter((c) => c.includes('Alt'))
+      .flatMap((c) => c.filter((t) => /^[A-Z]$/.test(t)))
+    expect(new Set(letters)).toEqual(new Set(['M', 'Z', 'K', 'N', 'L', 'A', 'G', 'R', 'C', 'E', 'P', 'B', 'T']))
+    for (const letter of letters) expect(MNEMONIC_LETTERS as readonly string[]).toContain(letter)
+  })
+  it('no lettered Alt chord of the registry is a Key<X> token (Period and Comma keep theirs, by position)', () => {
+    const lettered = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords)).filter(
+      (c) => c.includes('Alt') && c.some((t) => /^Key[A-Z]$/.test(t)),
+    )
+    expect(lettered).toEqual([])
+    expect(find('shortcut.trackTaller').chords).toEqual([['Alt', 'Period']])
   })
 })
 

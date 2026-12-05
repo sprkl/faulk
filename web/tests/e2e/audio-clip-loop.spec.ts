@@ -76,6 +76,7 @@ const TEXTS = {
     cell: 'Guitar, A: riff, audio clip, stopped, looped',
     past: 'Loop not changed: the clip ends at 3.1.',
     empty: 'Loop not changed: it must end after it starts.',
+    passes: 'plays its loop 7 times, then part of it again',
     kept: 'Loop kept: on Guitar, the clip at bars 1 to 8 plays past the end of its audio. Shorten it in the arrangement first.',
     uses: /^On the audio clip riff \(\d\)\.$/,
     label: 'Change an audio clip loop',
@@ -85,6 +86,7 @@ const TEXTS = {
     cell: 'Guitar, A : riff, clip audio, à l’arrêt, en boucle',
     past: 'Boucle inchangée : le clip finit à 3.1.',
     empty: 'Boucle inchangée : elle doit finir après son début.',
+    passes: 'joue sa boucle 7 fois, puis une partie de plus',
     kept: 'Boucle gardée : sur Guitar, le clip des mesures 1 à 8 joue au-delà de la fin de son audio. Raccourcis-le d’abord dans l’arrangement.',
     uses: /^Sur le clip audio riff \(\d\)\.$/,
     label: "Changer la boucle d'un clip audio",
@@ -197,6 +199,9 @@ for (const lang of ['en', 'fr'] as const) {
     await page.getByTestId('nav-arrangement').click()
     // Three seconds played once, then two-second returns until sixteen: at 3, 5, … 15.
     await expect.poll(async () => Number(await page.getByTestId('arr-stage').getAttribute('data-loop-marks'))).toBe(7)
+
+    // The placement's name says how many times it plays the loop, as a MIDI clip says its content's passes (#1085).
+    await expect(page.locator(`[data-testid=arr-item][data-block="${placement}"]`)).toHaveAccessibleName(new RegExp(x.passes))
 
     // The placement leads to the row of its clip (a copy of the cell's), which takes the focus; Delete there deletes nothing.
     const copy = sent.clip

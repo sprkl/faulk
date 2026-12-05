@@ -99,7 +99,7 @@ export function trackMenuItems(stores: TrackStores, entry: TrackEntry, at: { x: 
     {
       id: 'fold',
       label: t(folded ? 'tracks.menu.unfold' : 'tracks.menu.fold'),
-      shortcut: project.selected?.id === entry.id ? chordText(['Alt', 'KeyL'], undefined, ui.keyLayout) : undefined,
+      shortcut: project.selected?.id === entry.id ? chordText(['Alt', 'L'], undefined, ui.keyLayout) : undefined,
       separator: true,
       run: () => dispatcher.run(foldTrack(entry.id, !folded)),
     },
