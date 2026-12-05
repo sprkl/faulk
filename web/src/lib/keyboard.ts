@@ -114,6 +114,75 @@ export const NOTE_KEY_CODES: readonly string[] = Object.entries(KEY_OFFSETS)
 export const OCTAVE_DOWN_CODE = 'KeyZ'
 export const OCTAVE_UP_CODE = 'KeyX'
 
+/**
+ * The Alt shortcuts named by a letter follow the character, not the position (#1090). "Alt+M" is the key the user reads as M:
+ * on AZERTY, the key at the position QWERTY calls `Semicolon`. The browser's layout map (`navigator.keyboard.getLayoutMap()`)
+ * says which `KeyboardEvent.code` carries each character; without it (Firefox, Safari), or when the character is on no key,
+ * the shortcut keeps its QWERTY position. The bare keys (musical typing, quantize, the automation lanes) and the Period and
+ * Comma pair stay by position, named by the map (`positionKey`).
+ */
+export const MNEMONIC_LETTERS = ['A', 'B', 'C', 'E', 'G', 'K', 'L', 'M', 'N', 'P', 'R', 'T', 'Z'] as const
+export type MnemonicLetter = (typeof MNEMONIC_LETTERS)[number]
+
+/** What the layout map is asked: the character a code types, or undefined. */
+export interface CodeNames {
+  get(code: string): string | undefined
+}
+
+/** Where a character can sit on any layout: the letter rows, the punctuation keys and the digit row (a map has no other codes). */
+const SEARCHED_CODES: readonly string[] = [
+  ...'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((c) => `Key${c}`),
+  'Semicolon',
+  'Quote',
+  'BracketLeft',
+  'BracketRight',
+  'Backquote',
+  'Backslash',
+  'IntlBackslash',
+  'Slash',
+  'Minus',
+  'Equal',
+  ...'0123456789'.split('').map((d) => `Digit${d}`),
+  'Comma',
+  'Period',
+]
+/** The positions other Alt shortcuts keep for themselves: a letter that the layout puts there keeps its QWERTY position instead. */
+const RESERVED_CODES: ReadonlySet<string> = new Set([
+  'Period',
+  'Comma',
+  'BracketLeft',
+  'BracketRight',
+  'PageUp',
+  'PageDown',
+  ...'0123456789'.split('').map((d) => `Digit${d}`),
+])
+
+const defaultCodes = (): Record<MnemonicLetter, string> => Object.fromEntries(MNEMONIC_LETTERS.map((l) => [l, `Key${l}`])) as Record<MnemonicLetter, string>
+let mnemonicCodes: Record<MnemonicLetter, string> = defaultCodes()
+
+/** The `KeyboardEvent.code` that an Alt shortcut named by this letter listens to. */
+export function mnemonicCode(letter: MnemonicLetter): string {
+  return mnemonicCodes[letter]
+}
+
+/**
+ * Binds the lettered Alt shortcuts to the layout: each letter to the one code that types it. A letter the map does not give,
+ * gives twice, gives on a reserved position, or that would land on the same code as another letter, keeps its QWERTY
+ * position (all of them, on a clash, so two shortcuts never share a key). `null` goes back to the positions.
+ */
+export function bindMnemonicKeys(layout: CodeNames | null): void {
+  const next = defaultCodes()
+  if (layout) {
+    for (const letter of MNEMONIC_LETTERS) {
+      const found = SEARCHED_CODES.filter((code) => layout.get(code)?.toLowerCase() === letter.toLowerCase())
+      const code = found.length === 1 ? found[0] : undefined
+      if (code !== undefined && !RESERVED_CODES.has(code)) next[letter] = code
+    }
+    if (new Set(Object.values(next)).size !== MNEMONIC_LETTERS.length) Object.assign(next, defaultCodes())
+  }
+  mnemonicCodes = next
+}
+
 /** Octave change for the octave keys, by physical position. */
 export function octaveStep(code: string): -1 | 1 | 0 {
   if (code === OCTAVE_DOWN_CODE) return -1
@@ -325,38 +394,34 @@ export function lengthenShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 
 }
 
 /**
- * The piano roll's "Generate" (#694): Alt+G, by position. Alt alone (never a bare letter: G plays a note), no repeat, nothing
+ * The piano roll's "Generate" (#694): Alt+G, the key that types G. Alt alone (never a bare letter: G plays a note), no repeat, nothing
  * from a text field (a second press while the generator is open does nothing). Playing ignores every Alt event
  * (`ignoreKeyEvent`), so it plays nothing.
  */
-const GENERATE_CODE = 'KeyG'
 export function generateShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  return event.code === GENERATE_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+  return event.code === mnemonicCode('G') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 }
 
 /**
- * "Go to the placement" from the piano roll (#944): Alt+P, by position. Alt alone (never a bare letter: P plays a note), no
+ * "Go to the placement" from the piano roll (#944): Alt+P, the key that types P. Alt alone (never a bare letter: P plays a note), no
  * repeat, nothing from a text field. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const PLACEMENT_CODE = 'KeyP'
 export function placementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  return event.code === PLACEMENT_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
+  return event.code === mnemonicCode('P') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 }
 
 /**
  * Selecting notes by time in the piano roll (#1098): Alt+R selects the notes that start in the bar of the focused note or of the
  * free cursor, and adds the next bar at each press; Alt+C selects the notes that start at the same instant as the focused
- * note (the chord). By position, Alt alone (never a bare letter: R and C play notes), no repeat, nothing from a text field.
+ * note (the chord). The keys that type R and C (`mnemonicCode`), Alt alone (never a bare letter: R and C play notes), no repeat, nothing from a text field.
  * Playing ignores every Alt event (`ignoreKeyEvent`), so neither plays a note.
  */
-const SELECT_BAR_CODE = 'KeyR'
-const SELECT_CHORD_CODE = 'KeyC'
 const timeSelection = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>, code: string): boolean =>
   event.code === code && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat && !isTextTarget(event.target)
 export const selectBarShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
-  timeSelection(event, SELECT_BAR_CODE)
+  timeSelection(event, mnemonicCode('R'))
 export const selectChordShortcut = (event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean =>
-  timeSelection(event, SELECT_CHORD_CODE)
+  timeSelection(event, mnemonicCode('C'))
 
 /** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
@@ -368,80 +433,73 @@ export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
 }
 
 /**
- * The layout shortcuts (#472), all with Alt alone (never Ctrl: the browser takes Ctrl+digit for its tabs; never a bare
- * letter: the keys play). By position, so the layout does not matter: Alt+1, Alt+2, Alt+3 show the main views in the
- * registry's order (Arrangement, Grid, Mixer), Alt+M maximises the bottom panel or gives it back its size. Not in a
- * text field. Playing ignores any Alt event (`ignoreKeyEvent`), so none of these plays a note.
- */
-const PANEL_CODE = 'KeyM'
-/**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
  * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
- * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane (#1095), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
+ * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
 export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
-  if (event.shiftKey) return event.code === FOLD_CODE ? 'foldAll' : event.code === LANES_CODE ? 'foldLanes' : null
-  return ARRANGEMENT_CODES[event.code] ?? null
+  if (event.shiftKey) return event.code === mnemonicCode('L') ? 'foldAll' : event.code === mnemonicCode('A') ? 'foldLanes' : null
+  return arrangementCodes()[event.code] ?? null
 }
 
 type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter'
-const FOLD_CODE = 'KeyL'
-/** Alt+Shift+A (#1095): fold every open automation lane, or open again the ones it folded. */
-const LANES_CODE = 'KeyA'
 /**
- * Alt+Shift+M (#201): "Measure level", in every view (#1087: the level panel owns it, so the mixer has it too). By position.
+ * Alt+Shift+M (#201): "Measure level", in every view (#1087: the level panel owns it, so the mixer has it too). The key that types M.
  * Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift).
  */
 export function measureShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
-  return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === MEASURE_CODE
+  return event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.code === mnemonicCode('M')
 }
-const MEASURE_CODE = 'KeyM'
 
 /** The codes of `arrangementShortcut`, always with Alt (so not bare shortcuts). */
-const ARRANGEMENT_CODES: Readonly<Record<string, ArrangementAction>> = {
-  KeyK: 'addMarker',
-  KeyN: 'newClip',
+const arrangementCodes = (): Readonly<Record<string, ArrangementAction>> => ({
+  [mnemonicCode('K')]: 'addMarker',
+  [mnemonicCode('N')]: 'newClip',
   PageUp: 'prevMarker',
   PageDown: 'nextMarker',
-  KeyZ: 'fitSong',
-  [FOLD_CODE]: 'fold',
+  [mnemonicCode('Z')]: 'fitSong',
+  [mnemonicCode('L')]: 'fold',
   Period: 'taller',
   Comma: 'shorter',
-}
+})
 
+/**
+ * The layout shortcuts (#472), all with Alt alone (never Ctrl: the browser takes Ctrl+digit for its tabs; never a bare
+ * letter: the keys play). Alt+1, Alt+2, Alt+3 show the main views in the registry's order (Arrangement, Grid, Mixer),
+ * by the digit row's position; Alt+M, the key that types M, maximises the bottom panel or gives it back its size. Not in a
+ * text field. Playing ignores any Alt event (`ignoreKeyEvent`), so none of these plays a note.
+ */
 export function layoutShortcut(
   event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>,
 ): { view: number } | 'panel' | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat || isTextTarget(event.target)) return null
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(event.code)
   if (digit) return { view: Number(digit[1]) - 1 }
-  return event.code === PANEL_CODE ? 'panel' : null
+  return event.code === mnemonicCode('M') ? 'panel' : null
 }
 
 /**
- * The device browser (#190): Alt+B, by position. Alt alone (never a bare letter: B plays no note, but the rule is the
+ * The device browser (#190): Alt+B, the key that types B. Alt alone (never a bare letter: B plays no note, but the rule is the
  * same for every shortcut), no repeat, nothing from a text field except the browser's own search field, where the
  * same key closes it. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const BROWSER_CODE = 'KeyB'
 export function browserShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
-  if (event.code !== BROWSER_CODE || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false
+  if (event.code !== mnemonicCode('B') || !event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.repeat) return false
   const target = event.target as HTMLElement | null
   return !isTextTarget(target) || (typeof target?.closest === 'function' && target.closest('[data-browser-search]') !== null)
 }
 
 /**
- * Tap tempo (#195): Alt+T, by position. Alt alone (never a bare letter: T plays a note), no repeat (a held key is one tap),
+ * Tap tempo (#195): Alt+T, the key that types T. Alt alone (never a bare letter: T plays a note), no repeat (a held key is one tap),
  * nothing from a text field. Playing ignores every Alt event (`ignoreKeyEvent`), so it plays nothing.
  */
-const TAP_CODE = 'KeyT'
 export function tapShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
   return isTapChord(event) && !event.repeat && !isTextTarget(event.target)
 }
 
 /** The tap chord itself, repeats and text fields included: what a series of taps must not mistake for another key. */
 export function isTapChord(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey'>): boolean {
-  return event.code === TAP_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+  return event.code === mnemonicCode('T') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
 }

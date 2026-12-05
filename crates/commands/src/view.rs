@@ -77,9 +77,16 @@ domain! {
     };
 
     /// Set the file name the export dialog proposes for this project (without `.wav`), or
-    /// clear it with `null` (the dialog then proposes the project's name). The page sets it
-    /// when an export has written its file. It is not the name of any file: it renders nothing and writes
-    /// nothing. At most 100 characters, none a control character, else refused with `invalid`.
+    /// clear it with `null`. Without `bars` (or with `bars: false`) it is the name of the song
+    /// or the loop: the name it replaces is kept as the dialog's second choice, and `null`
+    /// clears both, so the dialog proposes the project's name. With `bars: true` it is the name
+    /// of a range of bars (a try-out), kept apart from the song's, with no second choice:
+    /// `null` clears only that name, and the dialog then proposes the song's name followed by
+    /// the bars (for example `Song-5-8`); the song's names are left as they are. The page sets
+    /// them when an export has written its file; a bars export keeps its name only when the user
+    /// chose it, not the one the dialog made from the song's name and the bars. It is not the
+    /// name of any file: it renders nothing and writes nothing. At most 100 characters, none a
+    /// control character, else refused with `invalid`.
     /// Session state: not undoable, not in the history, not saved with the project but found
     /// again on reopening. Works before audio starts, once the page has a project.
     "view.set_export_name" (kind = "live", undo = "none", destructive = false)
@@ -88,9 +95,32 @@ domain! {
         #[serde(deserialize_with = "Option::deserialize")]
         #[schemars(required, transform = crate::contract::allow_null)]
         name: Option<String>,
+        /// `true`: the name of a range of bars (a try-out), kept apart from the song's and
+        /// without a second name; absent or `false`: the name of the song or the loop, which
+        /// keeps the name it replaces as the dialog's second choice.
+        #[serde(default)]
+        bars: bool,
     } => {
         /// The remembered name before the command.
         previous: Option<String>,
+    };
+
+    /// Set the range the export dialog opens on (#1083): the whole song, the loop, or some
+    /// bars (`from_bar` to `to_bar`, counted from 1, the last one included and not before the
+    /// first; `bars` needs both, the other ranges take none), or clear it with `null` (the dialog
+    /// then opens on the song). The page sets it when an export has written its file. It renders
+    /// nothing and writes nothing. A range that is not well formed is refused with `invalid`.
+    /// Session state: not undoable, not in the history, not saved with the project but found
+    /// again on reopening. Works before audio starts, once the page has a project.
+    "view.set_export_range" (kind = "live", undo = "none", destructive = false)
+    SetExportRange {
+        /// Required: `null` clears it, a missing field is an error.
+        #[serde(deserialize_with = "Option::deserialize")]
+        #[schemars(required, transform = crate::contract::allow_null)]
+        range: Option<project::ExportRange>,
+    } => {
+        /// The remembered range before the command.
+        previous: Option<project::ExportRange>,
     };
 
     /// Set how the user's gestures snap in the arrangement or in the piano roll (each has its
@@ -149,7 +179,8 @@ pub fn apply(
         }
         Command::FoldTrack { track, folded } => fold_track(state, track.as_ref(), *folded),
         Command::SetSnap { view, snap } => set_snap(state, *view, *snap),
-        Command::SetExportName { name } => set_export_name(state, name.as_deref()),
+        Command::SetExportName { name, bars } => set_export_name(state, name.as_deref(), *bars),
+        Command::SetExportRange { range } => set_export_range(state, *range),
         // The page applies it (the browser keeps the choice); the project and its session stay.
         Command::SetTheme { .. } => Ok(Outcome {
             output: Output::SetTheme {},
@@ -163,6 +194,7 @@ pub fn apply(
 fn set_export_name(
     state: &mut State,
     name: Option<&str>,
+    bars: bool,
 ) -> Result<Outcome<Command, Output>, CommandError> {
     if name.is_some_and(|name| !project::is_export_name(name)) {
         return Err(CommandError::Invalid {
@@ -174,7 +206,34 @@ fn set_export_name(
         });
     }
     let name = name.map(str::to_owned);
+    if bars {
+        let previous = std::mem::replace(&mut state.session.export_bars_name, name.clone());
+        return Ok(Outcome {
+            output: Output::SetExportName {
+                previous: previous.clone(),
+            },
+            undo: Undo::None,
+            events: if previous == name {
+                vec![]
+            } else {
+                vec![ProjectEvent::ExportNameChanged { name }]
+            },
+            control: vec![],
+        });
+    }
     let previous = std::mem::replace(&mut state.session.export_name, name.clone());
+    // The name it replaces becomes the second one offered (#1083); `null` clears both.
+    match (&previous, &name) {
+        (Some(old), Some(new)) if old != new => {
+            state.session.export_name_before = Some(old.clone());
+        }
+        (_, None) => state.session.export_name_before = None,
+        _ => {}
+    }
+    // Never the same name twice.
+    if state.session.export_name_before == state.session.export_name {
+        state.session.export_name_before = None;
+    }
     Ok(Outcome {
         output: Output::SetExportName {
             previous: previous.clone(),
@@ -184,6 +243,29 @@ fn set_export_name(
             vec![]
         } else {
             vec![ProjectEvent::ExportNameChanged { name }]
+        },
+        control: vec![],
+    })
+}
+
+fn set_export_range(
+    state: &mut State,
+    range: Option<project::ExportRange>,
+) -> Result<Outcome<Command, Output>, CommandError> {
+    if range.is_some_and(|range| !range.is_valid()) {
+        return Err(CommandError::Invalid {
+            field: "range".into(),
+            message: "the bars range needs from_bar and to_bar (from 1, in order); the song and the loop take none".into(),
+        });
+    }
+    let previous = std::mem::replace(&mut state.session.export_range, range);
+    Ok(Outcome {
+        output: Output::SetExportRange { previous },
+        undo: Undo::None,
+        events: if previous == range {
+            vec![]
+        } else {
+            vec![ProjectEvent::ExportRangeChanged { range }]
         },
         control: vec![],
     })

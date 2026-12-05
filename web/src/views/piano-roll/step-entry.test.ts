@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
-import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE } from '../../lib/keyboard'
+import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE, bindMnemonicKeys, mnemonicCode } from '../../lib/keyboard'
 import { PPQ } from '../transport/time'
 import {
   ACCENT_FLOOR,
@@ -15,7 +15,6 @@ import {
   movedVelocity,
   neighbourLength,
   REST_CODE,
-  STEP_ENTRY_CODE,
   stepEntryKey,
   VELOCITY_DOWN_CODE,
   VELOCITY_STEP,
@@ -146,12 +145,23 @@ describe('the velocity and length keys come before the zoom (#1097)', () => {
 })
 
 describe('isStepEntryToggle', () => {
+  afterEach(() => bindMnemonicKeys(null))
+  it('follows the key that types E on the layout (#1090)', () => {
+    bindMnemonicKeys(
+      new Map([
+        ['KeyR', 'e'],
+        ['KeyE', 'r'],
+      ]),
+    ) // a layout that swaps E and R
+    expect(isStepEntryToggle(key({ code: 'KeyR', altKey: true }))).toBe(true)
+    expect(isStepEntryToggle(key({ code: 'KeyE', altKey: true }))).toBe(false)
+  })
   it('is Alt+E alone, without a repeat', () => {
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true }))).toBe(true)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, shiftKey: true }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, ctrlKey: true }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, repeat: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true }))).toBe(true)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E') }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, shiftKey: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, ctrlKey: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, repeat: true }))).toBe(false)
     expect(isStepEntryToggle(key({ code: 'KeyG', altKey: true }))).toBe(false)
   })
 })

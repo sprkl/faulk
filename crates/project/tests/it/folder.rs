@@ -808,6 +808,13 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
             piano_roll: project::SnapSetting::EighthTriplet,
         },
         export_name: Some("Ricochet - sans lead".into()),
+        export_name_before: Some("Ricochet".into()),
+        export_bars_name: Some("essai".into()),
+        export_range: Some(project::ExportRange {
+            region: project::ExportRangeKind::Bars,
+            from_bar: Some(29),
+            to_bar: Some(32),
+        }),
     };
     assert!(save_session(&mut fs, &session).unwrap());
     assert!(
@@ -824,6 +831,32 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.midi_input.as_deref(), Some("Keys"));
     assert_eq!(loaded.snap, session.snap);
     assert_eq!(loaded.export_name.as_deref(), Some("Ricochet - sans lead"));
+    assert_eq!(loaded.export_name_before.as_deref(), Some("Ricochet"));
+    assert_eq!(loaded.export_bars_name.as_deref(), Some("essai"));
+    assert_eq!(loaded.export_range, session.export_range);
+
+    // An export range that is not one (#1083) is none, and the rest of the session is kept.
+    for (range, kept) in [
+        (r#"{"region":"song"}"#, true),
+        (r#"{"region":"bars","from_bar":2,"to_bar":2}"#, true),
+        (r#"{"region":"bars","from_bar":3,"to_bar":2}"#, false),
+        (r#"{"region":"bars","from_bar":0,"to_bar":2}"#, false),
+        (r#"{"region":"bars"}"#, false),
+        (r#"{"region":"song","from_bar":1,"to_bar":2}"#, false),
+        (r#"{"region":"a-later-one"}"#, false),
+        (r#"{"region":"loop","extra":1}"#, false),
+        ("3", false),
+        ("null", false),
+    ] {
+        let text = format!(
+            r#"{{"selected_track": null, "solo": ["{t}"], "midi_input": "Keys", "export_range": {range}}}"#
+        );
+        fs.insert(".faulk/session.json", text.as_bytes());
+        let (s, how) = load_session(&fs, &project);
+        assert_eq!(how, SessionLoad::Loaded, "{range}");
+        assert_eq!(s.solo, [t.clone()].into(), "{range}");
+        assert_eq!(s.export_range.is_some(), kept, "{range}");
+    }
 
     // An export name that is not a name (#1078) is none, and the rest of the session is kept;
     // a session written before the field has none.

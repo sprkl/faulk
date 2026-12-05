@@ -57,6 +57,34 @@ pub struct SessionState {
         deserialize_with = "lenient_export_name"
     )]
     pub export_name: Option<String>,
+    /// The name the export dialog used before [`export_name`](Self::export_name) (#1083): the
+    /// dialog offers both, so that alternating two exports (the whole song, then without the
+    /// lead) does not mean typing a name each time. Always another name than `export_name`,
+    /// and none when `export_name` is none. Written and read like `export_name`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_export_name"
+    )]
+    pub export_name_before: Option<String>,
+    /// The name the export dialog last used for a range of bars (#1083), kept apart from the song's
+    /// so that a try-out is never proposed as the song's name, and is not typed again. Written and
+    /// read like `export_name`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_export_name"
+    )]
+    pub export_bars_name: Option<String>,
+    /// The range the export dialog last used (#1083): it opens on it again. The screen's, so
+    /// never in the project nor the history. Not written when there is none; read leniently:
+    /// a value that is not a valid range is none, and the rest of the session stays.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_export_range"
+    )]
+    pub export_range: Option<ExportRange>,
     /// The settings of MIDI recording (RE-2): they belong to the machine (its latency), not
     /// to the music. A session saved before recording existed has the defaults.
     #[serde(default)]
@@ -152,6 +180,52 @@ fn lenient_export_name<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<
         .as_str()
         .filter(|name| is_export_name(name))
         .map(str::to_owned))
+}
+
+/// Which part of the song an export covers (the session's copy of `project.export_audio`'s region).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportRangeKind {
+    /// The whole arrangement.
+    Song,
+    /// The loop region.
+    Loop,
+    /// Some bars, `from_bar` to `to_bar`.
+    Bars,
+}
+
+/// The range the export dialog last used (#1083).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportRange {
+    pub region: ExportRangeKind,
+    /// First bar of the `bars` range, from 1; absent for the other ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_bar: Option<u32>,
+    /// Last bar of the `bars` range, included, not before `from_bar`; absent for the other ranges.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub to_bar: Option<u32>,
+}
+
+impl ExportRange {
+    /// Whether the range is well formed: `bars` has both bars (from 1, in order), the others none.
+    pub fn is_valid(&self) -> bool {
+        match (self.region, self.from_bar, self.to_bar) {
+            (ExportRangeKind::Bars, Some(from), Some(to)) => from >= 1 && to >= from,
+            (ExportRangeKind::Bars, ..) => false,
+            (_, from, to) => from.is_none() && to.is_none(),
+        }
+    }
+}
+
+/// The export range read from a session file: one that does not read, or is not valid, is none.
+fn lenient_export_range<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<ExportRange>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(serde_json::from_value::<ExportRange>(value)
+        .ok()
+        .filter(ExportRange::is_valid))
 }
 
 /// The settings of MIDI recording, in the session.
