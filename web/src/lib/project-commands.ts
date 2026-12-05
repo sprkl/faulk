@@ -62,7 +62,7 @@ export const exportAudio = (fields: Omit<Extract<Command, { type: 'project.expor
 })
 
 /** The file name the export dialog proposes again for this project (session state, #1078). */
-export const setExportName = (name: string | null): Command => ({ type: 'view.set_export_name', name })
+export const setExportName = (name: string | null, bars = false): Command => ({ type: 'view.set_export_name', name, bars })
 
 /** The range the export dialog opens on again (session state, #1083). */
 export const setExportRange = (range: Extract<Command, { type: 'view.set_export_range' }>['range']): Command => ({ type: 'view.set_export_range', range })

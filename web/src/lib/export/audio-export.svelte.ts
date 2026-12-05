@@ -104,6 +104,8 @@ export interface ExportHost {
   mediaFolder(): FileSystemDirectoryHandle | null
   /** The file name the export before that one used (#1083), or `null`: the dialog offers both. */
   exportNameBefore(): string | null
+  /** The file name the last export of a range of bars used (#1083), or `null`: a try-out has its own memory. */
+  exportBarsName(): string | null
   /** The range the last export used (the session's, #1083), or `null` when it has none. */
   exportRange(): ExportRange | null
   /** The master's volume in dB, `null` when it is silence (#1083). */
@@ -227,10 +229,8 @@ export class AudioExport {
   private waitTimer: ReturnType<typeof setTimeout> | undefined
   /** The settings `planCache` was made for (#1083). */
   private planKey = ''
-  /** The name the dialog proposed for a few bars (#1083): not the song's, so it is never kept as the remembered name. */
-  private proposedTryOut: string | null = null
-  /** The name the dialog proposed for the song or the loop, the one the try-out name gives way to. */
-  private proposedBase = ''
+  /** The name the dialog proposed for the range it shows (#1083): while the field still holds it, a change of range changes it. */
+  private proposed = ''
   private planCache: { seconds: number; bytes: number } | null = null
   /** The helper's export under way (#319): its port, its number, and the end of its listening. */
   private helper: { port: HelperExportPort; id: number; unlisten: () => void } | null = null
@@ -263,6 +263,8 @@ export class AudioExport {
    * none while there is only one (the field already holds it).
    */
   get recentNames(): string[] {
+    // A range of bars has its own memory, with one name: nothing to choose from.
+    if (this.choices.region === 'bars') return []
     const names = [this.host.exportName(), this.host.exportNameBefore()].filter((name): name is string => name !== null)
     // A session file edited by hand may hold the same name twice.
     return names.length > 1 && names[0] !== names[1] ? names : []
@@ -333,28 +335,47 @@ export class AudioExport {
     // The range the last export used comes back (#1083); a setting a command left out keeps its default.
     const last = this.host.exportRange()
     const remembered: Partial<ExportChoices> = last ? { region: last.region, fromBar: last.from_bar ?? undefined, toBar: last.to_bar ?? undefined } : {}
+    // A range of bars that reaches past the song's end now (it was shortened since) is brought back into the song, and the dialog says so.
+    const songBars = this.host.songBars()
+    let adjusted: MessageKey | null = null
+    if (choices.region === undefined && remembered.region === 'bars' && remembered.fromBar !== undefined && remembered.toBar !== undefined) {
+      if (remembered.fromBar > songBars) {
+        remembered.region = 'song'
+        remembered.fromBar = remembered.toBar = undefined
+        adjusted = 'export.rangeGone'
+      } else if (remembered.toBar > songBars) {
+        remembered.toBar = songBars
+        adjusted = 'export.rangeCut'
+      }
+    }
     this.planKey = ''
-    // A few bars are a try-out: the dialog never proposes the song's own name for them, it would overwrite the song.
-    const base = this.host.exportName() ?? cleanName(this.host.projectName())
-    const tryOut = last?.region === 'bars' && last.from_bar != null && last.to_bar != null ? cleanName(`${base}-${last.from_bar}-${last.to_bar}`) : null
     this.choices = {
       ...DEFAULT_CHOICES,
-      toBar: this.host.songBars(),
-      fileName: tryOut ?? base,
+      toBar: songBars,
       ...Object.fromEntries(Object.entries(remembered).filter(([, value]) => value !== undefined)),
       ...Object.fromEntries(Object.entries(choices).filter(([, value]) => value !== undefined)),
     }
-    // A command that asked for another range than the try-out's does not inherit its name.
-    this.proposedTryOut = tryOut
-    this.proposedBase = base
-    if (tryOut !== null && this.choices.fileName === tryOut && this.choices.region !== 'bars') this.choices.fileName = base
     // A loop that does not exist is not offered.
     if (this.choices.region === 'loop' && !this.hasLoop) this.choices.region = 'song'
+    // The name for the range shown: the song's two names are the song's, a range of bars has its own (#1083).
+    this.proposed = this.choices.fileName = this.proposalFor(this.choices.region)
     this.phase = 'options'
     this.result = null
     this.error = null
-    this.notice = null
+    this.notice = adjusted
     this.open = true
+  }
+
+  /** The name proposed for a range: the last used for the song, or for a range of bars (a try-out), else one made from the song's. */
+  private proposalFor(region: ExportChoices['region']): string {
+    const song = this.host.exportName() ?? cleanName(this.host.projectName())
+    if (region !== 'bars') return song
+    return this.host.exportBarsName() ?? this.tryOutName(song)
+  }
+
+  /** The name a range of bars gets when none was used yet: the song's, with the bars. */
+  private tryOutName(song: string): string {
+    return cleanName(`${song}-${this.choices.fromBar}-${this.choices.toBar}`)
   }
 
   /**
@@ -380,12 +401,12 @@ export class AudioExport {
   }
 
   /**
-   * The user picks a range. A try-out name the dialog proposed for a few bars gives way to the song's name when the
-   * range is no longer a few bars, as long as the field is untouched (#1083): the song never lands in `name-29-32.wav`.
+   * The user picks a range. The name the dialog proposed follows the range, as long as the field is untouched (#1083):
+   * a try-out's name never lands on the song, nor the song's on a try-out.
    */
   setRegion(region: ExportChoices['region']) {
     this.choices.region = region
-    if (region !== 'bars' && this.proposedTryOut !== null && this.choices.fileName === this.proposedTryOut) this.choices.fileName = this.proposedBase
+    if (this.choices.fileName === this.proposed) this.proposed = this.choices.fileName = this.proposalFor(region)
   }
 
   /** Closes the dialog. A render under way is cancelled. */
@@ -501,9 +522,13 @@ export class AudioExport {
   private remember() {
     const { region, fromBar, toBar } = this.choices
     this.host.run(setExportRange(region === 'bars' ? { region, from_bar: fromBar, to_bar: toBar } : { region }))
-    // The try-out's own name (or a few bars) is not the song's: it stays out of the remembered names.
     const name = cleanName(this.choices.fileName)
-    if (region !== 'bars' && name !== this.proposedTryOut) this.host.run(setExportName(name))
+    // A range of bars has a memory of its own, so that a try-out never becomes the song's name and is not typed again;
+    // the name made from the song's and the bars is not kept (the next bars would carry the old ones).
+    if (region === 'bars') {
+      const made = this.tryOutName(this.host.exportName() ?? cleanName(this.host.projectName()))
+      if (name !== made) this.host.run(setExportName(name, true))
+    } else this.host.run(setExportName(name))
   }
 
   /** The dialog's settings as the command takes them. */

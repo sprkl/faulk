@@ -19088,11 +19088,16 @@
         "undo": "none"
       },
       {
-        "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+        "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). With `bars: true` it\nis the name proposed for a range of bars instead, kept apart from the song's. The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
         "destructive": false,
         "input_schema": {
           "additionalProperties": false,
           "properties": {
+            "bars": {
+              "default": false,
+              "description": "`true`: the name of a range of bars (a try-out), kept apart from the song's and\nwithout a second name; absent or `false`: the name of the song or the loop, which\nkeeps the name it replaces as the dialog's second choice.",
+              "type": "boolean"
+            },
             "name": {
               "anyOf": [
                 {
@@ -26684,8 +26689,13 @@
             },
             {
               "additionalProperties": false,
-              "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
+              "description": "Set the file name the export dialog proposes for this project (without `.wav`), or\nclear it with `null` (the dialog then proposes the project's name). With `bars: true` it\nis the name proposed for a range of bars instead, kept apart from the song's. The page sets it\nwhen an export has written its file. It is not the name of any file: it renders nothing and writes\nnothing. At most 100 characters, none a control character, else refused with `invalid`.\nSession state: not undoable, not in the history, not saved with the project but found\nagain on reopening. Works before audio starts, once the page has a project.",
               "properties": {
+                "bars": {
+                  "default": false,
+                  "description": "`true`: the name of a range of bars (a try-out), kept apart from the song's and\nwithout a second name; absent or `false`: the name of the song or the loop, which\nkeeps the name it replaces as the dialog's second choice.",
+                  "type": "boolean"
+                },
                 "name": {
                   "anyOf": [
                     {
@@ -39170,6 +39180,13 @@
               },
               "type": "array",
               "uniqueItems": true
+            },
+            "export_bars_name": {
+              "description": "The name the export dialog last used for a range of bars (#1083), kept apart from the song's\nso that a try-out is never proposed as the song's name, and is not typed again. Written and\nread like `export_name`.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "export_name": {
               "description": "The file name the export dialog last used for this project (#1078), without `.wav`:\nthe dialog proposes it again. The screen's, so never in the project nor the history.\nNot written when there is none, so that a build from before it reads the file; with a\nname, that build uses the default session, as for every field added. Read leniently:\na value that is not a valid name (a later build's, a hand edit) is no name, and the\nrest of the session stays.",

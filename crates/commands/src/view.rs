@@ -77,7 +77,8 @@ domain! {
     };
 
     /// Set the file name the export dialog proposes for this project (without `.wav`), or
-    /// clear it with `null` (the dialog then proposes the project's name). The page sets it
+    /// clear it with `null` (the dialog then proposes the project's name). With `bars: true` it
+    /// is the name proposed for a range of bars instead, kept apart from the song's. The page sets it
     /// when an export has written its file. It is not the name of any file: it renders nothing and writes
     /// nothing. At most 100 characters, none a control character, else refused with `invalid`.
     /// Session state: not undoable, not in the history, not saved with the project but found
@@ -88,6 +89,11 @@ domain! {
         #[serde(deserialize_with = "Option::deserialize")]
         #[schemars(required, transform = crate::contract::allow_null)]
         name: Option<String>,
+        /// `true`: the name of a range of bars (a try-out), kept apart from the song's and
+        /// without a second name; absent or `false`: the name of the song or the loop, which
+        /// keeps the name it replaces as the dialog's second choice.
+        #[serde(default)]
+        bars: bool,
     } => {
         /// The remembered name before the command.
         previous: Option<String>,
@@ -167,7 +173,7 @@ pub fn apply(
         }
         Command::FoldTrack { track, folded } => fold_track(state, track.as_ref(), *folded),
         Command::SetSnap { view, snap } => set_snap(state, *view, *snap),
-        Command::SetExportName { name } => set_export_name(state, name.as_deref()),
+        Command::SetExportName { name, bars } => set_export_name(state, name.as_deref(), *bars),
         Command::SetExportRange { range } => set_export_range(state, *range),
         // The page applies it (the browser keeps the choice); the project and its session stay.
         Command::SetTheme { .. } => Ok(Outcome {
@@ -182,6 +188,7 @@ pub fn apply(
 fn set_export_name(
     state: &mut State,
     name: Option<&str>,
+    bars: bool,
 ) -> Result<Outcome<Command, Output>, CommandError> {
     if name.is_some_and(|name| !project::is_export_name(name)) {
         return Err(CommandError::Invalid {
@@ -193,6 +200,21 @@ fn set_export_name(
         });
     }
     let name = name.map(str::to_owned);
+    if bars {
+        let previous = std::mem::replace(&mut state.session.export_bars_name, name.clone());
+        return Ok(Outcome {
+            output: Output::SetExportName {
+                previous: previous.clone(),
+            },
+            undo: Undo::None,
+            events: if previous == name {
+                vec![]
+            } else {
+                vec![ProjectEvent::ExportNameChanged { name }]
+            },
+            control: vec![],
+        });
+    }
     let previous = std::mem::replace(&mut state.session.export_name, name.clone());
     // The name it replaces becomes the second one offered (#1083); `null` clears both.
     match (&previous, &name) {

@@ -809,6 +809,7 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
         },
         export_name: Some("Ricochet - sans lead".into()),
         export_name_before: Some("Ricochet".into()),
+        export_bars_name: Some("essai".into()),
         export_range: Some(project::ExportRange {
             region: project::ExportRangeKind::Bars,
             from_bar: Some(29),
@@ -831,6 +832,7 @@ fn the_session_is_lenient_and_forgets_missing_tracks() {
     assert_eq!(loaded.snap, session.snap);
     assert_eq!(loaded.export_name.as_deref(), Some("Ricochet - sans lead"));
     assert_eq!(loaded.export_name_before.as_deref(), Some("Ricochet"));
+    assert_eq!(loaded.export_bars_name.as_deref(), Some("essai"));
     assert_eq!(loaded.export_range, session.export_range);
 
     // An export range that is not one (#1083) is none, and the rest of the session is kept.

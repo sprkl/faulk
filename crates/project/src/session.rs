@@ -67,6 +67,15 @@ pub struct SessionState {
         deserialize_with = "lenient_export_name"
     )]
     pub export_name_before: Option<String>,
+    /// The name the export dialog last used for a range of bars (#1083), kept apart from the song's
+    /// so that a try-out is never proposed as the song's name, and is not typed again. Written and
+    /// read like `export_name`.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "lenient_export_name"
+    )]
+    pub export_bars_name: Option<String>,
     /// The range the export dialog last used (#1083): it opens on it again. The screen's, so
     /// never in the project nor the history. Not written when there is none; read leniently:
     /// a value that is not a valid range is none, and the rest of the session stays.

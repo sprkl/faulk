@@ -253,6 +253,7 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
         })),
         on(Command::View(view::Command::SetExportName {
             name: Some("Ricochet - sans lead".into()),
+            bars: false,
         })),
         on(Command::View(view::Command::SetExportRange {
             range: Some(::project::ExportRange {
@@ -901,6 +902,7 @@ fn set_export_name_keeps_the_name_it_replaces() {
     let mut set = |s: &mut commands::State, name: Option<&str>| {
         Command::View(view::Command::SetExportName {
             name: name.map(str::to_owned),
+            bars: false,
         })
         .apply(s, &mut c)
         .unwrap();
@@ -924,6 +926,54 @@ fn set_export_name_keeps_the_name_it_replaces() {
     assert_eq!(names(&s), pair("Song - no lead", "Song"));
     set(&mut s, None);
     assert_eq!(names(&s), (None, None));
+}
+
+/// The name of a range of bars is kept apart from the song's (#1083).
+#[test]
+fn set_export_name_for_bars_leaves_the_song_names_alone() {
+    let mut s = fixture().state;
+    let mut c = context();
+    let mut set = |s: &mut commands::State, name: Option<&str>, bars: bool| {
+        Command::View(view::Command::SetExportName {
+            name: name.map(str::to_owned),
+            bars,
+        })
+        .apply(s, &mut c)
+        .unwrap()
+    };
+    set(&mut s, Some("Song"), false);
+    let out = set(&mut s, Some("essai-nappe"), true);
+    assert_eq!(
+        out.events,
+        [ProjectEvent::ExportNameChanged {
+            name: Some("essai-nappe".into())
+        }]
+    );
+    assert_eq!(s.session.export_name.as_deref(), Some("Song"));
+    assert_eq!(s.session.export_name_before, None);
+    assert_eq!(s.session.export_bars_name.as_deref(), Some("essai-nappe"));
+    assert!(set(&mut s, Some("essai-nappe"), true).events.is_empty());
+    set(&mut s, Some("Song 2"), false);
+    assert_eq!(s.session.export_bars_name.as_deref(), Some("essai-nappe"));
+    set(&mut s, None, true);
+    assert_eq!(s.session.export_bars_name, None);
+    assert_eq!(s.session.export_name.as_deref(), Some("Song 2"));
+    // Not a name: refused for bars as for the song.
+    let error = Command::View(view::Command::SetExportName {
+        name: Some(String::new()),
+        bars: true,
+    })
+    .apply(&mut s, &mut c)
+    .unwrap_err();
+    assert!(matches!(error, commands::CommandError::Invalid { .. }));
+    // `bars` may be left out: it is the song's name then.
+    let parsed: Command =
+        serde_json::from_value(serde_json::json!({"type": "view.set_export_name", "name": "A"}))
+            .unwrap();
+    assert!(matches!(
+        parsed,
+        Command::View(view::Command::SetExportName { bars: false, .. })
+    ));
 }
 
 /// `view.set_export_range` (#1083): session only, live, a well formed range or `null`, one
@@ -1031,6 +1081,7 @@ fn set_export_name_is_session_only_and_refuses_what_is_not_a_name() {
     let set = |name: Option<&str>| {
         Command::View(view::Command::SetExportName {
             name: name.map(str::to_owned),
+            bars: false,
         })
     };
     let previous = |output: &Output| match output {

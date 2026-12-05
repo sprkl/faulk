@@ -638,15 +638,14 @@ test.describe('with the dispatcher hook (dev server)', () => {
     await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
     await page.getByTestId('export-close').click()
     await openDialog(page)
-    // The range is the last one chosen; the try-out's name is not the song's.
+    // The range is the last one chosen, with the try-out's own name (typed once); the song's names are not touched.
     await expect(page.getByTestId('export-bars')).toBeChecked()
     await expect(page.getByTestId('export-from-bar')).toHaveValue('5')
     await expect(page.getByTestId('export-to-bar')).toHaveValue('8')
-    await expect(page.getByTestId('export-file-name')).not.toHaveValue('essai-nappe-bloom')
-    await expect(page.getByTestId('export-file-name')).toHaveValue(/-5-8$/)
+    await expect(page.getByTestId('export-file-name')).toHaveValue('essai-nappe-bloom')
     await page.getByTestId('export-song').check()
     // The untouched try-out name gave way to the song's.
-    await expect(page.getByTestId('export-file-name')).not.toHaveValue(/-5-8$/)
+    await expect(page.getByTestId('export-file-name')).not.toHaveValue('essai-nappe-bloom')
     await page.getByTestId('export-file-name').fill('Ricochet')
     await page.getByTestId('export-start').click()
     await expect(dialog(page)).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })

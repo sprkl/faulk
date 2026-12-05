@@ -618,6 +618,7 @@ export class Dispatcher {
     projectName: () => this.project.view?.project.name ?? '',
     exportName: () => this.project.view?.session.export_name ?? null,
     exportNameBefore: () => this.project.view?.session.export_name_before ?? null,
+    exportBarsName: () => this.project.view?.session.export_bars_name ?? null,
     exportRange: () => this.project.view?.session.export_range ?? null,
     masterGainDb: () => this.project.view?.project.master.gain_db ?? null,
     hasContent: () => Object.values(this.project.view?.project.tracks ?? {}).some((track) => Object.keys(track?.placements ?? {}).length > 0),
