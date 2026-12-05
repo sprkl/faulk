@@ -22,6 +22,7 @@ export const SHORTCUT_SCOPES = [
   'timeline.ruler',
   'timeline.view',
   'timeline.marker',
+  'timeline.signature',
   'timeline.lane',
   'timeline.point',
   'pianoRoll.note',
@@ -185,6 +186,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.rulerStep', scope: 'timeline.marker', chords: [['←'], ['→'], ['Home'], ['End']] },
       { label: 'shortcut.remove', scope: 'timeline.marker', chords: [['Delete'], ['Backspace']], covers: ['Delete', 'Backspace'] },
       { label: 'shortcut.rename', scope: 'timeline.marker', chords: [['F2']], covers: ['F2'] },
+      { label: 'shortcut.sigEdit', scope: 'timeline.signature', chords: [['F2']] },
       // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
       { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'KeyL']] },
       { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'KeyL']] },

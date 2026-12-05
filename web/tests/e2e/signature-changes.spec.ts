@@ -395,3 +395,91 @@ test('a signature change refused at bar 1 keeps the focus; moved off the window 
   }
   expect(errors).toEqual([])
 })
+
+// ---- edit a signature from its mark, "Go to" says the bar's real limit (#1084) ----
+
+test('a signature is edited from its mark: the menu, a double-click and F2 open a field; Enter applies it through the command, undo takes it back', async ({
+  page,
+}) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await expect(changes(page)).toHaveCount(1)
+  const mark = changes(page).first()
+  const field = page.getByTestId('arr-signature-field')
+
+  // The menu: "Edit the time signature..." opens a field on the mark, with its text selected.
+  await mark.click({ button: 'right' })
+  await page.getByTestId('ctx-sig-edit').click()
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('6/8')
+  await page.keyboard.type('7/8')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveCount(0)
+  await expect(mark).toHaveText('7/8')
+  await expect(mark).toBeFocused()
+  expect((await meter(page))[1]).toEqual({ tick: 2 * BAR, signature: { numerator: 7, denominator: 8 } })
+  await run(page, { type: 'history.undo' })
+  await expect(mark).toHaveText('6/8')
+
+  // A text that is no signature keeps the field open and says so; Escape drops it.
+  await mark.dblclick()
+  await expect(field).toBeFocused()
+  await page.keyboard.type('4/3')
+  await page.keyboard.press('Enter')
+  await expect(field).toHaveAttribute('aria-invalid', 'true')
+  await expect(page.getByTestId('arr-said')).toContainText('6/8')
+  await page.keyboard.press('Escape')
+  await expect(field).toHaveCount(0)
+  await expect(mark).toBeFocused()
+  expect((await meter(page))[1]!.signature).toEqual({ numerator: 6, denominator: 8 })
+
+  // F2 on the focused mark.
+  await page.keyboard.press('F2')
+  await expect(field).toBeFocused()
+  await page.keyboard.type('3/4')
+  await page.keyboard.press('Enter')
+  await expect(mark).toHaveText('3/4')
+  expect((await meter(page))[1]).toEqual({ tick: 2 * BAR, signature: { numerator: 3, denominator: 4 } })
+  expect(errors).toEqual([])
+})
+
+test('a signature edit the core would refuse is refused with the bar named', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR + 2 * BAR_6_8, numerator: 4, denominator: 4 })
+  await expect(changes(page)).toHaveCount(2)
+  await changes(page).first().dblclick()
+  await page.keyboard.type('7/8')
+  await page.keyboard.press('Enter')
+  await expect(page.getByText(/bar 5 would no longer start a bar/)).toBeVisible()
+  expect((await meter(page))[1]!.signature).toEqual({ numerator: 6, denominator: 8 })
+  expect(errors).toEqual([])
+})
+
+test('"Go to" gives the real limit of the bar aimed at', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 2, denominator: 4 })
+  await expect(changes(page)).toHaveCount(1)
+  await page.getByTestId('timegrid').first().focus()
+  await page.keyboard.press('Control+g')
+  await page.getByTestId('goto-field').fill('3.3')
+  await page.getByTestId('goto-field').press('Enter')
+  await expect(page.getByTestId('goto-error')).toContainText('Bar 3 has only 2 beats.')
+  await page.getByTestId('goto-field').fill('3.2')
+  await page.getByTestId('goto-field').press('Enter')
+  await expect(page.getByTestId('goto-dialog')).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+test('"Go to" gives the real limit of the bar aimed at, in French', async ({ page }) => {
+  await start(page, 'fr')
+  await run(page, { type: 'arrangement.time_signature_change.set', tick: 63 * BAR, numerator: 2, denominator: 4 })
+  await page.getByTestId('timegrid').first().focus()
+  await page.keyboard.press('Control+g')
+  await page.getByTestId('goto-field').fill('64.3')
+  await page.getByTestId('goto-field').press('Enter')
+  await expect(page.getByTestId('goto-error')).toContainText('La mesure 64 n’a que 2 temps.')
+})
