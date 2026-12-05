@@ -93,11 +93,11 @@ function workspacePackages() {
   return packagesFromMetadata(JSON.parse(json))
 }
 
-/** Points cargo at the shared build cache. Returns a warning for the summary when the cache is over its limit. */
+/** Points cargo at this tree's build cache. Returns a warning for the summary when the cache is over its limit. */
 function setupBuildCache(env) {
   env.CARGO_INCREMENTAL ??= '0'
   if (env.CARGO_TARGET_DIR || process.env.FAULK_SHARED_TARGET === '0') {
-    if (flag('--prune-cache')) console.log('--prune-cache ignored: CARGO_TARGET_DIR is yours, or FAULK_SHARED_TARGET=0 (the shared build cache is not in use)')
+    if (flag('--prune-cache')) console.log('--prune-cache ignored: CARGO_TARGET_DIR is yours, or FAULK_SHARED_TARGET=0 (no per-tree build cache is in use)')
     return ''
   }
   // One directory per tree (#1115): a worktree never reads an artifact built from another tree's sources.
@@ -114,7 +114,7 @@ function setupBuildCache(env) {
   const all = dirname(dir)
   const limit = (Number(process.env.FAULK_BUILD_CACHE_MAX_GB) || 8) * 1024 ** 3
   if (existsSync(all) && dirSizeUpTo(all, limit) > limit) {
-    return `WARNING: the build caches are above ${limit / 1024 ** 3} GB (${all}). Empty this tree's with node scripts/agent/verify.mjs --prune-cache; the directories of removed worktrees can be deleted by hand`
+    return `WARNING: the build caches are above ${limit / 1024 ** 3} GB (${all}). --prune-cache empties this tree's only. Delete by hand the directories of removed worktrees and the old shared "target" directory of before #1115`
   }
   return ''
 }

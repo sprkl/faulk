@@ -457,7 +457,7 @@ function diverged(w) {
   w.commit('develop', `${GEN}/schema.json`, schema('a', 'b', 'DEV', 'd', 'e'))
 }
 
-test('regen-generated builds into the shared target directory when CARGO_TARGET_DIR is unset', () => {
+test('regen-generated builds into its own per-root target directory when CARGO_TARGET_DIR is unset', () => {
   const w = world()
   try {
     diverged(w)

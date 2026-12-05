@@ -3,8 +3,8 @@
 # Brings a PR branch up to date with develop when merge-queue.sh stopped because both sides changed
 # web/src/lib/generated/ (#426): in a temporary worktree, merges origin/develop into the PR branch,
 # takes the branch's copy of the generated files where they conflict (any other conflict stops the
-# tool), regenerates them (`pnpm gen:protocol`, built into the shared target directory of
-# scripts/agent/verify-core.mjs so a cold cargo build is avoided), commits the merge with the hooks
+# tool), regenerates them (`pnpm gen:protocol`, built into the target directory that
+# scripts/agent/verify-core.mjs keys on `<root>#regen` (#1115), one for these temporary worktrees, so a cold cargo build is avoided), commits the merge with the hooks
 # and pushes it to the PR branch without force. Then run merge-queue.sh again: the branch is no longer
 # behind, so it waits for the CI of the new head. Same-repository branches only.
 set -euo pipefail

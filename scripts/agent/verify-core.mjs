@@ -1,5 +1,5 @@
 // Pure logic of scripts/agent/verify.mjs (issue #372): which end-to-end specs a diff needs, how a
-// summary reads, how a shared build cache stays bounded. No process is started here.
+// summary reads, how the per-tree build caches stay bounded. No process is started here.
 // The table "file -> specs" is shared with the CI selection (#377): it lives in scripts/ci/e2e-plan.mjs.
 import { readdirSync, statSync } from 'node:fs'
 import { join } from 'node:path'
