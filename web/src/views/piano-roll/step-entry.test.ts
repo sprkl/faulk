@@ -1,18 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
-import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE } from '../../lib/keyboard'
-import {
-  advanceTo,
-  barBeat,
-  dropLast,
-  isStepEntryToggle,
-  LENGTHEN_CODE,
-  lengthenLast,
-  REST_CODE,
-  STEP_ENTRY_CODE,
-  stepEntryKey,
-  type EntryStep,
-} from './step-entry'
+import { PLAYING_KEYS, BARE_SHORTCUT_CODES, QUANTIZE_CODE, mnemonicCode } from '../../lib/keyboard'
+import { advanceTo, barBeat, dropLast, isStepEntryToggle, LENGTHEN_CODE, lengthenLast, REST_CODE, stepEntryKey, type EntryStep } from './step-entry'
 
 const key = (over: Partial<Parameters<typeof stepEntryKey>[0]> = {}) => ({
   code: 'KeyA',
@@ -62,11 +51,11 @@ describe('stepEntryKey', () => {
 
 describe('isStepEntryToggle', () => {
   it('is Alt+E alone, without a repeat', () => {
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true }))).toBe(true)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, shiftKey: true }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, ctrlKey: true }))).toBe(false)
-    expect(isStepEntryToggle(key({ code: STEP_ENTRY_CODE, altKey: true, repeat: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true }))).toBe(true)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E') }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, shiftKey: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, ctrlKey: true }))).toBe(false)
+    expect(isStepEntryToggle(key({ code: mnemonicCode('E'), altKey: true, repeat: true }))).toBe(false)
     expect(isStepEntryToggle(key({ code: 'KeyG', altKey: true }))).toBe(false)
   })
 })

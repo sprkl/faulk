@@ -14,6 +14,7 @@ import {
   keyLabel,
   noteKeysText,
   positionKey,
+  labelShortcutText,
   readKeyLayout,
   SHORTCUT_GROUPS,
   SHORTCUT_SCOPES,
@@ -166,6 +167,29 @@ describe('keys by position are written as the layout names them', () => {
     expect(await readKeyLayout({})).toBeNull()
     expect(await readKeyLayout(undefined)).toBeNull()
     expect(await readKeyLayout({ keyboard: { getLayoutMap: () => Promise.reject(new Error('denied')) } })).toBeNull()
+  })
+})
+
+describe('the lettered Alt shortcuts are named by their letter, never by the key a position has on another layout (#1090)', () => {
+  const azerty = new Map([
+    ['KeyM', ','],
+    ['Semicolon', 'm'],
+    ['KeyW', 'z'],
+    ['KeyZ', 'w'],
+  ])
+  const find = (label: string) => SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === label)!
+  it('writes Measure level as Alt+Shift+M, not Alt+Shift+, on AZERTY', () => {
+    expect(labelShortcutText('shortcut.measureLevel', false, azerty)).toBe('Alt+Shift+M')
+    expect(labelShortcutText('shortcut.panel', false, azerty)).toBe('Alt+M')
+    expect(labelShortcutText('shortcut.fitSong', false, azerty)).toBe('Alt+Z')
+    expect(labelShortcutText('shortcut.measureLevel', false, null)).toBe('Alt+Shift+M')
+  })
+  it('no lettered Alt chord of the registry is a Key<X> token (Period and Comma keep theirs, by position)', () => {
+    const lettered = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.flatMap((s) => s.chords)).filter(
+      (c) => c.includes('Alt') && c.some((t) => /^Key[A-Z]$/.test(t)),
+    )
+    expect(lettered).toEqual([])
+    expect(find('shortcut.trackTaller').chords).toEqual([['Alt', 'Period']])
   })
 })
 

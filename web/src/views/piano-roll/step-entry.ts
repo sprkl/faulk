@@ -11,7 +11,7 @@
  * - Backspace removes the last step's note(s) and puts the cursor back where the step began.
  */
 import type { Note } from '../../lib/generated/protocol'
-import { noteForKey } from '../../lib/keyboard'
+import { mnemonicCode, noteForKey } from '../../lib/keyboard'
 import { beatTicks, type Signature } from '../transport/time'
 import { stepLengths, type Change } from './roll'
 
@@ -19,8 +19,6 @@ import { stepLengths, type Change } from './roll'
 export const REST_CODE = 'Period'
 /** The lengthen key: Comma by position. */
 export const LENGTHEN_CODE = 'Comma'
-/** The key that switches the mode on and off: Alt+E, by position (never bare: E plays a note). */
-export const STEP_ENTRY_CODE = 'KeyE'
 
 export type StepKey = { kind: 'note'; code: string } | { kind: 'rest' } | { kind: 'lengthen' } | { kind: 'back' }
 
@@ -35,9 +33,9 @@ export function stepEntryKey(event: KeyFacts): StepKey | null {
   return noteForKey(event.code, 4) === null ? null : { kind: 'note', code: event.code }
 }
 
-/** Alt+E: the mode's switch. No repeat; the caller leaves text fields out. */
+/** Alt+E (the key that types E on the user's layout, never bare: E plays a note): the mode's switch. No repeat; the caller leaves text fields out. */
 export function isStepEntryToggle(event: KeyFacts): boolean {
-  return event.code === STEP_ENTRY_CODE && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat
+  return event.code === mnemonicCode('E') && event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.repeat
 }
 
 /** One step written: where it began, how far it goes, and the notes it holds (none for a rest). */

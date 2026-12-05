@@ -9,7 +9,16 @@
   import { layoutSnapAdopter } from '../../lib/snap'
   import { watchLocalAccess } from '../../lib/engine/local-access'
   import { isMenuKey, menuPointOf, unhandledContextMenu } from '../../lib/context-menu'
-  import { browserShortcut, gotoShortcut, historyShortcut, isTextTarget, layoutShortcut, paletteShortcut, saveShortcut } from '../../lib/keyboard'
+  import {
+    bindMnemonicKeys,
+    browserShortcut,
+    gotoShortcut,
+    historyShortcut,
+    isTextTarget,
+    layoutShortcut,
+    paletteShortcut,
+    saveShortcut,
+  } from '../../lib/keyboard'
   import { takeOpenLink } from '../../lib/open-link'
   import { isPairHash } from '../../lib/pair-link'
   import { helpShortcut, readKeyLayout } from '../../lib/shortcuts'
@@ -155,7 +164,11 @@
 
   // The keyboard layout names the keys that work by position (Q quantizes: the key marked A on AZERTY); read again when it changes.
   onMount(() => {
-    const read = () => void readKeyLayout().then((layout) => (ui.keyLayout = layout))
+    const read = () =>
+      void readKeyLayout().then((layout) => {
+        ui.keyLayout = layout
+        bindMnemonicKeys(layout)
+      })
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)
