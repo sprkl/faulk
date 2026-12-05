@@ -507,9 +507,11 @@ fn the_time_change_setting_is_appended_and_defaults_to_glide() {
 fn glide_bends_the_pitch_and_fade_and_jump_keep_it() {
     // 1 kHz in, the pre-delay 10 ms to 50 ms at frame 24 000. Under Glide it moves 0.25 frame
     // per frame, so the input is read at three quarters of its speed for 7 680 frames; the
-    // window is inside that, after the shortest comb (1 116 frames) and some of its tail.
+    // window is inside that, late enough for the tail of the 1 kHz from before the move to
+    // have faded under the bent pitch (#1089 changed the combs: at 4 500 frames that tail was
+    // still above it, so the window starts at 5 600 frames).
     let at = 24_000;
-    let window = |y: &[f32]| y[at + 4_500..at + 7_000].to_vec();
+    let window = |y: &[f32]| y[at + 5_600..at + 7_600].to_vec();
     let band = |y: &[f32]| (power_at(&window(y), 1_000.0), power_at(&window(y), 750.0));
     let (g1k, g750) = band(&moved(GLIDE, 0.05, at));
     let (f1k, f750) = band(&moved(FADE, 0.05, at));
@@ -517,15 +519,7 @@ fn glide_bends_the_pitch_and_fade_and_jump_keep_it() {
     println!(
         "power at 1 kHz / 750 Hz: glide {g1k:.2e} / {g750:.2e}, fade {f1k:.2e} / {f750:.2e}, jump {j1k:.2e} / {j750:.2e}"
     );
-    // Glide reads the input at three quarters of its speed: 750 Hz comes in (Fade and Jump
-    // have none), and what is left at 1 kHz is the tail of before the move, as loud as the
-    // combs colour 1 kHz (#1089 changed that colour): Glide is judged against Fade rather than
-    // against its own 1 kHz.
-    assert!(
-        g750 > 1_000.0 * f750,
-        "glide: {g750} at 750 Hz, fade {f750}"
-    );
-    assert!(g1k < f1k / 5.0, "glide: {g1k} at 1 kHz, fade {f1k}");
+    assert!(g750 > 3.0 * g1k, "glide: {g750} at 750 Hz, {g1k} at 1 kHz");
     assert!(f1k > 100.0 * f750, "fade: {f1k} at 1 kHz, {f750} at 750 Hz");
     assert!(j1k > 100.0 * j750, "jump: {j1k} at 1 kHz, {j750} at 750 Hz");
 }
@@ -553,7 +547,7 @@ fn fade_does_not_click_and_jump_does() {
     assert!(fade < reference * 1.15, "fade {fade}, steady {reference}");
     // The jump's step reaches each of the sixteen combs of the tank, which return it at
     // different times, each scaled by 1/4 (one bank of eight per channel, before #1089: by
-    // 1/sqrt(8)): 1.44 times the steady step since #1089.
+    // 1/sqrt(8)): 1.44 times the steady step since #1089, 1.83 before; Fade 1.06 and 1.09.
     assert!(jump > reference * 1.3, "jump {jump}, steady {reference}");
 }
 
@@ -849,9 +843,9 @@ fn a_held_chord_comes_out_centred() {
     );
     assert!(worst.0 <= 0.5, "the hold leans {:.2} dB", worst.0);
     assert!(worst.1 <= 1.0, "the tail leans {:.2} dB", worst.1);
-    // The sides stay apart on held notes: one bank per channel measured 0.24 to 0.30 on two
-    // sets of ten chords (probe of #1089), the shared tank 0.18 to 0.22.
-    assert!(width <= 0.3, "mean |correlation| on held chords {width:.3}");
+    // The sides stay apart on held notes: on these chords one bank per channel (before #1089)
+    // measured 0.319, the shared tank 0.153.
+    assert!(width <= 0.2, "mean |correlation| on held chords {width:.3}");
 }
 
 #[test]
@@ -875,5 +869,45 @@ fn the_two_channels_stay_decorrelated() {
         let c = correlation(&l, &r);
         println!("size {size} damping {damping}: impulse response correlation {c:+.3}");
         assert!(c.abs() <= 0.1, "{c}");
+    }
+}
+
+#[test]
+fn a_held_chord_mixed_with_the_dry_sound_leans_no_further() {
+    // With mix < 1 the dry sound adds to each side's reverberation of a held chord at another
+    // phase (the price of a wide image with a fixed network), so the sides differ during the
+    // hold; the tail, once the input has stopped, is the reverberation alone. Measured on
+    // these chords: at most 1.96 dB at mix 0.25 and 2.88 dB at 0.45 during the hold (one bank
+    // per channel: 1.46 and 3.96 dB), 0.37 dB in the tail (12.40 dB).
+    let chords: [&[f32]; 6] = [
+        &[49.0, 56.0, 60.0, 65.0],
+        &[45.0, 49.0, 52.0],
+        &[52.0, 56.0, 59.0],
+        &[58.0, 62.0, 65.0],
+        &[36.0, 43.0, 48.0],
+        &[69.0],
+    ];
+    for (mix, hold_bound) in [(0.25, 2.2), (0.45, 3.2)] {
+        let (mut hold, mut tail) = (0f64, 0f64);
+        for (size, damping) in [(0.8, 0.7), (0.0, 0.5), (0.4, 0.7), (1.0, 0.2)] {
+            for chord in chords {
+                let mut r = at_rate(
+                    SR,
+                    &[
+                        (SIZE, size),
+                        (DAMPING, damping),
+                        (PREDELAY, 0.01),
+                        (MIX, mix),
+                    ],
+                );
+                let out = mono(&mut r, &saw_chord(SR, chord, 4.0, 2.0));
+                hold = hold.max(lean(SR, &out, (1.0, 4.0)).abs());
+                let end = 4.0 + 0.5 * nominal(size).min(4.0);
+                tail = tail.max(lean(SR, &out, (4.0, end)).abs());
+            }
+        }
+        println!("mix {mix}: worst lean {hold:.2} dB held, {tail:.2} dB in the tail");
+        assert!(hold <= hold_bound, "mix {mix}: the hold leans {hold:.2} dB");
+        assert!(tail <= 1.0, "mix {mix}: the tail leans {tail:.2} dB");
     }
 }

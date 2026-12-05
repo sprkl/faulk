@@ -5,7 +5,7 @@
 //!
 //! Issue #1089 changed the network on purpose (one comb tank shared by the two channels, a
 //! right all-pass chain of its own), so every sample changed: the fingerprint was taken again
-//! on that build, by this test, before any other change. It keeps pinning the samples of the
+//! on that build, by this test. It keeps pinning the samples of the
 //! pre-delay's default path against later changes; the behaviour of Glide itself (the pitch
 //! bend, the slew, the onset) is checked by `reverb.rs`, independently of the exact samples.
 
