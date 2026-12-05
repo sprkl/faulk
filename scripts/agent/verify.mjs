@@ -23,8 +23,8 @@ import { fileURLToPath } from 'node:url'
 import { FULL_TAG, TABLE_FILE } from '../ci/e2e-plan.mjs'
 import { e2eSummary, packagesFromMetadata } from '../ci/select-core.mjs'
 import { dirSizeUpTo, freePorts, parsePorts, portIsFree, sharedTargetDir, specFile, specNames, summary } from './verify-core.mjs'
-import { acquireTargetLock } from '../../web/scripts/target-lock.mjs'
-import { buildsIntoTarget, evidenceLine, planVerify, rootSteps } from './verify-plan.mjs'
+import { acquireTargetLockAsync } from '../../web/scripts/target-lock.mjs'
+import { evidenceLine, planVerify, rootSteps, runRootStep } from './verify-plan.mjs'
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..')
 const web = join(root, 'web')
@@ -214,15 +214,9 @@ async function main() {
     if (!proceed) break
     const glob = process.platform === 'win32' ? s.args.map((a) => (a.includes('*') ? `"${a}"` : a)) : s.args
     // A build into a target directory another checkout may share runs under its lock, with the tree claim (#1115):
-    // otherwise cargo can judge that checkout's artifacts (test binaries, clippy results) fresh for this one. The lock
-    // is released before the next step, so the pnpm steps, which take it themselves, never wait on this process.
-    const release = env.CARGO_TARGET_DIR && buildsIntoTarget(s) ? acquireTargetLock(env.CARGO_TARGET_DIR, { tree: root }) : () => {}
-    let step
-    try {
-      step = await run(s.name, s.command, glob, env, s.cwd ? join(root, s.cwd) : root)
-    } finally {
-      release()
-    }
+    // otherwise cargo can judge that checkout's artifacts (test binaries, clippy results) fresh for this one. The wait
+    // is on timers, so Ctrl+C still stops the script while another checkout holds the lock.
+    const step = await runRootStep(s, { env, root, acquire: acquireTargetLockAsync, run: () => run(s.name, s.command, glob, env, s.cwd ? join(root, s.cwd) : root) })
     steps.push(step)
     proceed = step.ok || flag('--keep-going')
   }

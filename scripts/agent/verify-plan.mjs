@@ -66,6 +66,24 @@ export function buildsIntoTarget(step) {
   return step.command === 'cargo' && step.args[0] !== 'fmt'
 }
 
+/**
+ * Runs one root step, under the target lock claimed for `root` when it builds into a target directory set by
+ * `CARGO_TARGET_DIR` (the shared one, or one the caller chose). The lock is released when the step ends, failed or
+ * not, so the next step (a pnpm script that takes the lock itself) never waits on this process.
+ * @template T
+ * @param {{command: string, args: string[]}} step
+ * @param {{ env: Record<string, string|undefined>, root: string, run: () => Promise<T>, acquire: (dir: string, options: { tree: string }) => Promise<() => void> }} io
+ * @returns {Promise<T>}
+ */
+export async function runRootStep(step, { env, root, run, acquire }) {
+  const release = env.CARGO_TARGET_DIR && buildsIntoTarget(step) ? await acquire(env.CARGO_TARGET_DIR, { tree: root }) : () => {}
+  try {
+    return await run()
+  } finally {
+    release()
+  }
+}
+
 /** The text to give to `record.mjs verified --rust`: what the run covered. */
 export function evidenceLine({ mode, base, decision }) {
   const wasm = [decision.rustWasmEngine && 'engine', decision.rustWasmProject && 'project'].filter(Boolean).join('+') || 'none'

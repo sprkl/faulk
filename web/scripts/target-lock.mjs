@@ -11,8 +11,9 @@
 // workspace members (the registry dependencies stay shared).
 //
 // The lock is a folder holding the pid of its owner. A waiter takes it over when that process is gone
-// (a build killed by force cannot clean up) or when it is older than 15 minutes; the takeover renames
-// the folder first, which only one waiter can do.
+// (a build killed by force cannot clean up) or, when no pid was written, when it is older than 15 minutes; the
+// takeover renames the folder first, which only one waiter can do. A waiter gives up when one holder keeps the lock
+// for more than 30 minutes (each new holder starts a new 30 minutes).
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -112,9 +113,48 @@ export function claimTree(targetDir, tree, deps = {}) {
   return true
 }
 
+/** How long one holder may keep a waiter waiting (FAULK_TARGET_LOCK_WAIT_MS, for the tests). */
+const waitMs = () => Number(process.env.FAULK_TARGET_LOCK_WAIT_MS) || WAIT_MS
+
+/**
+ * One try at the lock. The deadline runs from the moment the current holder took it, not from the start of the wait:
+ * a queue of holders that each release in time never makes a waiter give up (#1115, a whole `cargo test` is one hold).
+ * @param {string} lock
+ * @param {{ since: number, owner: number }} wait the holder seen last and since when
+ * @returns {boolean} true once taken
+ */
+function attempt(lock, wait) {
+  try {
+    mkdirSync(lock) // atomic: fails when it exists
+    writeFileSync(join(lock, 'owner'), String(process.pid))
+    return true
+  } catch (e) {
+    if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') throw e
+    if (abandoned(lock)) {
+      try {
+        const moved = `${lock}.dead-${process.pid}`
+        renameSync(lock, moved) // one waiter wins this
+        const pid = ownerOf(moved)
+        if (pid && alive(pid))
+          renameSync(moved, lock) // a new, live lock taken in between: give it back
+        else rmSync(moved, { recursive: true, force: true })
+      } catch {
+        /* another waiter took it over first */
+      }
+      return false
+    }
+    const owner = ownerOf(lock)
+    if (owner !== wait.owner)
+      Object.assign(wait, { owner, since: Date.now() }) // another holder: its own deadline
+    else if (Date.now() - wait.since > waitMs()) throw new Error(`build lock held for too long by pid ${owner}: ${lock}`, { cause: e })
+    return false
+  }
+}
+
 /**
  * Takes the lock of the target directory, waiting for it, and returns the function that releases it. With `tree`
- * (the root of the checkout about to run cargo), also claims the directory for that tree (`claimTree`).
+ * (the root of the checkout about to run cargo), also claims the directory for that tree (`claimTree`). The wait
+ * blocks the thread: an async caller that must stay interruptible uses `acquireTargetLockAsync`.
  * @param {string} targetDir
  * @param {{ tree?: string }} [options]
  * @returns {() => void}
@@ -122,29 +162,32 @@ export function claimTree(targetDir, tree, deps = {}) {
 export function acquireTargetLock(targetDir, { tree } = {}) {
   mkdirSync(targetDir, { recursive: true })
   const lock = join(targetDir, '.faulk-build.lock')
-  const started = Date.now()
-  for (;;) {
-    try {
-      mkdirSync(lock) // atomic: fails when it exists
-      writeFileSync(join(lock, 'owner'), String(process.pid))
-      break
-    } catch (e) {
-      if (/** @type {NodeJS.ErrnoException} */ (e).code !== 'EEXIST') throw e
-      if (abandoned(lock)) {
-        try {
-          const moved = `${lock}.dead-${process.pid}`
-          renameSync(lock, moved) // one waiter wins this
-          const pid = ownerOf(moved)
-          if (pid && alive(pid))
-            renameSync(moved, lock) // a new, live lock taken in between: give it back
-          else rmSync(moved, { recursive: true, force: true })
-        } catch {
-          /* another waiter took it over first */
-        }
-      } else if (Date.now() - started > WAIT_MS) throw new Error(`build lock held for too long: ${lock}`, { cause: e })
-      else sleep(500)
-    }
-  }
+  const wait = { since: Date.now(), owner: -1 }
+  while (!attempt(lock, wait)) sleep(500)
+  return held(targetDir, lock, tree)
+}
+
+/**
+ * `acquireTargetLock` that waits on timers, so the caller's signal handlers (Ctrl+C) still run while it waits.
+ * @param {string} targetDir
+ * @param {{ tree?: string }} [options]
+ * @returns {Promise<() => void>}
+ */
+export async function acquireTargetLockAsync(targetDir, { tree } = {}) {
+  mkdirSync(targetDir, { recursive: true })
+  const lock = join(targetDir, '.faulk-build.lock')
+  const wait = { since: Date.now(), owner: -1 }
+  while (!attempt(lock, wait)) await new Promise((resolve) => setTimeout(resolve, 500))
+  return held(targetDir, lock, tree)
+}
+
+/**
+ * The lock is ours: arms its removal at exit, claims the directory for `tree`, returns the release.
+ * @param {string} targetDir
+ * @param {string} lock
+ * @param {string | undefined} tree
+ */
+function held(targetDir, lock, tree) {
   const remove = () => rmSync(lock, { recursive: true, force: true })
   process.once('exit', remove) // an interrupted script leaves nothing behind
   const release = () => {

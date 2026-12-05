@@ -72,8 +72,8 @@ for (const [file, shape] of BUILDERS) {
   })
 }
 
-test("verify.mjs runs each cargo step that builds under the lock, claimed for its tree", () => {
+// The order lock, step, release is tested on runRootStep itself (verify-plan.test.mjs); this checks verify.mjs uses it.
+test('verify.mjs runs its root steps through runRootStep, with the lock that waits on timers', () => {
   const text = readFileSync(new URL('./verify.mjs', import.meta.url), 'utf8')
-  assert.match(text, /buildsIntoTarget\(s\) \? acquireTargetLock\(env\.CARGO_TARGET_DIR, \{ tree: root \}\)/)
-  assert.match(text, /await run\(s\.name[^]*?finally \{\s*release\(\)/)
+  assert.match(text, /for \(const s of rootSteps\(decision\)\)[^]*?await runRootStep\(s, \{ env, root, acquire: acquireTargetLockAsync,/)
 })
