@@ -30,8 +30,8 @@ export default {
       fr: 'Le panneau Niveau (#1087) : les champs « De la mesure / à la mesure » marchent, Entrée dans le second lance la mesure, Alt+Maj+M l’ouvre depuis le mixeur ; tout le lead check s’y est fait, en trois tours sans export',
     },
     {
-      en: 'A volume lane point set from the keyboard (#1088): −9 typed on a point at −8 dB gives “Point set to −9.0 dB”, the up arrow raises it by 0.4 dB. Shifting a whole selection could not be tried (#1138)',
-      fr: 'Un point de couloir de volume corrigé au clavier (#1088) : −9 tapé sur un point à −8 dB donne « Point mis à −9.0 dB », ↑ le monte de 0,4 dB. Décaler toute une sélection n’a pas pu être essayé (#1138)',
+      en: 'A volume lane point set from the keyboard (#1088): −9 typed on a point at −8 dB sets the point to −9.0 dB, as the app announces, the up arrow raises it by 0.4 dB. Shifting a whole selection could not be tried (#1138)',
+      fr: 'Un point de couloir de volume corrigé au clavier (#1088) : −9 tapé sur un point à −8 dB fixe le point à −9,0 dB, comme l’annonce l’app, ↑ le monte de 0,4 dB. Décaler toute une sélection n’a pas pu être essayé (#1138)',
     },
     {
       en: 'A lane for a choice parameter (#984): Arp › Cascade › Rate took 1/8 and 1/16 typed as they are, four points all in steps, nothing to set',
