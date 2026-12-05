@@ -201,7 +201,9 @@ test('the notes are named cells: arrows move between them, Alt+arrows move and t
   await page.keyboard.press('Control+z')
   await expect(roll).toHaveAttribute('data-note-count', '3')
   // Delete removes the first note as one command; the focus goes to the next note in time.
+  // The cells in sight are the ones drawn, and the inspector's row (#1086) took the bottom of the notes: C4 may be out of sight, the arrow brings it in.
   await cells.first().focus()
+  for (let i = 0; i < 3 && !/^C4/.test((await focused.getAttribute('aria-label')) ?? ''); i++) await page.keyboard.press('ArrowLeft')
   await expect(focused).toHaveAccessibleName(/^C4/)
   const beforeDelete = await done(page)
   await page.keyboard.press('Delete')
