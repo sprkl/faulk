@@ -108,6 +108,22 @@ describe('form caption', () => {
     expect(shown(s.caption)).toBe('The false ending · 8 bars')
   })
 
+  it('keyboard focus replaces the playing section and blur gives it back', async () => {
+    s.items[0].setAttribute('aria-current', 'true')
+    await Promise.resolve()
+    focus(s.items[2], 'keyboard')
+    expect(shown(s.caption)).toBe('Outro · 2 bars')
+    s.items[2].dispatchEvent(new FocusEvent('blur'))
+    expect(shown(s.caption)).toBe('Intro · 4 bars')
+  })
+
+  it("a pen's tap pins like a finger's", () => {
+    s.items[1].dispatchEvent(pointer('pointerdown', 'pen'))
+    s.items[1].dispatchEvent(pointer('pointerleave', 'pen'))
+    s.items[1].dispatchEvent(pointer('click', 'pen'))
+    expect(shown(s.caption)).toBe('The false ending · 8 bars')
+  })
+
   it('a press released elsewhere does not taint a later keyboard focus', async () => {
     s.items[1].dispatchEvent(pointer('pointerdown', 'mouse'))
     document.dispatchEvent(pointer('pointerup', 'mouse'))

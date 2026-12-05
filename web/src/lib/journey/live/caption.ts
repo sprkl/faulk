@@ -54,7 +54,8 @@ export function bindCaption(form: HTMLElement): () => void {
       if ((e as PointerEvent).pointerType !== 'touch' && slot.hover === li) point('hover', undefined)
     })
     on(li, 'pointerdown', (e) => {
-      down = { li, touch: (e as PointerEvent).pointerType === 'touch' }
+      // A pen taps like a finger (and hovers like a mouse): only the mouse's click pins nothing.
+      down = { li, touch: (e as PointerEvent).pointerType !== 'mouse' }
     })
     // A touch that became a scroll never clicks: its pointerdown must not taint a later keyboard focus.
     on(li, 'pointercancel', () => {
