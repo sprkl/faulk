@@ -43,7 +43,7 @@ export const AREA = {
   export: ['export-audio'],
   // "Measure level" (#201): the level panel and the offline render of a range it runs.
   measure: ['measure-level'],
-  storage: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'storage-commands', 'local-access', 'discoverability', 'open-url', 'audio-import', 'pack-stream', 'pack-longtasks', 'pack-import', 'pack-import-no-opfs'],
+  storage: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'save-state-truth', 'storage-commands', 'local-access', 'discoverability', 'open-url', 'audio-import', 'pack-stream', 'pack-longtasks', 'pack-import', 'pack-import-no-opfs'],
   // Importing audio files (AU-1): the pipeline in the store's Worker, the Clips panel that starts it, the storage it writes; their waveforms (AU-2); audio clips in the grid and the timeline (AU-6).
   audio: ['audio-clip-loop', 'audio-clips', 'audio-import', 'audio-play', 'clip-pool', 'browser-storage', 'project-store', 'waveform'],
   shortcuts: ['discoverability', 'keyboard-all-views'],
@@ -71,7 +71,7 @@ export const AREA = {
   // crates/engine itself (engine-channel), the export render.
   engine: ['all-sound-off', 'automation', 'big-project', 'continuous', 'devices', 'engine-channel', 'engine-mo2', 'engine-mo5', 'engine-stall', 'export-audio', 'filter-movement', 'keyboard', 'master-chain', 'master-pan', 'mixer-sound', 'output-stall', 'recording', 'ripple-panel', 'stop-to-marker'],
   // What the project core (project, project-wasm) reaches beyond the core tests: storage, history, refusals.
-  project: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'storage-commands', 'open-url', 'history', 'history-names', 'refused-commands', 'scale'],
+  project: ['project-store', 'project-save', 'project-rename', 'project-save-as-name', 'open-project', 'browser-storage', 'save-state-truth', 'storage-commands', 'open-url', 'history', 'history-names', 'refused-commands', 'scale'],
 }
 
 /**
@@ -284,6 +284,7 @@ export const CORE_TESTS = [
   // Save and reopen: into a folder, into the browser (the default, a draft), opening a folder.
   { spec: 'project-store', title: 'edit, save as, edit, reload: the project is found again, and the state tells the truth' },
   { spec: 'browser-storage', title: 'a changed project is kept in the browser, the tab can go, and the draft comes back by itself after a reload' },
+  { spec: 'save-state-truth', title: 'a click and a zoom are not changes; an edit is, in the bar and in the tab; a reopened draft says Draft' },
   { spec: 'open-project' },
   // The audio export.
   { spec: 'export-audio', title: 'exports the song as a 24-bit WAV file while the song plays' },
