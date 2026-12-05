@@ -1295,6 +1295,33 @@ describe("Stop hook: the worktree of a running subagent (#392)", () => {
   });
 });
 
+describe("SessionStart: the PO cron reminder (#1135)", () => {
+  const additionalContext = (output) => output?.hookSpecificOutput?.additionalContext;
+
+  it("tells the lead to re-arm the session-bound PO cron, at every source", () => {
+    for (const source of ["startup", "resume", "clear", "compact"]) {
+      const output = startSession(makeRepo(), "s1", source);
+      assert.equal(output.hookSpecificOutput.hookEventName, "SessionStart", source);
+      assert.match(additionalContext(output), /CronList/, source);
+      assert.match(additionalContext(output), /re-create it/, source);
+      assert.match(additionalContext(output), /docs\/agents\/po-daily-run\.md/, source);
+    }
+  });
+
+  it("still records the session's baseline", () => {
+    const root = makeRepo();
+    startSession(root);
+    toolCall(root, "s1", () => writeCode(root));
+    assert.equal(stop(root).decision, "block");
+  });
+
+  it("stays quiet for a subagent", () => {
+    const root = makeRepo();
+    const output = hook("agent-qa/session-start.mjs", root, { session_id: "s1", source: "startup", agent_id: "a1" });
+    assert.equal(output, null);
+  });
+});
+
 describe("deferral", () => {
   it("lets exactly one stop through, and one more only after the user writes again", () => {
     const root = makeRepo();
