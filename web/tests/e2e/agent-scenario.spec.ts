@@ -51,26 +51,31 @@ function buildHelper(): string {
   const metadata = spawnSync('cargo', ['metadata', '--no-deps', '--format-version', '1'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
   if (metadata.status !== 0) throw new Error(`cargo metadata failed (${metadata.status})`)
   const targetDir = (JSON.parse(metadata.stdout) as { target_directory: string }).target_directory
-  return withTargetLock(targetDir, () => {
-    const out = spawnSync('cargo', ['build', '-p', 'helper', '--bin', 'faulk-helper', '--message-format=json-render-diagnostics'], {
-      cwd: ROOT,
-      encoding: 'utf8',
-      maxBuffer: 256 * 1024 * 1024,
-      stdio: ['ignore', 'pipe', 'inherit'],
-    })
-    if (out.status !== 0) throw new Error(`cargo build -p helper failed (${out.status})`)
-    for (const line of out.stdout.split('\n')) {
-      if (!line.startsWith('{')) continue
-      const message = JSON.parse(line) as { reason?: string; target?: { name?: string }; executable?: string | null }
-      if (message.reason === 'compiler-artifact' && message.target?.name === 'faulk-helper' && message.executable) {
-        bin = mkdtempSync(join(tmpdir(), 'faulk-helper-bin-'))
-        const copy = join(bin, basename(message.executable))
-        copyFileSync(message.executable, copy)
-        return copy
+  // The tree claim makes cargo rebuild this checkout's crates when another checkout built there last (#1115).
+  return withTargetLock(
+    targetDir,
+    () => {
+      const out = spawnSync('cargo', ['build', '-p', 'helper', '--bin', 'faulk-helper', '--message-format=json-render-diagnostics'], {
+        cwd: ROOT,
+        encoding: 'utf8',
+        maxBuffer: 256 * 1024 * 1024,
+        stdio: ['ignore', 'pipe', 'inherit'],
+      })
+      if (out.status !== 0) throw new Error(`cargo build -p helper failed (${out.status})`)
+      for (const line of out.stdout.split('\n')) {
+        if (!line.startsWith('{')) continue
+        const message = JSON.parse(line) as { reason?: string; target?: { name?: string }; executable?: string | null }
+        if (message.reason === 'compiler-artifact' && message.target?.name === 'faulk-helper' && message.executable) {
+          bin = mkdtempSync(join(tmpdir(), 'faulk-helper-bin-'))
+          const copy = join(bin, basename(message.executable))
+          copyFileSync(message.executable, copy)
+          return copy
+        }
       }
-    }
-    throw new Error('cargo did not report the faulk-helper executable')
-  })
+      throw new Error('cargo did not report the faulk-helper executable')
+    },
+    { tree: ROOT },
+  )
 }
 
 /** The helper's environment: its config folder, no audio output, no tray, no update feed. */

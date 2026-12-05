@@ -11,8 +11,8 @@
 //!   growing.
 //! - `track.create` makes a MIDI track play one instrument of the device registry (the
 //!   oscillator by default), or an audio track, which holds the clip player. The new
-//!   track goes last, with the default mixer and no name unless one is given: the
-//!   interface shows a default name in the user's language for an empty one.
+//!   track goes last, with the default mixer and the name it is given; without one it takes
+//!   the English name of its instrument ("Drums"), or "Audio 1" for an audio track, numbered when taken ("Drums 2").
 //! - `track.delete` takes the whole track with it: its devices, clips, placements and
 //!   automation. Its inverse, `track.restore`, brings all of it back under the same
 //!   identifiers and order key, so deleting then undoing leaves the project as it was.
@@ -54,7 +54,7 @@ domain! {
     /// Create a track at the end of the list: `kind` is `midi` or `audio`. A MIDI track
     /// plays `instrument`, the type id of a built-in instrument (`faulk.osc_synth`, the
     /// default); an audio track plays the clip player and takes no `instrument`. `name`
-    /// is optional (trimmed, at most 200 characters; empty by default) and so is `color`
+    /// is optional (trimmed, at most 200 characters; by default the English name of the instrument, or "Audio n", numbered when taken ("Drums 2"), the same in every language) and so is `color`
     /// (`#rrggbb`; by default the first of the sixteen palette hues no track has yet, stored
     /// with the track so that it never changes when other tracks move). Refused with `limit` only at the project's safety limit of tracks.
     /// Undo: `track.delete`.
@@ -243,7 +243,7 @@ domain! {
     /// Duplicate a track right after the source (after any track that shares its order
     /// key), with new identifiers for the track, its
     /// devices, clips, placements and automation lanes. The clips are new, independent
-    /// clips with the same content and the same names.
+    /// clips with the same content and the same names, except the default names of the source ("Drums 1"), which follow the copy ("Drums 2 1").
     /// `name` is optional (trimmed, at most 200
     /// characters): the copy has the source's name and colour by default
     /// (recolour it with `track.set_color`). The copy is never muted
@@ -535,6 +535,23 @@ fn create(
     check_room(state)?;
     let name = clean_name(name.unwrap_or_default(), "name")?;
     let order = last_key(state)?;
+    let instrument = instrument.or((kind == TrackKind::Midi).then_some(DEFAULT_INSTRUMENT));
+    // Without a name the track says what it is (#1100): its instrument's English name, or
+    // "Audio n", numbered when taken. Written here so that an agent gets it too.
+    let name = if !name.is_empty() {
+        name.to_owned()
+    } else if kind == TrackKind::Audio {
+        project::names::audio_track_name(state.project.track_names())
+    } else {
+        let label = instrument
+            .and_then(|id| {
+                crate::device::registry()
+                    .iter()
+                    .find(|b| b.descriptor.kind == id)
+            })
+            .map_or("Track", |b| b.descriptor.name);
+        project::names::track_name(label, state.project.track_names())
+    };
     let device = match (kind, instrument) {
         (TrackKind::Midi, instrument) => {
             instrument_device(instrument.unwrap_or(DEFAULT_INSTRUMENT))?
@@ -549,7 +566,7 @@ fn create(
     };
     let track_id = TrackId::generate(&mut ctx.ids);
     let device_id = DeviceId::generate(&mut ctx.ids);
-    let mut track = Track::new(kind, name, order);
+    let mut track = Track::new(kind, &name, order);
     track.color = Some(color.unwrap_or_else(|| state.project.next_track_color()));
     track.devices.insert(device_id.clone(), device);
     state.project.tracks.insert(track_id.clone(), track);
@@ -1201,11 +1218,13 @@ fn duplicate_within(
         .keys()
         .map(|c| (c.clone(), ClipId::generate(&mut ctx.ids)))
         .collect();
-    // Each copied clip keeps its source's name (#473).
+    // Each copied clip keeps its source's name (#473), except a default name of the source
+    // track ("Drums 1"), which follows the name of the copy ("Drums 2 1", #1100).
     copy.clips = std::mem::take(&mut copy.clips)
         .into_iter()
         .map(|(id, c): (ClipId, Clip)| (clips[&id].clone(), c))
         .collect();
+    copy.follow_name_of(&source.name);
     copy.placements = std::mem::take(&mut copy.placements)
         .into_values()
         .map(|mut p: Placement| {
