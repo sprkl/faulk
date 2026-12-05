@@ -185,6 +185,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
       { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'KeyL']] },
       { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'KeyL']] },
+      { label: 'shortcut.laneFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'KeyA']] },
       { label: 'shortcut.trackTaller', scope: 'timeline.view', chords: [['Alt', 'Period']] },
       { label: 'shortcut.trackShorter', scope: 'timeline.view', chords: [['Alt', 'Comma']] },
       { label: 'shortcut.laneVolume', scope: 'timeline.lane', chords: [['Enter'], ['0-9']] },
@@ -199,6 +200,10 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         label: 'shortcut.pointNudge',
         scope: 'timeline.point',
         chords: [
+          ['↑'],
+          ['↓'],
+          ['Shift', '↑'],
+          ['Shift', '↓'],
           ['Alt', '↑'],
           ['Alt', '↓'],
           ['Alt', 'Shift', '↑'],

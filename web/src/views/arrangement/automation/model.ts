@@ -12,13 +12,14 @@ import {
   valueAt as deviceValueAt,
   formatValue,
   isChoice,
+  isDiscrete,
   type DeviceDescriptor,
   type ParamDescriptor,
 } from '../../../lib/devices'
 import { chainOf, type ChainEntry } from '../../../lib/project/chain'
 import { exactDbAt, gainAt, positionOf as faderPosition } from '../../../lib/project/fader'
 import { MAX_GAIN_DB, MIN_GAIN_DB, formatGain, formatPan } from '../../../lib/project/tracks'
-import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam } from '../../../lib/value-entry'
+import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam, takesNegative } from '../../../lib/value-entry'
 
 /** A point of a lane, with its tick: what the editor works on. */
 export interface LanePoint {
@@ -98,8 +99,28 @@ export interface Axis {
   log?: KnobLog
   /** The value a typed text means, with the bound it was limited to when the text went past the range (#421); null when unreadable. */
   parse: (text: string) => AxisEntry | null
+  /**
+   * A choice or whole-number parameter (#984, `isDiscrete`): no value lies between two options, so its lane only holds. Every
+   * transition is a step, whatever shape a point stores (the engine plays any curve as a step), and only the step is offered.
+   */
+  steps?: boolean
+  /** The named options of a choice parameter, in order, as the interface shows them; absent for any other. */
+  options?: readonly AxisOption[]
+  /** The labels of the options are numbers (a count of stages): a typed number is a label only, never a rank (#984). */
+  numbered?: boolean
   /** A value moved by an amount of the parameter's base unit (a decibel, a hertz, a percent point, a step of a choice; #1075), with the bound it stopped at. */
   shift: (value: number, amount: number) => AxisEntry
+  /**
+   * Whether the parameter can take a negative value (#1088): a volume, a pan, a semitone offset. A text typed on a point of such a lane is
+   * always a value ("-9" is -9 dB); the shift is made with the arrow keys. On the others a signed number with no unit is a shift.
+   */
+  signed: boolean
+}
+
+/** One option of a choice parameter: its value and its label in the language of the interface. */
+export interface AxisOption {
+  value: number
+  label: string
 }
 
 /** What a typed text means on an axis: the value (kept to the range and step) and, when the text went past the range, the bound reached. */
@@ -108,8 +129,25 @@ export interface AxisEntry {
   limit?: number
 }
 
+/** A label compared as the field does: case, accents and spaces around and inside left aside. */
+export const sameLabel = (text: string): string =>
+  text
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim()
+
 function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels: Labels): Axis {
+  const options: AxisOption[] | undefined = isChoice(param)
+    ? param.values.map((key, i) => ({ value: param.min + i * (param.step || 1), label: labels.choice(descriptor, key) }))
+    : undefined
+  // Options named by numbers ("4", "6", "8", "12"): a typed number can only be one of them, or it would be a rank that reads as another label.
+  const numbered = options?.some((o) => /^\d+(?:[.,]\d+)?$/.test(o.label.trim())) === true
   return {
+    ...(options ? { options } : {}),
+    ...(numbered ? { numbered: true } : {}),
+    ...(isDiscrete(param) ? { steps: true } : {}),
     pos: (value) => devicePosition(param, value),
     at: (position) => deviceValueAt(param, position),
     clamp: (value) => snapDevice(param, value),
@@ -124,12 +162,20 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
       }
       return formatValue(param, value)
     },
-    parse: (text) => parseParamEntry(param, text),
+    // The label as shown ("1/16", "Triplet") first, then the number (its rank, or the value of a whole-number parameter).
+    parse: (text) => {
+      const wanted = sameLabel(text)
+      const named = options?.find((o) => sameLabel(o.label) === wanted)
+      if (named) return { value: named.value }
+      return numbered ? null : parseParamEntry(param, text)
+    },
     shift: (value, amount) => shiftParam(param, value, amount),
+    signed: takesNegative(param),
   }
 }
 
 const gainAxis = (): Axis => ({
+  signed: true,
   shift: (db, amount) => {
     const moved = db + amount
     const value = Math.round(Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, moved)) * 100) / 100
@@ -155,6 +201,7 @@ const gainAxis = (): Axis => ({
 })
 
 const panAxis = (): Axis => ({
+  signed: true,
   shift: (pan, amount) => {
     const percent = Math.round(pan * 100) + amount
     const value = Math.round(Math.max(-100, Math.min(100, percent))) / 100 + 0
@@ -187,6 +234,26 @@ export function axisOf(track: Pick<Track, 'devices'>, target: AutomationTarget, 
 export interface KnobLog {
   min: number
   max: number
+}
+
+/** The choice or whole-number parameter a lane's target is on a track's device (#984): its lane only holds (`Axis.steps`); undefined for any other. */
+export function discreteOf(track: Pick<Track, 'devices'>, target: AutomationTarget): ParamDescriptor | undefined {
+  if ('mixer' in target) return undefined
+  const param = chainOf(track)
+    .find((e) => e.id === target.device.device)
+    ?.descriptor?.params.find((p) => p.key === target.device.param)
+  return param !== undefined && isDiscrete(param) ? param : undefined
+}
+
+/** Whether a lane's target is a choice or whole-number parameter (`discreteOf`). */
+export const stepsOf = (track: Pick<Track, 'devices'>, target: AutomationTarget): boolean => discreteOf(track, target) !== undefined
+
+/**
+ * What the lane's value at a tick is as a control shows it: on a choice or whole-number lane an option, whatever a point holds (a
+ * value off the step that a file brought is rounded as the commands round, so the group always has a checked button, #984).
+ */
+export function shownValue(param: ParamDescriptor | undefined, value: number): number {
+  return param ? snapDevice(param, value) : value
 }
 
 /** The logarithmic knob of a lane's target on a track, if its parameter has one (the engine's `Knob`, found the same way). */
@@ -329,14 +396,14 @@ export function ownerNames(names: readonly string[]): { name: string; rank: numb
  * the earlier value held (`step`), or that line warped in time (`ease_in`, `ease_out`, `smooth`, #881: `segmentValue`). The
  * shape of a point is that of the transition that follows it.
  */
-export function valueAt(points: readonly LanePoint[], tick: number, target: AutomationTarget, log?: KnobLog): number | null {
+export function valueAt(points: readonly LanePoint[], tick: number, target: AutomationTarget, log?: KnobLog, steps = false): number | null {
   if (points.length === 0 || !Number.isFinite(tick)) return null
   const next = lowerBound(points, Math.floor(tick) + 1)
   // `next` is the first point after the tick; the one before it is the last point reached.
   if (next === 0) return points[0]!.value
   const a = points[next - 1]!
   const b = points[next]
-  if (!b || a.shape === 'step' || b.tick === a.tick) return a.value
+  if (!b || a.shape === 'step' || steps || b.tick === a.tick) return a.value
   return segmentValue(a, b, (tick - a.tick) / (b.tick - a.tick), target, log)
 }
 

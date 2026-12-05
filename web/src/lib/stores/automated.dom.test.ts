@@ -86,6 +86,36 @@ describe('the value of a lane at the play position', () => {
     expect(s.automated.device(s.synth, 'attack')).toBeUndefined()
   })
 
+  it('holds a choice lane on each point value: the group always shows an option (#984)', () => {
+    const s = session()
+    // The synth's waveform is a choice (sine, saw, square, triangle): between 0 and 3 no option lies.
+    s.run(createLane(s.track, { device: { device: s.synth, param: 'waveform' } }))
+    s.run(
+      addPoints(s.lane(), [
+        { tick: 0, value: 0, shape: 'linear' },
+        { tick: 1000, value: 3, shape: 'linear' },
+      ]),
+    )
+    for (const tick of [0, 250, 500, 999]) {
+      s.stop(tick)
+      expect(s.automated.device(s.synth, 'waveform'), `stopped at ${tick}`).toBe(0)
+      s.play(tick)
+      expect(s.automated.device(s.synth, 'waveform'), `playing at ${tick}`).toBe(0)
+    }
+    s.play(1000)
+    expect(s.automated.device(s.synth, 'waveform')).toBe(3)
+    // A continuous lane still moves.
+    s.run(createLane(s.track, { device: { device: s.synth, param: 'sustain' } }))
+    s.run(
+      addPoints(s.lane(1), [
+        { tick: 0, value: 0, shape: 'linear' },
+        { tick: 1000, value: 1, shape: 'linear' },
+      ]),
+    )
+    s.play(500)
+    expect(s.automated.device(s.synth, 'sustain')).toBeCloseTo(0.5, 6)
+  })
+
   it('holds the first point value before the first point', () => {
     const s = session()
     s.run(createLane(s.track, { device: { device: s.synth, param: 'sustain' } }))

@@ -62,7 +62,6 @@
   import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
-  import { measureRange } from '../../lib/measure/level-readings.svelte'
   import {
     MAX_GOTO_BAR,
     barCeilOf,
@@ -158,6 +157,7 @@
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
   import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
+  import { refusedValue } from './automation/hint'
   import { SHAPE_NAMES } from './automation/shapes'
   import { shiftAmount } from '../../lib/value-entry'
   import {
@@ -313,7 +313,7 @@
   // Zoom, scroll and the open lanes come back as the view was left (it is torn down when another view is shown),
   // and with the project's layout when it is opened again (#473).
   const layoutRev = ui.layoutRev
-  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; mode?: Mode }>('arrangement')
+  const left = ui.recall<{ view?: View; scrollY?: number; open?: string[]; closed?: string[]; revealed?: string; mode?: Mode }>('arrangement')
   /** The tool (#615), as the piano roll has: Draw makes a drag on the free ground of a MIDI track draw a clip, Select makes it draw a box. Grabbing a clip and a double click work the same in both. */
   type Mode = 'draw' | 'select'
   let mode = $state<Mode>(left?.mode === 'draw' ? 'draw' : 'select')
@@ -321,7 +321,7 @@
   /** No remembered view: the arrangement opens on 16 to 32 bars as soon as it knows its width (#473). */
   let openToFit = !validView(left?.view)
   let scrollY = $state(typeof left?.scrollY === 'number' && Number.isFinite(left.scrollY) ? left.scrollY : 0)
-  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], mode }, layoutRev)
+  const keep = () => ui.remember('arrangement', { view, scrollY, open: [...open], closed: [...closedLanes], revealed, mode }, layoutRev)
   onDestroy(keep)
   $effect(keep)
 
@@ -350,6 +350,10 @@
   // The open lanes of the project's layout, kept to the tracks it still has (and the master).
   let open = $state.raw<ReadonlySet<string>>(
     new Set((Array.isArray(left?.open) ? left.open : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
+  )
+  /** The owners whose lanes "Fold all automation lanes" closed (#1095), for "Open them again"; kept to the tracks the project still has. */
+  let closedLanes = $state.raw<ReadonlySet<string>>(
+    new Set((Array.isArray(left?.closed) ? left.closed : []).filter((id) => typeof id === 'string' && untrack(() => allEntries.some((e) => e.id === id)))),
   )
   /** The selected points: one lane's, by tick (kept to the points the lane still has). */
   let autoPick = $state.raw<{ lane: string; ticks: ReadonlySet<number> } | null>(null)
@@ -622,10 +626,15 @@
     // `count` bars of the section that grows: a change at `at` or after it moves with the time (#962).
     run(insertTime(at, count * barTicks(signatureBefore(meter, at))))
   }
-  /** "Measure level" (#201): the time selection, else the loop region, else the whole song, as whole bars (`measureRange`). */
+  // The level panel's fields follow the time selection (#1087); the arrangement leaving gives them back to the loop and the song.
+  $effect(() => {
+    const sel = timeSel
+    untrack(() => stores.levelReadings.select(sel))
+  })
+  onDestroy(() => stores.levelReadings.release())
+  /** "Measure level" (#201): the bars of the level panel's fields (the time selection, else the loop, else the song, until typed over). */
   function measureLevel() {
-    const { fromBar, toBar } = measureRange(meter, timeSel, transport?.loop_region ?? null, lastEnd(blocks))
-    void stores.levelReadings.measure(fromBar, toBar)
+    void stores.levelReadings.measureChosen()
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1329,14 +1338,13 @@
         if (event.repeat) return
         if (action === 'fold') foldSelected()
         else foldEvery()
+      } else if (action === 'foldLanes') {
+        if (!event.repeat) foldLanesAll()
       } else if (action === 'taller') stepHeightOf(1)
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
       else if (action === 'addMarker') addMarkerHere()
-      else if (action === 'measure') {
-        // A held key measures once.
-        if (!event.repeat) measureLevel()
-      } else if (action === 'prevMarker') jumpMarker(-1)
+      else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
       else fitSong()
     }
@@ -1358,6 +1366,7 @@
       else if (id === 'laneRamp') rampFromPalette()
       else if (id === 'trackFold') foldSelected()
       else if (id === 'trackFoldAll') foldEvery()
+      else if (id === 'laneFoldAll') foldLanesAll()
       else if (id === 'trackTaller') stepHeightOf(1)
       else if (id === 'trackShorter') stepHeightOf(-1)
     })
@@ -1910,7 +1919,7 @@
       return
     }
     // The new point takes the curve of the segment it lands in (`shapeAt`), as one added at the keyboard does.
-    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick) })])))
+    if (run(addPoints(g.lane, [asPoint({ ...fresh, shape: shapeAt(points, fresh.tick, ref.info.axis.steps) })])))
       announce(t('automation.saidAdded', { value: ref.info.axis.format(fresh.value), at: atText(fresh.tick) }))
     autoPick = { lane: g.lane, ticks: new Set([fresh.tick]) }
   }
@@ -1926,6 +1935,9 @@
     else inGroup([removePoints(g.lane, plan.remove), addPoints(g.lane, plan.add)])
     autoPick = { lane: g.lane, ticks: new Set(next.map((p) => p.tick)) }
   }
+
+  /** The curves a lane offers: a choice or whole-number parameter only holds (#984), so only the step. */
+  const shapesOf = (lane: string | undefined): readonly Shape[] => (lane !== undefined && laneRefs.get(lane)?.info.axis.steps ? ['step'] : SHAPES)
 
   /** Sets the curve of the selected points. */
   function setCurve(shape: Shape) {
@@ -1967,7 +1979,12 @@
     ui.openMenu(
       event,
       [
-        ...SHAPES.map((shape) => ({ id: `point-${shape}`, label: t(SHAPE_NAMES[shape].menu), testid: `point-menu-${shape}`, run: () => setCurve(shape) })),
+        ...shapesOf(row.lane).map((shape) => ({
+          id: `point-${shape}`,
+          label: t(SHAPE_NAMES[shape].menu),
+          testid: `point-menu-${shape}`,
+          run: () => setCurve(shape),
+        })),
         { id: 'point-delete', label: t('automation.menuDelete'), testid: 'point-menu-delete', separator: true, run: removePicked },
       ],
       t('automation.menu'),
@@ -2087,8 +2104,9 @@
 
   /**
    * What the field of a typed value does with its text: one `automation.points.update` for the point, or for every selected point
-   * (one history entry, #1075), or nothing when the value is the same. A text that starts with a sign and has no unit is a shift of
-   * each point's value (`shiftAmount`: "+1.5", "-3"), any other a value for each point. A fresh field adds its point
+   * (one history entry, #1075), or nothing when the value is the same. On a parameter that never goes negative (a hertz, a percent), a
+   * text that starts with a sign and has no unit is a shift of each point's value (`shiftAmount`: "+1.5", "-3"); on one that can
+   * (`axis.signed`: a volume, a pan) and for any other text, it is a value for each point (#1088; the arrow keys shift). A fresh field adds its point
    * (`automation.points.add`), or updates the point found on its tick meanwhile: one history entry; it has no value to shift, so
    * its text is always a value.
    */
@@ -2100,7 +2118,7 @@
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
     if (group.length === 0 && !e.fresh) return true
-    const amount = e.fresh ? undefined : shiftAmount(text)
+    const amount = e.fresh || axis.signed ? undefined : shiftAmount(text)
     // A fresh field applied as it opened keeps the lane's exact value (the text is rounded for display).
     const parsed: AxisEntry | null =
       amount !== undefined ? null : e.fresh && text === e.initial && e.exact !== undefined ? { value: e.exact } : axis.parse(text)
@@ -2111,7 +2129,7 @@
       const value = axis.clamp(parsed!.value)
       limit = parsed!.limit
       // The curve of the segment it lands in: a point inside a held step keeps the hold after it.
-      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick) }]))) {
+      if (run(addPoints(e.lane, [{ tick: e.tick, value, shape: shapeAt(all, e.tick, axis.steps) }]))) {
         announce(t('automation.saidAdded', { value: axis.format(value), at }))
         editedTick = e.tick
       }
@@ -2146,14 +2164,18 @@
     const axis = ref.info.axis
     const all = pointsOf(ref.info.lane)
     const group = (e.ticks ?? [e.tick]).map((tk) => pointAtTick(all, tk)).filter((p): p is LanePoint => p !== null)
-    // Several points that differ open an empty field: Enter on it changes nothing, the text is a shift or a value for all of them.
+    // Several points that differ open an empty field: Enter on it changes nothing, the text is a value for all of them (a shift too, on a parameter that never goes negative).
     const shared = group.length > 0 && group.every((p) => p.value === group[0]!.value) ? group[0]!.value : null
     const initial = e.fresh ? (e.initial ?? '') : shared !== null ? axis.format(shared) : ''
     const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
     return {
       initial,
+      hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
-      howTo: e.fresh ? undefined : t('automation.pointInvalid', { example }),
+      howTo:
+        axis.signed && !axis.options && !axis.steps && !e.fresh
+          ? t('automation.pointInvalidSigned', { example })
+          : refusedValue(axis, t, example, !e.fresh && !axis.signed),
     }
   })
 
@@ -2385,13 +2407,28 @@
         },
         { id: 'more-key-change', label: t('scale.keyChange.addHere'), run: addKeyChangeHere },
         { id: 'more-signature-change', label: t('signature.addHere'), run: addSigChangeHere },
+        // Every automation lane at once (#1095).
+        {
+          id: 'more-fold-lanes',
+          label: t('automation.menu.foldAll'),
+          shortcut: shownOwners.length > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          disabled: shownOwners.length === 0,
+          separator: true,
+          run: foldLanesAll,
+        },
+        {
+          id: 'more-open-lanes',
+          label: t('automation.menu.openAll'),
+          shortcut: shownOwners.length === 0 && closedLanes.size > 0 ? chordText(['Alt', 'Shift', 'KeyA'], undefined, ui.keyLayout) : undefined,
+          disabled: shownOwners.length > 0 || closedLanes.size === 0,
+          run: openLanesAgain,
+        },
         // Every track at once (#198).
         {
           id: 'more-fold-all',
           label: t('tracks.menu.foldAll'),
           shortcut: entries.some((e) => !folded.has(e.id)) ? chordText(['Alt', 'Shift', 'KeyL'], undefined, ui.keyLayout) : undefined,
           disabled: entries.every((e) => folded.has(e.id)),
-          separator: true,
           run: () => foldAll(stores, true),
         },
         {
@@ -2407,7 +2444,7 @@
           disabled: entries.length === 0,
           run: () => ui.openMenuAt(box.left, box.bottom + 2, allHeightItems(stores), t('tracks.heightAll')),
         },
-        ...SHAPES.map((shape, i) => ({
+        ...shapesOf(autoSel?.lane).map((shape, i) => ({
           id: `more-curve-${shape}`,
           label: t(SHAPE_NAMES[shape].more),
           disabled: !autoSel,
@@ -2663,7 +2700,11 @@
   function toggleOpen(id: string) {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const next = new Set(open)
-    if (!next.delete(id)) next.add(id)
+    if (!next.delete(id)) {
+      next.add(id)
+      // Opened by hand: "Open again" no longer owns it.
+      if (closedLanes.has(id)) closedLanes = new Set([...closedLanes].filter((x) => x !== id))
+    }
     open = next
     // The lanes of a folded track are out of reach: their points are no longer selected.
     if (autoPick && !next.has(laneRefs.get(autoPick.lane)?.trackId ?? '')) autoPick = null
@@ -2712,6 +2753,43 @@
         stores,
         entries.some((e) => !folded.has(e.id)),
       )
+  }
+  /** The lanes shown by the owners in `owners`, counted (the number the announcement gives). */
+  const laneCount = (owners: Iterable<string>) => [...owners].reduce((n, id) => n + lanesIn(id), 0)
+  /** The lanes an owner shows when it is open: the ones the page can draw (a lane whose parameter is gone is in the project, not on screen). */
+  const lanesIn = (id: string) => {
+    const entry = allEntries.find((e) => e.id === id)
+    return entry ? lanesOf(entry.track, labels).length : 0
+  }
+  /** The owners whose lanes are on screen: open, not folded, with at least one lane to show. */
+  const shownOwners = $derived([...open].filter((id) => !folded.has(id) && lanesIn(id) > 0))
+  /**
+   * Folds every open automation lane (#1095), so that the tracks stay in reach whatever the number of lanes, or opens again
+   * the ones that fold closed when none is open. Page state, like the chevron of a track: nothing is written to the project.
+   */
+  function foldLanesAll() {
+    if (shownOwners.length > 0) {
+      closedLanes = new Set(shownOwners)
+      const n = laneCount(shownOwners)
+      // The lanes of a folded track are not on screen: they stay open for its unfolding.
+      open = new Set([...open].filter((id) => folded.has(id) || lanesIn(id) === 0))
+      autoPick = null
+      announce(t('automation.saidFoldedAll', { n }))
+    } else if (closedLanes.size > 0) openLanesAgain()
+    else announce(t('automation.saidNoneOpen'))
+  }
+  /** Opens again the lanes that "Fold all automation lanes" closed (the owners that are gone are let go). */
+  function openLanesAgain() {
+    const back = [...closedLanes].filter((id) => allEntries.some((e) => e.id === id))
+    // What is said is what appears: a folded track keeps its lanes hidden.
+    const seen = back.filter((id) => !folded.has(id))
+    if (back.length === 0) {
+      closedLanes = new Set()
+      return announce(t('automation.saidNoneToOpen'))
+    }
+    open = new Set([...open, ...back])
+    closedLanes = new Set()
+    announce(t('automation.saidOpenedAll', { n: laneCount(seen) }))
   }
   function stepHeightOf(direction: 1 | -1) {
     const entry = project.selected
@@ -3200,7 +3278,7 @@
   function laneValue(lane: string, at: number): number | null {
     const ref = laneRefs.get(lane)
     if (!ref) return null
-    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log)
+    const value = valueAt(pointsOf(ref.info.lane), at, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)
     return value === null ? paramValue(ref.trackId, ref.info) : ref.info.axis.clamp(value)
   }
   /** The keys of a point and of a ramp as written on the user's keyboard (they work by position). */
@@ -3281,13 +3359,15 @@
     if (!r || !ref) return
     const axis = ref.info.axis
     const value = axis.clamp(entry.value)
+    // A lane of a choice or whole number only holds: its ramp is a step, and the dialog's curve is not kept (#984).
+    if (axis.steps) shape = 'step'
     const plan = rampPlan(pointsOf(ref.info.lane), { tick: r.head, value: r.from }, { tick: at, value }, shape)
     if (!plan || !run(restorePoints(r.lane, plan.points, plan.remove))) {
       r.back?.focus()
       return
     }
     // The curve is kept for the next ramp, and the playhead goes to the end point: the next segment starts from there (#918).
-    rampShape = shape
+    if (!axis.steps) rampShape = shape
     // Not while it plays: playback would jump away from what is heard.
     if (!running) placeHead(at)
     const said = [
@@ -3363,15 +3443,30 @@
     }
     if (action.kind === 'curve') {
       // C and Shift+C: the next or the previous curve of the list (#881), one `points.update`.
+      if (axis.steps) return announce(t('automation.saidStepsOnly'))
       const shape = nextShape(point.shape, action.direction)
       if (run(updatePoints(lane, [asPoint({ ...point, shape })]))) announce(t('automation.saidCurve', { shape: t(SHAPE_NAMES[shape].word), at: atText(at) }))
       return
     }
     if (action.kind === 'value') {
+      // On a point of the selection the step moves every selected point (#1088), one `points.update`, one undo.
+      const sel = autoSel && autoSel.lane === lane && autoSel.points.some((p) => p.tick === at) ? autoSel.points : [point]
+      const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
-      const said = t('automation.saidSet', { value: axis.format(value), at: atText(at) })
-      if (value === point.value) return announce(said)
-      if (run(updatePoints(lane, [asPoint({ ...point, value })]))) announce(said)
+      const said =
+        sel.length > 1
+          ? t('automation.saidSetMany', { n: sel.length, value: axis.format(value) })
+          : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+      if (moved.length === 0) return announce(said)
+      if (
+        run(
+          updatePoints(
+            lane,
+            moved.map((m) => asPoint({ ...m.p, value: m.value })),
+          ),
+        )
+      )
+        announce(said)
       return
     }
     // Alt+Left and Right: one snap step, as a drag does it (the old point out, the new one in, one history group).
@@ -3414,7 +3509,8 @@
     labels[i] ??= t('automation.pointCell', {
       value: info.axis.format(p.value),
       at: atText(p.tick),
-      curve: t(SHAPE_NAMES[p.shape].word),
+      // A lane of a choice or whole number plays every point as a step, whatever curve an older project stored (#984).
+      curve: t(SHAPE_NAMES[info.axis.steps ? 'step' : p.shape].word),
       i: i + 1,
       n: points.length,
     })
@@ -3498,16 +3594,60 @@
     }
   })
 
-  // The headers column never scrolls on its own: a focus or a `scrollIntoView` that moves it is turned into the view's one vertical scroll.
+  // The track that takes the selection (a key, a click, the mixer, an agent) is brought into the window whatever the lanes open above
+  // and below it (#1095): the view scrolls to its row, never past what it needs. Only a change of selection scrolls, so a wheel or
+  // a lane that opens does not pull the view back.
+  // The selection the view was last brought to is kept with the view's memory: coming back to the arrangement leaves the scroll where it was left.
+  // A selection made by a press in the stage (or in a header) is not brought into view: the gesture it starts reads the rows at the scroll it began with.
+  let pressing = false
+  $effect(() => {
+    const down = (event: PointerEvent) => (pressing = event.target instanceof Node && !!(stage?.contains(event.target) || heads?.contains(event.target)))
+    const up = () => (pressing = false)
+    window.addEventListener('pointerdown', down, true)
+    window.addEventListener('pointerup', up, true)
+    window.addEventListener('pointercancel', up, true)
+    return () => {
+      window.removeEventListener('pointerdown', down, true)
+      window.removeEventListener('pointerup', up, true)
+      window.removeEventListener('pointercancel', up, true)
+    }
+  })
+  let revealed: string | undefined = typeof left?.revealed === 'string' ? left.revealed : undefined
+  $effect(() => {
+    const id = project.selected?.id
+    const room = stageH - RULER_HEIGHT
+    // Not measured yet: the next run, when the stage has its height, does it.
+    if (id === revealed || room <= 0) return
+    revealed = id
+    if (!id || pressing) return
+    untrack(() => {
+      const row = layout.rows.find((r) => r.kind === 'track' && r.trackId === id)
+      if (!row) return
+      if (row.top < y0) scrollY = clampScrollY(row.top, layout.total, stageH)
+      else if (row.top + row.height > y0 + room) scrollY = clampScrollY(row.top + row.height - room, layout.total, stageH)
+    })
+  })
+
+  // The headers column scrolls like the vertical bar, by its own `scrollTop` (#1095): the one vertical scroll of the view is `scrollY`, the
+  // column follows it, and a scroll the browser does by itself (a focus, `scrollIntoView`, a click on a row out of the window, up as well as
+  // down) is turned into `scrollY`, so that the rows, the clips and the bar stay level.
   let heads: HTMLDivElement | undefined = $state()
+  $effect(() => {
+    const element = heads
+    if (!element) return
+    // To the pixel: the rows are 44 px high (#471), so a focus can land a pixel off.
+    if (Math.abs(element.scrollTop - y0) >= 0.5) element.scrollTop = y0
+  })
   function onHeadsScroll() {
     const element = heads
-    if (!element || element.scrollTop === 0) return
-    scrollY = clampScrollY(y0 + element.scrollTop, layout.total, stageH)
-    element.scrollTop = 0
+    if (!element) return
+    // The echo of the view's own scroll lands within a pixel of it; anything else is the browser's.
+    const expected = Math.min(y0, element.scrollHeight - element.clientHeight)
+    if (Math.abs(element.scrollTop - expected) <= SYNC_PX) return
+    scrollY = clampScrollY(element.scrollTop, layout.total, stageH)
   }
 
-  // A focus in the headers brings its row into view, up as well as down (the column cannot scroll up on its own: it is moved by an offset).
+  // A focus in the headers brings its row into view, up as well as down (the column scrolls by its own `scrollTop`, which `onHeadsScroll` turns into the view's scroll).
   function onHeadsFocus(event: FocusEvent) {
     const target = event.target
     if (!(target instanceof HTMLElement)) return
@@ -3528,10 +3668,13 @@
   // A track folds while its lanes are in use (the chevron, the key, an agent's `view.fold_track`, #198): what was selected,
   // typed or dragged there is let go, as out of reach; the keyboard goes to the track's name.
   $effect.pre(() => {
-    if (folded.size === 0) return
+    // The lanes of a track that folds, or whose lanes close (the chevron, Fold all automation lanes), are out of reach (#1095).
+    const folds = folded
+    const opened = open
+    const hidden = (id: string) => folds.has(id) || !opened.has(id)
     untrack(() => {
       const trackOf = (lane: string) => allEntries.find((e) => lane in e.track.automation)?.id ?? ''
-      const gone = (at: { lane: string } | null) => at !== null && folded.has(trackOf(at.lane))
+      const gone = (at: { lane: string } | null) => at !== null && hidden(trackOf(at.lane))
       if (gone(autoPick)) autoPick = null
       if (gone(hover)) hover = null
       // A field or a dialog that closes with the lane held the keyboard, outside of the rows: it goes to the same name.
@@ -3545,7 +3688,7 @@
       if (!(active instanceof HTMLElement) || !(typed || stage?.contains(active) || heads?.contains(active))) return
       const lane = active.dataset.pointLane ?? active.closest<HTMLElement>('[data-lane]')?.dataset.lane
       const owner = typed ?? (lane !== undefined ? trackOf(lane) : active.closest<HTMLElement>('[data-track]')?.dataset.track)
-      if (!owner || !folded.has(owner)) return
+      if (!owner || !hidden(owner)) return
       const back = () => {
         // Only when the keyboard is nowhere: on the page, or in a dialog that closed.
         const now = document.activeElement
@@ -3717,7 +3860,7 @@
       data-testid="arr-heads"
       use:dropTarget={{ ui, accepts: createsTrack, drop: (item) => putItem(stores, item, { type: 'new-track' }) }}
     >
-      <div class="slide" style:top="{-y0}px">
+      <div class="slide">
         {#each layout.rows as row (row.kind === 'lane' ? `lane:${row.lane}` : `${row.kind}:${row.trackId}`)}
           {#if row.kind === 'track'}
             {@const entry = allEntries[row.track]!}
@@ -3780,7 +3923,8 @@
           {:else if row.kind === 'lane'}
             {@const ref = laneRefs.get(row.lane ?? '')}
             {#if ref}
-              {@const live = shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log)}
+              {@const live =
+                shownTick === null ? null : valueAt(pointsOf(ref.info.lane), shownTick, ref.info.lane.target, ref.info.axis.log, ref.info.axis.steps)}
               {@const count = pointsOf(ref.info.lane).length}
               <!-- The group relays the keys of its buttons: I (Insert), R and Right (#769). -->
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
@@ -3805,7 +3949,9 @@
                   ><span class="param">{ref.name.label}</span><span class="count" data-testid="arr-lane-count">{t('automation.pointCount', { n: count })}</span
                   ></span
                 >
-                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value">{live === null ? '' : ref.info.axis.format(live)}</span>
+                <span class="lane-value" title={t('automation.valueNow')} data-testid="arr-lane-value"
+                  >{live === null ? '' : ref.info.axis.format(ref.info.axis.steps ? ref.info.axis.clamp(live) : live)}</span
+                >
                 <button
                   class="lane-tool"
                   aria-label={t('automation.addPointFor', { title: ref.name.full })}
@@ -3835,7 +3981,11 @@
                   aria-label={t('automation.deleteLane', { title: ref.name.full })}
                   title={t('automation.deleteLane', { title: ref.name.full })}
                   data-testid="arr-lane-delete"
-                  onclick={() => run(deleteLane(row.lane!))}
+                  onclick={() => {
+                    // Read before the command: the lane is gone from the page once it ran.
+                    const said = t('automation.saidLaneDeleted', { title: ref.name.full, n: count })
+                    if (run(deleteLane(row.lane!))) announce(said)
+                  }}
                 >
                   <svg width="10" height="10" viewBox="0 0 14 14" aria-hidden="true"
                     ><path d="M3 3 L 11 11 M11 3 L 3 11" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" /></svg
@@ -4163,6 +4313,7 @@
             initial={pointField?.initial ?? ''}
             label={pointField?.label ?? ''}
             howTo={pointField?.howTo}
+            hint={pointField?.hint}
             fresh={editing.fresh === true}
             commit={commitValue}
             onclose={(refocus) => {
@@ -4390,7 +4541,7 @@
     border-right: 1px solid var(--fk-line);
     background: var(--fk-surface);
   }
-  /* Moved by its offset, not a transform: a transform would hold the rows' fixed layers (the volume field) inside the column. */
+  /* Scrolled by the column's `scrollTop`, not a transform: a transform would hold the rows' fixed layers (the volume field) inside the column. */
   .slide {
     position: relative;
   }

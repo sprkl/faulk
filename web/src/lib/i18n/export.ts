@@ -11,7 +11,7 @@ export const audioExport = defineFeature(
     'export.range': 'What to export',
     'export.range.song': 'The song, from the start to the end of the last clip',
     'export.range.loop': 'The loop region',
-    'export.range.noLoop': 'The loop region (set one in the transport first)',
+    'export.range.noLoop': 'The loop region (draw one first: drag on the arrangement’s ruler)',
     'export.range.bars': 'Some bars',
     'export.range.from': 'From bar',
     'export.range.to': 'to bar',
@@ -29,6 +29,9 @@ export const audioExport = defineFeature(
     'export.cancel': 'Cancel',
     'export.close': 'Close',
 
+    'export.waiting':
+      'A level measure or an analysis is rendering, and two renders at once would use too much memory. The export starts when it is done. You can also cancel the export.',
+    'export.afterWait': 'The measure is done. Click Export again to choose where to save the file: the browser asks for a fresh click.',
     'export.picking': 'Choose where to save the file…',
     'export.rendering': 'Rendering… {percent} %',
     'export.tail': 'The song is rendered. Letting the effects ring out…',
@@ -65,7 +68,7 @@ export const audioExport = defineFeature(
     'export.range': 'Ce qu’il faut exporter',
     'export.range.song': 'Le morceau, du début à la fin du dernier clip',
     'export.range.loop': 'La zone de boucle',
-    'export.range.noLoop': 'La zone de boucle (définis-en une dans le transport d’abord)',
+    'export.range.noLoop': 'La zone de boucle (trace-en une d’abord : glisse sur la règle de l’arrangement)',
     'export.range.bars': 'Quelques mesures',
     'export.range.from': 'De la mesure',
     'export.range.to': 'à la mesure',
@@ -83,6 +86,9 @@ export const audioExport = defineFeature(
     'export.cancel': 'Annuler',
     'export.close': 'Fermer',
 
+    'export.waiting':
+      'Une mesure de niveau ou une analyse est en cours, et deux rendus à la fois prendraient trop de mémoire. L’export démarre quand elle est finie. Tu peux aussi annuler l’export.',
+    'export.afterWait': 'La mesure est finie. Clique à nouveau sur Exporter pour choisir où enregistrer le fichier : le navigateur demande un clic tout frais.',
     'export.picking': 'Choisis où enregistrer le fichier…',
     'export.rendering': 'Calcul en cours… {percent} %',
     'export.tail': 'Le morceau est calculé. Les effets se terminent…',

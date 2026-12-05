@@ -173,6 +173,67 @@ describe('LevelReadings (#201)', () => {
   })
 })
 
+describe('LevelReadings fields (#1087)', () => {
+  const context = { meter: COMMON, loop: null as { start: number; end: number } | null, songEnd: 4 * 3840 * 4 }
+  function fields(loop: { start: number; end: number } | null = null) {
+    const calls: [number, number][] = []
+    const readings = new LevelReadings({
+      measure: (from, to) => {
+        calls.push([from, to])
+        return Promise.resolve(applied(-6, -18))
+      },
+      busy: () => false,
+      ready: () => true,
+      mixState: () => ({ muted: [], soloed: [] }),
+      context: () => ({ ...context, loop }),
+    })
+    return { readings, calls }
+  }
+
+  it('starts from the song, then the loop, then the selection, and reads each field as text', () => {
+    const song = fields()
+    expect([song.readings.fromText, song.readings.toText]).toEqual(['1', '16'])
+    const loop = fields({ start: 8 * 3840, end: 12 * 3840 })
+    expect([loop.readings.fromText, loop.readings.toText]).toEqual(['9', '12'])
+    loop.readings.select({ start: 2 * 3840, end: 3 * 3840 })
+    expect([loop.readings.fromText, loop.readings.toText]).toEqual(['3', '3'])
+  })
+
+  it('measures the typed bars, and a new selection takes the fields back', async () => {
+    const { readings, calls } = fields()
+    readings.setFrom('9')
+    readings.setTo('12')
+    expect(readings.chosen).toEqual({ fromBar: 9, toBar: 12 })
+    await readings.measureChosen()
+    expect(calls).toEqual([[9, 12]])
+    // Editing one field keeps the other as it shows.
+    readings.setTo('14')
+    expect([readings.fromText, readings.toText]).toEqual(['9', '14'])
+    readings.select({ start: 0, end: 3840 })
+    expect([readings.fromText, readings.toText]).toEqual(['1', '1'])
+  })
+
+  it('says which bars are not a range and measures nothing for them', async () => {
+    for (const [from, to] of [
+      ['0', '4'],
+      ['5', '4'],
+      ['', '4'],
+      ['1.5', '4'],
+      ['a', '4'],
+      ['1', '99999999999999999999'],
+    ]) {
+      const { readings, calls } = fields()
+      readings.setFrom(from)
+      readings.setTo(to)
+      expect(readings.chosen, `${from}-${to}`).toBeNull()
+      await readings.measureChosen()
+      expect(calls).toEqual([])
+      expect(readings.failure).toBe('measure.badBars')
+      expect(readings.open).toBe(true)
+    }
+  })
+})
+
 describe('failureOf', () => {
   it('names each way a measure is refused or not run', () => {
     expect(failureOf({ status: 'refused', error: { code: 'limit', entity: 'analyze seconds', max: 600 } }, true)).toBe('measure.tooLong')

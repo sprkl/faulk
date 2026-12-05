@@ -278,7 +278,7 @@ test('automation: a typed value, a deleted lane, and a lane that the engine real
   await page.mouse.dblclick(g.x(0), g.y(0.78))
   await page.getByTestId('value-input').fill('loud')
   await page.getByTestId('value-input').press('Enter')
-  await expect(page.getByTestId('value-error')).toHaveText('Not recognised. Write a value (0.0 dB) or a shift (+1.5, -3).')
+  await expect(page.getByTestId('value-error')).toHaveText('Not recognised. Write a value (0.0 dB). To shift the point, use ↑ and ↓ (Shift for a big step).')
   expect(pointsOf((await lanes(page))[0]![1])[0]!.value).toBe(0)
   await page.getByTestId('value-input').press('Escape')
   await expect(page.getByTestId('value-note')).toHaveCount(0, { timeout: 5000 })
@@ -402,7 +402,9 @@ test('automation: a limited or unreadable typed value says so in French (#421)',
   await page.mouse.dblclick(g2.x(0), g2.y(0.78))
   await page.getByTestId('value-input').fill('fort')
   await page.getByTestId('value-input').press('Enter')
-  await expect(page.getByTestId('value-error')).toHaveText('Non reconnu. Écris une valeur (0.0 dB) ou un décalage (+1,5, -3).')
+  await expect(page.getByTestId('value-error')).toHaveText(
+    'Non reconnu. Écris une valeur (0.0 dB). Pour décaler le point, utilise ↑ et ↓ (Maj pour un grand pas).',
+  )
   expect(seen.errors).toEqual([])
 })
 
@@ -523,7 +525,7 @@ for (const lang of ['en', 'fr'] as const) {
     await run(page, { type: 'transport.seek', tick: 3 * BAR })
     await expect(listGain).toHaveText('−24.0')
 
-    // The points as cells: Left goes to the first point; Enter types its value, a number with a sign shifts it (#1075); Alt+Up raises it a step; Alt+Right moves it a beat.
+    // The points as cells: Left goes to the first point; Enter types its value, a number with a sign is its value on a volume (#1088); Alt+Up raises it a step; Alt+Right moves it a beat.
     await page.locator(`[data-testid=arr-point][data-tick="${3 * BAR}"]`).focus()
     await page.keyboard.press('ArrowLeft')
     const first = page.locator(`[data-testid=arr-point][data-tick="${BAR}"]`)
@@ -532,7 +534,7 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('value-input')).toBeFocused()
-    await page.keyboard.type('+3')
+    await page.keyboard.type('-3')
     await page.keyboard.press('Enter')
     expect((await lanePoints())[0]).toEqual([BAR, -3, 'linear'])
     await expect(first).toBeFocused()
