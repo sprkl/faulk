@@ -206,6 +206,25 @@ describe('the layout reader (#1090)', () => {
     await first
     expect(seen).toEqual([qwerty])
   })
+  it('does not lose a good map to a refused read that was started after it', async () => {
+    const seen: unknown[] = []
+    const slow = later<Map<string, string> | null>()
+    const reads = [() => slow.promise, () => Promise.resolve(null)]
+    const read = layoutReader(
+      () => reads.shift()!(),
+      (l) => seen.push(l),
+    )
+    const first = read()
+    await read()
+    slow.resolve(azerty)
+    await first
+    expect(seen.at(-1)).toBe(azerty) // the refused read may be applied first, the good map is what stays
+  })
+  it('names a letter of another script by its Latin letter when the shortcut kept its position', () => {
+    bindMnemonicKeys(new Map([['KeyM', 'ь']]))
+    expect(chordLabels(['Alt', 'M'], false, new Map([['KeyM', 'ь']]))).toEqual(['Alt', 'M'])
+    expect(chordLabels(['Alt', 'M'], false, new Map([['KeyM', ',']]))).toEqual(['Alt', ','])
+  })
   it('keeps the known layout when a later read is refused, and applies a first null', async () => {
     const seen: unknown[] = []
     const results = [null, azerty, null]

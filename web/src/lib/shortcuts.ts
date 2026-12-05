@@ -384,14 +384,20 @@ export async function readKeyLayout(nav: KeyboardNav | undefined = globalThis.na
  */
 export function layoutReader(read: () => Promise<KeyLayout | null>, apply: (layout: KeyLayout | null) => void): () => Promise<void> {
   let latest = 0
-  let known: KeyLayout | null = null
+  let goodAt = 0
   return async () => {
     const mine = ++latest
     const layout = await read()
-    if (mine !== latest) return
-    if (layout === null && known !== null) return
-    known = layout
-    apply(layout)
+    if (layout !== null) {
+      // A map the browser gave is never lost to a read that was refused, only to a newer map.
+      if (mine < goodAt) return
+      goodAt = mine
+      apply(layout)
+      return
+    }
+    // A refused read says nothing when a map is already known, or when a newer read is on its way.
+    if (goodAt > 0 || mine !== latest) return
+    apply(null)
   }
 }
 
@@ -432,6 +438,17 @@ export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLay
 }
 
 /**
+ * A lettered shortcut's key as written: the letter when it follows the layout; when it fell back to its position, the
+ * character the layout has there, unless that is a letter of another script (a Cyrillic or Greek map), where the Latin
+ * letter stays, as the fixed texts and the legends of such keyboards write it.
+ */
+function letteredLabel(letter: MnemonicLetter, layout: KeyLayout): string {
+  const code = mnemonicCode(letter)
+  if (code === `Key${letter}` && !layout.get(code)?.match(/^[ -~]$/)) return letter
+  return positionKey(code, layout)
+}
+
+/**
  * The keys of a chord as written, one text per key. A letter after Alt is a lettered shortcut (#1090): it follows the
  * character of the layout, so it is written as the letter; where the layout map is known but the letter fell back to its
  * QWERTY position (`bindMnemonicKeys`), the key that acts is written as the layout names it, never the letter.
@@ -440,7 +457,7 @@ export function chordLabels(chord: readonly KeyToken[], mac: boolean = isMac(), 
   const lettered = chord.includes('Alt')
   return chord.map((token) =>
     lettered && layout && (MNEMONIC_LETTERS as readonly string[]).includes(token)
-      ? positionKey(mnemonicCode(token as MnemonicLetter), layout)
+      ? letteredLabel(token as MnemonicLetter, layout)
       : keyLabel(token, mac, layout),
   )
 }
