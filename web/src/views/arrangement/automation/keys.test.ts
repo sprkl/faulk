@@ -57,11 +57,14 @@ describe('the keys of a lane (#769)', () => {
     expect(pointKey(key('ArrowDown', { altKey: true, shiftKey: true }))).toEqual({ kind: 'value', direction: -1, big: true })
     expect(pointKey(key('ArrowRight', { altKey: true }))).toEqual({ kind: 'move', direction: 1 })
     expect(pointKey(key('ArrowLeft', { altKey: true }))).toEqual({ kind: 'move', direction: -1 })
-    // Ctrl and Cmd are the page's (undo, zoom), Shift+arrows extend nothing here, plain Up and Down are not the point's.
+    // Ctrl and Cmd are the page's (undo, zoom), Shift+arrows extend nothing here, Shift+Left and Right extend nothing.
     expect(pointKey(key('ArrowLeft', { ctrlKey: true }))).toBeNull()
     expect(pointKey(key('ArrowLeft', { shiftKey: true }))).toBeNull()
     expect(pointKey(key('ArrowRight', { altKey: true, shiftKey: true }))).toBeNull()
-    expect(pointKey(key('ArrowUp'))).toBeNull()
+    // Plain Up and Down (Shift: big) shift the value as Alt+Up and Down do (#1088).
+    expect(pointKey(key('ArrowUp'))).toEqual({ kind: 'value', direction: 1, big: false })
+    expect(pointKey(key('ArrowDown', { shiftKey: true }))).toEqual({ kind: 'value', direction: -1, big: true })
+    expect(pointKey(key('ArrowUp', { ctrlKey: true }))).toBeNull()
   })
 
   it('C gives a point the next curve and Shift+C the previous one, by position, with no other modifier and no repeat (#881)', () => {
