@@ -177,7 +177,12 @@
     read()
     const keyboard = (navigator as Navigator & { keyboard?: EventTarget }).keyboard
     keyboard?.addEventListener?.('layoutchange', read)
-    return () => keyboard?.removeEventListener?.('layoutchange', read)
+    // A browser that does not send `layoutchange` (or a switch made while the page was in the background) is caught when the window gets the focus back.
+    window.addEventListener('focus', read)
+    return () => {
+      keyboard?.removeEventListener?.('layoutchange', read)
+      window.removeEventListener('focus', read)
+    }
   })
 
   onMount(() => {
