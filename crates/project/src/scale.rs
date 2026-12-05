@@ -186,7 +186,7 @@ impl Scale {
 /// leaves 0 to 127 (never clamped). With no scale (chromatic) a degree is a semitone.
 ///
 /// A note of the scale goes to the note of the scale `degrees` places along. A note out of the
-/// scale follows its neighbour instead of being put back in: it keeps its distance below the
+/// scale follows its neighbour instead of being snapped to the scale: it keeps its distance below the
 /// nearest note of the scale above it (or above the nearest one below it, past the top of the
 /// scale), so a passing note stays a passing note. Every octave counts: the scale's notes
 /// are the pitches 0 to 127 whose pitch class is in it.

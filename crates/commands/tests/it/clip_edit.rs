@@ -818,6 +818,15 @@ mod degrees {
             placement: Some(f.placement.clone()),
         });
         assert_eq!(refusal(&state, &unknown).code(), "not_found");
+        // A stale placement is refused with semitones too.
+        let stale = c(clip::Command::NotesTranspose {
+            clip: f.clip.clone(),
+            notes: vec![note],
+            semitones: 2,
+            degrees: None,
+            placement: Some(f.placement.clone()),
+        });
+        assert_eq!(refusal(&state, &stale).code(), "not_found");
         assert_eq!(
             refusal(&state, &by_degrees(&f, vec![n(1, 60, 1, 1)], 1)).code(),
             "not_found"

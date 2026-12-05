@@ -610,11 +610,11 @@ domain! {
     /// degrees, each note moves in the key in force at its own tick (key changes count, the
     /// tick being the clip's origin plus the note's start): a note of the scale goes to the
     /// note of the scale that many degrees along, a note out of the scale follows its
-    /// neighbour (it keeps its distance below the nearest scale note above it) and is never
-    /// put back in the scale; where the project has no scale a degree is a semitone. The
+    /// neighbour (it keeps its distance below the nearest scale note above it): the move does not
+    /// snap it to the scale, though it may land on a scale note; where the project has no scale a degree is a semitone. The
     /// clip's origin is where its tick 0 falls for its `placement` (the placement's start less
     /// its head cut), else for its earliest placement, else tick 0 (the starting key); a
-    /// looping clip's repeats read the first pass; an unknown `placement` is refused. A transposition that
+    /// looping clip's repeats read the first pass; an unknown `placement` is refused, with semitones too. A transposition that
     /// would take one note outside pitch 0 to 127 is refused for the whole batch, never
     /// clamped. Notes that end up equal merge into one. 0 semitones or degrees changes
     /// nothing. Undo: transpose back (the previous content of the clip when notes merged).
@@ -3285,9 +3285,10 @@ fn notes_transpose(
             "give semitones or degrees, not both: semitones must be 0 with degrees",
         ));
     }
-    let origin = match degrees {
-        Some(_) => clip_origin(&state.project, clip_id, placement)?,
-        None => 0,
+    let origin = if degrees.is_some() || placement.is_some() {
+        clip_origin(&state.project, clip_id, placement)?
+    } else {
+        0
     };
     let (start_key, key_changes) = (state.project.scale, state.project.key_changes.clone());
     let clip = clip_mut(&mut state.project, clip_id)?;

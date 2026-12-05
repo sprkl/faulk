@@ -119,7 +119,7 @@ export function inScale(scale: Scale | null | undefined, pitch: number): boolean
  * Where `degrees` steps of the scale take a pitch (#1096), or `null` when the result leaves 0 to 127 (the command refuses the
  * whole batch, nothing is clamped). The same rule as `project::step_degrees`: a note of the scale goes to the scale note that
  * many places along; a note out of it keeps its distance below the nearest scale note above it (above the last one, past the
- * top) and is not put back in; with no scale a degree is a semitone.
+ * top) and is not snapped to the scale (it may land on a scale note); with no scale a degree is a semitone.
  */
 export function stepDegrees(scale: Scale | null | undefined, pitch: number, degrees: number): number | null {
   const inRange = (p: number) => (p >= 0 && p <= 127 ? p : null)
