@@ -1753,6 +1753,15 @@
     announce(t('pianoRoll.saidFitNotes'))
   }
 
+  // The panel's tab bar shows the zoom while a clip is open and the roll is shown; gone with the roll.
+  $effect(() => {
+    if (!edited) return
+    ui.panelTools = viewTools
+    return () => {
+      if (ui.panelTools === viewTools) ui.panelTools = null
+    }
+  })
+
   // The instrument of the open clip changed (#310): its keys are other rows, so the roll frames them as it does a clip it opens.
   let soundsSeen = untrack(() => soundsKey(keyNames))
   $effect(() => {
@@ -2357,6 +2366,32 @@
 <svelte:window onblur={silence} onkeydown={onWindowKeyDown} onkeyup={onWindowKeyUp} />
 <svelte:document onvisibilitychange={silence} />
 
+<!-- The zoom of the time axis, "Whole clip" and "Fit to notes" (#1102): in the panel's tab bar (`ui.panelTools`), where there is room, so that
+     the toolbar does not take another row from the notes. -->
+{#snippet viewTools()}
+  <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
+    <span aria-hidden="true" title={t('pianoRoll.zoomTime')}>↔</span>
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomOut')}
+      title={t('pianoRoll.zoomOutHint')}
+      data-testid="roll-zoom-out"
+      disabled={atZoomOut}
+      onclick={() => zoomTime(-1)}>−</button
+    >
+    <button
+      class="step"
+      aria-label={t('pianoRoll.zoomIn')}
+      title={t('pianoRoll.zoomInHint')}
+      data-testid="roll-zoom-in"
+      disabled={atZoomIn}
+      onclick={() => zoomTime(1)}>+</button
+    >
+  </div>
+  <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
+  <button title={t('pianoRoll.fitNotesHint')} data-testid="roll-fit-notes" onclick={fitToNotes}>{t('pianoRoll.fitNotes')}</button>
+{/snippet}
+
 {#if !track}
   <div class="empty" data-testid="roll-empty">
     <p>{t(project.selected ? 'pianoRoll.audioTrack' : 'pianoRoll.noTrack')}</p>
@@ -2568,27 +2603,6 @@
         data-testid="roll-step-entry"
         onclick={() => setStepEntry(!ui.stepEntry)}>{t('pianoRoll.stepEntry')}</button
       >
-      <div class="field" role="group" aria-label={t('pianoRoll.zoomTime')}>
-        <span aria-hidden="true" title={t('pianoRoll.zoomTime')}>↔</span>
-        <button
-          class="step"
-          aria-label={t('pianoRoll.zoomOut')}
-          title={t('pianoRoll.zoomOutHint')}
-          data-testid="roll-zoom-out"
-          disabled={atZoomOut}
-          onclick={() => zoomTime(-1)}>−</button
-        >
-        <button
-          class="step"
-          aria-label={t('pianoRoll.zoomIn')}
-          title={t('pianoRoll.zoomInHint')}
-          data-testid="roll-zoom-in"
-          disabled={atZoomIn}
-          onclick={() => zoomTime(1)}>+</button
-        >
-      </div>
-      <button title={t('pianoRoll.wholeClipHint')} data-testid="roll-whole-clip" onclick={showWholeClip}>{t('pianoRoll.wholeClip')}</button>
-      <button title={t('pianoRoll.fitNotesHint')} data-testid="roll-fit-notes" onclick={fitToNotes}>{t('pianoRoll.fitNotes')}</button>
       <span class="mode" data-testid="roll-letters" data-mode={lettersMode} title={t(`pianoRoll.lettersHint.${lettersMode}`)}
         >{t(`pianoRoll.letters.${lettersMode}`)}</span
       >

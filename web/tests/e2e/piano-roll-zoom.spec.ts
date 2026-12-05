@@ -223,8 +223,11 @@ test('Fit to notes frames the pitches and the time of the notes, and the zoom co
   const kept = { rows: await rows(page), px: await perTick(page), tick: await scrollTick(page), y: await scrollY(page) }
   await page.getByTestId('panel-devices').click()
   await expect(roll(page)).toHaveCount(0)
+  // The zoom in the tab bar goes with the roll.
+  await expect(page.getByTestId('roll-zoom-in')).toHaveCount(0)
   await page.getByTestId('panel-piano-roll').click()
   await expect(roll(page)).toHaveAttribute('data-note-count', String(NOTES.length))
+  await expect(page.getByTestId('roll-zoom-in')).toBeVisible()
   await expect.poll(() => rows(page)).toBe(kept.rows)
   expect(await perTick(page)).toBeCloseTo(kept.px, 6)
   expect(await scrollTick(page)).toBeCloseTo(kept.tick, 3)
@@ -306,14 +309,14 @@ for (const theme of ['dark', 'light'] as const) {
     // The same order at taller rows, and on selected notes (drawn in the text colour, so the dimmed top is their cue).
     const dimmed = async () => [(await strength(page, 0, 64)).dimmed, (await strength(page, 0, 67)).dimmed, (await strength(page, 0, 71)).dimmed]
     const settle = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
-    await page.getByTestId('roll-rows-taller').click()
-    await page.getByTestId('roll-rows-taller').click()
+    // Fit to notes: the chord in sight at the tallest rows the stage allows.
+    await page.getByTestId('roll-fit-notes').click()
     await page.mouse.move(5, 5)
     await settle()
-    expect(await rows(page)).toBe(25)
+    expect(await rows(page)).toBeGreaterThan(DEFAULT_ROWS)
     const taller = await dimmed()
-    expect(taller[0], 'rows 25: 60 over 80').toBeGreaterThan(taller[1]!)
-    expect(taller[1], 'rows 25: 80 over 105').toBeGreaterThan(taller[2]!)
+    expect(taller[0], 'taller rows: 60 over 80').toBeGreaterThan(taller[1]!)
+    expect(taller[1], 'taller rows: 80 over 105').toBeGreaterThan(taller[2]!)
     await page.getByTestId('roll-items').locator('[tabindex="0"]').focus()
     await page.keyboard.press('Control+a')
     await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
@@ -356,7 +359,7 @@ for (const lang of ['en', 'fr'] as const) {
     test(`the zoom texts are in ${lang === 'en' ? 'English' : 'French'} and read at 4.5:1, in the ${theme} theme`, async ({ page }) => {
       const seen = await open(page, { lang, theme })
       const t = NAMES[lang]
-      await expect(roll(page).getByRole('group', { name: t.time })).toBeVisible()
+      await expect(page.getByTestId('panel-tools').getByRole('group', { name: t.time })).toBeVisible()
       await expect(roll(page).getByRole('group', { name: t.rows })).toBeVisible()
       await expect(page.getByTestId('roll-whole-clip')).toHaveText(t.whole)
       await expect(page.getByTestId('roll-fit-notes')).toHaveText(t.fit)

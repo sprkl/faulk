@@ -153,8 +153,6 @@ test('the clips are named cells, reached by the arrows, moved by Alt+arrows, ope
 test('the notes are named cells: arrows move between them, Alt+arrows move and transpose, Delete removes', async ({ page }) => {
   const { errors } = watch(page)
   await start(page)
-  // Taller than the other tests: the roll's toolbar takes a row for its zoom (#1102), and the C4 under the chord must stay in sight.
-  await page.setViewportSize({ width: 1440, height: 960 })
   test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
   await page.getByTestId('arr-track').first().click()
   await page.getByTestId('panel-piano-roll').click()
