@@ -584,7 +584,7 @@
   /* The volume: shown on hover and on focus of the row, in mono. */
   .volume {
     display: none;
-    flex: 0 100 auto;
+    flex: 0 1 auto;
     min-width: 0;
     overflow: hidden;
     white-space: nowrap;
