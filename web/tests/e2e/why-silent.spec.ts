@@ -97,6 +97,50 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 
+  test(`the track name keeps its room beside the chip and the volume, and the chip still opens the device, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { pad } = await start(page, lang)
+    // A long source name makes the chip as wide as it can be.
+    await run(page, { type: 'track.create', kind: 'midi', name: lang === 'en' ? 'Kick drum bus' : 'Batterie principale' })
+    await page.getByTestId('nav-mixer').click()
+    await page.getByTestId('mixer-devices').first().click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: x.addComp, exact: true }).click()
+    await panel
+      .getByTestId('device-card')
+      .filter({ hasText: 'Compressor' })
+      .getByTestId('device-sidechain')
+      .selectOption({ label: lang === 'en' ? 'Kick drum bus' : 'Batterie principale' })
+    await page.getByTestId('nav-arrangement').click()
+    const header = page.locator(`[data-testid="track-header"][data-track="${pad}"]`)
+    const other = page.locator('[data-testid="track-header"]').nth(1)
+    for (const width of [1440, 1024]) {
+      await page.setViewportSize({ width, height: 900 })
+      for (const hover of [false, true]) {
+        // The pointer on another row first, then on the one measured.
+        await other.hover()
+        if (hover) await header.hover()
+        const chip = header.getByTestId('why-listens')
+        await expect(chip).toBeVisible()
+        const name = await header
+          .getByTestId('track-name')
+          .evaluate((el) => ({ w: el.getBoundingClientRect().width, clipped: el.scrollWidth > el.clientWidth }))
+        // At least its first letters ("Pad" fits whole); the chip yields.
+        expect(name.w, `${width}px, hover ${hover}`).toBeGreaterThan(30)
+        const box = await chip.boundingBox()
+        expect(box!.width, `chip at ${width}px`).toBeGreaterThan(10)
+        const row = await header.boundingBox()
+        expect(box!.x + box!.width).toBeLessThanOrEqual(row!.x + row!.width)
+        if (hover) await expect(header.getByTestId('lane-volume')).toBeVisible()
+      }
+    }
+    // Hovered or not, the chip opens the device.
+    await header.hover()
+    await header.getByTestId('why-listens').click()
+    await expect(page.getByTestId('bottom-panel').getByTestId('device-card').filter({ hasText: 'Compressor' })).toBeFocused()
+    expect(errors).toEqual([])
+  })
+
   test(`a track held by the grid says so on the strip and on the header, ${lang}`, async ({ page }) => {
     const { errors } = watch(page)
     const { pad } = await start(page, lang)
