@@ -95,9 +95,15 @@
     background: var(--fk-surface-2);
     color: var(--fk-text);
   }
+  /* On a header the chips yield to the track name (#1149): they shrink, to their first letters at the least, and stay clickable. */
   .compact {
+    flex: 0 1 auto;
     flex-wrap: nowrap;
     overflow: hidden;
+  }
+  .compact li {
+    flex: 0 1 auto;
+    min-width: 20px;
   }
   .compact .chip {
     font-size: 10px;
