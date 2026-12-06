@@ -97,6 +97,76 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 
+  test(`the track name keeps its room beside the chip and the volume, and the chip still opens the device, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { pad } = await start(page, lang)
+    // A long source name makes the chip as wide as it can be.
+    await run(page, { type: 'track.create', kind: 'midi', name: lang === 'en' ? 'Kick drum bus' : 'Batterie principale' })
+    await page.getByTestId('nav-mixer').click()
+    await page.getByTestId('mixer-devices').first().click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: x.addComp, exact: true }).click()
+    await panel
+      .getByTestId('device-card')
+      .filter({ hasText: 'Compressor' })
+      .getByTestId('device-sidechain')
+      .selectOption({ label: lang === 'en' ? 'Kick drum bus' : 'Batterie principale' })
+    await page.getByTestId('nav-arrangement').click()
+    const header = page.locator(`[data-testid="track-header"][data-track="${pad}"]`)
+    const other = page.locator('[data-testid="track-header"]').nth(1)
+    // The header column is 276 px at every window width: the widths show it stays so. The PO's case: a lane of volume (its count button
+    // sits at the row's end), the default height, a low row, a track armed, one the grid holds (its way back button).
+    await run(page, { type: 'track.rename', track: pad, name: 'Accords' })
+    await run(page, { type: 'automation.lane.create', track: pad, target: { mixer: { param: 'gain' } } })
+    await run(page, { type: 'track.arm', track: pad, armed: true })
+    const toggle = header.getByTestId('arr-automation-toggle')
+    await expect(toggle).toBeVisible()
+    for (const [width, height] of [
+      [1440, null],
+      [1024, null],
+      [1024, 28],
+    ] as const) {
+      await page.setViewportSize({ width, height: 900 })
+      await run(page, { type: 'track.set_height', track: pad, height })
+      for (const hover of [false, true]) {
+        // The pointer on another row first, then on the one measured.
+        await other.hover()
+        if (hover) await header.hover()
+        const chip = header.getByTestId('why-listens')
+        await expect(chip).toBeVisible()
+        const label = `${width}px, height ${height}, hover ${hover}`
+        const name = await header.getByTestId('track-name').evaluate((el) => el.getBoundingClientRect().width)
+        // "Accords" is 7 letters; at least 5 characters of the name stay (about 36 px).
+        expect(name, label).toBeGreaterThanOrEqual(36)
+        const box = await chip.boundingBox()
+        expect(box!.width, `chip, ${label}`).toBeGreaterThan(10)
+        const row = await header.boundingBox()
+        for (const el of [chip, toggle, header.getByTestId('arr-arm'), header.getByTestId('arr-meter')]) {
+          const r = await el.boundingBox()
+          expect(r!.x + r!.width, label).toBeLessThanOrEqual(row!.x + row!.width + 0.5)
+        }
+        if (hover) await expect(header.getByTestId('lane-volume')).toBeVisible()
+      }
+    }
+    // Hovered or not, the chip opens the device.
+    await header.hover()
+    await header.getByTestId('why-listens').click()
+    await expect(page.getByTestId('bottom-panel').getByTestId('device-card').filter({ hasText: 'Compressor' })).toBeFocused()
+    // The grid holds the track too: its label and the way back button take room as well, the name keeps its own.
+    await run(page, { type: 'scene.create' })
+    const scene = await page.evaluate(() => Object.keys((window as unknown as Hooks).__faulkView().project.scenes)[0]!)
+    await run(page, { type: 'clip.create', track: pad, at: { at: 'slot', scene } })
+    await run(page, { type: 'launch.scene', scene })
+    await expect(header.getByTestId('arr-back-track')).toBeVisible({ timeout: 15_000 })
+    await run(page, { type: 'track.set_height', track: pad, height: null })
+    const held = await header.getByTestId('track-name').evaluate((el) => el.getBoundingClientRect().width)
+    expect(held, 'held by the grid').toBeGreaterThanOrEqual(36)
+    const rowBox = await header.boundingBox()
+    const backBox = await header.getByTestId('arr-back-track').boundingBox()
+    expect(backBox!.x + backBox!.width).toBeLessThanOrEqual(rowBox!.x + rowBox!.width + 0.5)
+    expect(errors).toEqual([])
+  })
+
   test(`a track held by the grid says so on the strip and on the header, ${lang}`, async ({ page }) => {
     const { errors } = watch(page)
     const { pad } = await start(page, lang)
