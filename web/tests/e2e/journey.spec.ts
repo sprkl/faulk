@@ -449,6 +449,9 @@ for (const [lang, size, touch] of [
     await expect(first).toHaveAttribute('data-state', 'paused')
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
     // ... the pointed section wins over it; letting go shows the playing one again.
+    // (The mouse clicked Play and stays where it was: the tap scrolls the page, and a section sliding under that
+    // idle mouse would be hovered, and win over the tap. Park it in the corner first.)
+    if (touch) await page.mouse.move(0, 0)
     if (touch) await items.nth(1).tap()
     else await items.nth(1).hover()
     await expect(on).toHaveText(await full(1))
