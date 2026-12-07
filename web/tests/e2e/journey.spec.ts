@@ -367,8 +367,8 @@ test("journey: Crue's section with the bar of 2/4 is 62 beats, and the mark move
     const to = range[2] ? Math.min(Number(range[2]), long.length - 1) : long.length - 1
     return route.fulfill({ status: 206, body: long.subarray(from, to + 1), headers: { ...headers, 'content-range': `bytes ${from}-${to}/${long.length}` } })
   })
-  await page.goto('/en/journey')
-  await page.goto((await page.locator('a.permalink[href*="2026-11-29"]').first().getAttribute('href'))!)
+  // The day's own page: the main page lists only the latest days, and this one leaves it as new days come.
+  await page.goto('/en/journey/2026-11-29-crue')
   const player = players(page).first()
   const form = page.locator(`[data-fk-form="${await player.getAttribute('data-fk-stage-id')}"]`)
   const items = form.locator('li')
@@ -449,6 +449,9 @@ for (const [lang, size, touch] of [
     await expect(first).toHaveAttribute('data-state', 'paused')
     await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
     // ... the pointed section wins over it; letting go shows the playing one again.
+    // (The mouse clicked Play and stays where it was: the tap scrolls the page, and a section sliding under that
+    // idle mouse would be hovered, and win over the tap. Park it in the corner first.)
+    if (touch) await page.mouse.move(0, 0)
     if (touch) await items.nth(1).tap()
     else await items.nth(1).hover()
     await expect(on).toHaveText(await full(1))
