@@ -20,6 +20,7 @@ export const devices = defineFeature(
     'devices.gainReduction': 'Gain reduction',
     'devices.gateOpen': 'Open',
     'devices.gateClosed': 'Closed',
+    'devices.gateHolding': '{state} (hold)',
     'devices.sidechain': 'Detection source',
     'devices.sidechainOwn': 'This track',
     'devices.sidechainHint':
@@ -337,6 +338,7 @@ export const devices = defineFeature(
     'devices.gainReduction': 'Réduction de gain',
     'devices.gateOpen': 'Ouverte',
     'devices.gateClosed': 'Fermée',
+    'devices.gateHolding': '{state} (maintien)',
     'devices.sidechain': 'Source de la détection',
     'devices.sidechainOwn': 'Cette piste',
     'devices.sidechainHint':

@@ -76,10 +76,10 @@ fn the_spectra_of_the_report_are_the_same_in_native_and_wasm() {
             );
         }
     }
-    // The Sluice's two readouts (#1104): the same slots and ids, the state and the level
-    // within the libms' last bits (the level is the log of a peak).
-    assert_eq!(native.readouts.len(), 2, "{:?}", native.readouts);
-    assert_eq!(wasm.readouts.len(), 2, "{:?}", wasm.readouts);
+    // The Sluice's three readouts (#1104, #1153): the same slots and ids, the state, the level
+    // and the peak mark within the libms' last bits (the level and the peak are logs).
+    assert_eq!(native.readouts.len(), 3, "{:?}", native.readouts);
+    assert_eq!(wasm.readouts.len(), 3, "{:?}", wasm.readouts);
     for (n, w) in native.readouts.iter().zip(&wasm.readouts) {
         assert_eq!((n.track, n.device, n.param), (w.track, w.device, w.param));
         assert!((n.value - w.value).abs() <= TOLERANCE_DB, "{n:?} {w:?}");
