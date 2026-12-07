@@ -1476,8 +1476,9 @@ pub mod testing {
                     velocity: 110,
                     at: None,
                 },
-                // A second track: the synth through a Sluice, whose two readouts (its state
-                // and its detection level, #1104) the report carries beside the spectra.
+                // A second track: the synth through a Sluice, whose three readouts (its state,
+                // its detection level and its peak mark, #1104, #1153) the report carries
+                // beside the spectra.
                 M::TrackCreate {
                     track: TrackSlot(1),
                     kind: TrackKind::Midi,

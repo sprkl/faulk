@@ -28,6 +28,8 @@ type Hooks = {
   __faulkView: () => { project: { tracks: Record<string, { name: string }>; scenes: Record<string, unknown> } }
 }
 
+type DeviceHooks = { __faulkView: () => { project: { tracks: Record<string, { devices: Record<string, { source: unknown }> }> } } }
+
 const run = (page: Page, command: unknown) => page.evaluate((c) => (window as unknown as Hooks).__faulkRun(c), command)
 
 async function trackIds(page: Page) {
@@ -217,8 +219,75 @@ for (const lang of ['en', 'fr'] as const) {
     await expect.poll(() => levelOf(page), { timeout: 8000 }).toBeGreaterThan(-30)
     await expect(meter.getByRole('meter')).toHaveAttribute('aria-valuetext', /dB\./)
     await page.screenshot({ path: `test-results/why-level-${lang}.png` })
+    // #1153: a held note keeps the gate open, above its opening threshold, out of its hold; the recent peak is a mark of its own.
+    const state = card.getByTestId('gate-state')
+    await expect(state).toHaveAttribute('data-state', 'open')
+    await expect(state).toHaveAttribute('data-holding', 'false')
+    await expect(meter.getByTestId('source-peak')).toBeVisible()
+    await expect(meter.getByRole('meter')).toHaveAttribute('aria-valuetext', lang === 'en' ? /Recent peak −?\d/ : /Crête récente −?\d/)
     await run(page, { type: 'live.note_off', track: kick, note: 48 })
     await expect.poll(() => levelOf(page), { timeout: 8000 }).toBeLessThan(-60)
+
+    // #1153: short hits (the kick's oscillator cut to a click) open the gate and let it close before the next one. Sampled at every
+    // frame for three seconds, the card never shows the gate closed with the level at or above its opening threshold, and an open gate
+    // under its closing threshold says it holds.
+    const osc = await page.evaluate(
+      (t) =>
+        Object.entries((window as unknown as DeviceHooks).__faulkView().project.tracks[t]!.devices).find(([, d]) =>
+          JSON.stringify(d.source).includes('faulk.osc_synth'),
+        )![0],
+      kick,
+    )
+    for (const [param, value] of [
+      ['attack', 0.002],
+      ['decay', 0.01],
+      ['sustain', 0],
+      ['release', 0.002],
+    ] as const)
+      await run(page, { type: 'device.set_param', device: osc, param, value })
+    const samples = await page.evaluate(
+      async ({ t }) => {
+        const hooks = window as unknown as { __faulkRun: (c: unknown) => unknown }
+        const card = [...document.querySelectorAll('[data-testid="device-card"]')].find((c) => c.textContent?.includes('Sluice'))!
+        const seen: { state: string; holding: string; level: number }[] = []
+        const timers: number[] = []
+        for (let i = 0; i < 11; i++) {
+          timers.push(window.setTimeout(() => hooks.__faulkRun({ type: 'live.note_on', track: t, note: 48, velocity: 100 }), i * 270))
+          timers.push(window.setTimeout(() => hooks.__faulkRun({ type: 'live.note_off', track: t, note: 48 }), i * 270 + 15))
+        }
+        const end = performance.now() + 3200
+        await new Promise<void>((done) => {
+          const tick = () => {
+            const s = card.querySelector('[data-testid="gate-state"]')!
+            const v = card.querySelector('[data-testid="source-meter-value"]')!.getAttribute('data-db') ?? ''
+            seen.push({
+              state: s.getAttribute('data-state') ?? '',
+              holding: s.getAttribute('data-holding') ?? '',
+              level: v === '' ? Number.NaN : Number(v),
+            })
+            if (performance.now() < end) requestAnimationFrame(tick)
+            else done()
+          }
+          requestAnimationFrame(tick)
+        })
+        return seen
+      },
+      { t: kick },
+    )
+    expect(samples.filter((s) => s.state === 'closed' && s.level >= -30)).toEqual([])
+    expect(samples.filter((s) => s.state === 'open' && s.level < -36 && s.holding !== 'true')).toEqual([])
+    expect(samples.some((s) => s.state === 'open')).toBe(true)
+    expect(samples.some((s) => s.state === 'closed')).toBe(true)
+
+    // Inverted, the gate turns the sound down at the opening threshold: the marks say so, never "opens at" beside "Closed".
+    const gateId = (await card.getAttribute('data-device'))!
+    await run(page, { type: 'device.set_param', device: gateId, param: 'invert', value: 1 })
+    await expect(meter.getByRole('meter')).toHaveAttribute(
+      'aria-valuetext',
+      lang === 'en' ? /Turns the sound down at −30\.0 dB\. Lets it back under −36\.0 dB\./ : /Baisse le son à −30\.0 dB\. Le laisse revenir sous −36\.0 dB\./,
+    )
+    await run(page, { type: 'device.set_param', device: gateId, param: 'invert', value: 0 })
+    await expect(meter.getByRole('meter')).toHaveAttribute('aria-valuetext', lang === 'en' ? /Opens at −30\.0 dB/ : /S’ouvre à −30\.0 dB/)
 
     // A closing threshold above the opening one counts as the opening one: the card marks it there.
     await card.getByTestId('param-close').getByRole('slider').focus()

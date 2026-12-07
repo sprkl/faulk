@@ -2686,19 +2686,24 @@ impl Engine {
         launcher::active_clips(&self.state, running, push);
     }
 
-    /// The readouts of the enabled devices ([`Device::readout`], #686) after the last rendered
-    /// block, for the report: by track slot, then device slot, the master's chain last
-    /// ([`TrackSlot::MASTER`]). A parameter id above `u16::MAX` or a non-finite value is left
-    /// out. No allocation.
+    /// The readouts of the enabled devices ([`Device::readout`], #686, then
+    /// [`Device::readout_level`] and [`Device::readout_peak`] when the device has them) after
+    /// the last rendered block, for the report: by track slot, then device slot, the master's
+    /// chain last ([`TrackSlot::MASTER`]). A parameter id above `u16::MAX` or a non-finite value
+    /// is left out. No allocation.
     pub fn device_readouts(&self, mut push: impl FnMut(DeviceReadout)) {
         let mut chain = |track: TrackSlot, devices: &Slots<Box<DeviceEntry>>| {
             for (slot, entry) in devices.as_slice().iter().enumerate() {
                 let Some(entry) = entry.as_deref().filter(|e| e.enabled) else {
                     continue;
                 };
-                for (param, value) in [entry.device.readout(), entry.device.readout_level()]
-                    .into_iter()
-                    .flatten()
+                for (param, value) in [
+                    entry.device.readout(),
+                    entry.device.readout_level(),
+                    entry.device.readout_peak(),
+                ]
+                .into_iter()
+                .flatten()
                 {
                     if param.0 <= u32::from(u16::MAX)
                         && value.is_finite()
