@@ -70,13 +70,14 @@ describe('the chips of a track (#1104)', () => {
 })
 
 describe('the source meter of Sluice (#1104)', () => {
-  const meter = (levelDb: number | null, lang: 'en' | 'fr' = 'en') => {
+  const meter = (levelDb: number | null, lang: 'en' | 'fr' = 'en', peakDb: number | null = null) => {
     const stores = createStores('arrangement', 'devices')
     stores.ui.setLang(lang)
     const t = stores.ui.t
     return render(SourceMeter, {
       props: {
         levelDb,
+        peakDb,
         openDb: -30,
         closeDb: -36,
         label: t('why.level'),
@@ -84,6 +85,7 @@ describe('the source meter of Sluice (#1104)', () => {
         openLabel: t('why.thresholdOpen', { value: '−30.0' }),
         closeLabel: t('why.thresholdClose', { value: '−36.0' }),
         noneLabel: t('why.levelNone'),
+        peakLabel: peakDb === null ? '' : t('why.peak', { value: peakDb.toFixed(1).replace('-', '−') }),
       },
       context: storesContext(stores),
     }).body
@@ -113,5 +115,18 @@ describe('the source meter of Sluice (#1104)', () => {
 
   it('says a level under the scale as such', () => {
     expect(meter(-100)).toContain('&lt;−100.0 dB')
+  })
+
+  // #1153: the bar and the number are the level the gate compares now; the recent peak is only a mark, said in the accessible text.
+  it('marks the recent peak apart from the level, which the number says', () => {
+    const body = meter(-40, 'en', -14)
+    expect(body).toContain('−40.0 dB')
+    expect(body).not.toContain('−14.0 dB<')
+    expect(body).toContain('data-testid="source-peak"')
+    // -14 dB of an -80..0 scale is 82.5 %.
+    expect(body).toContain('--at: 0.825')
+    expect(body).toContain('Recent peak −14.0 dB')
+    expect(meter(-40, 'fr', -14)).toContain('Crête récente −14.0 dB')
+    expect(meter(-40)).not.toContain('source-peak')
   })
 })

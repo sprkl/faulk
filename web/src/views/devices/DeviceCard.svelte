@@ -12,7 +12,16 @@
   import ContourCurve from './ContourCurve.svelte'
   import { setDeviceParam } from '../../lib/device-commands'
   import { setSidechain, sourceOptions, sourceUnheard } from '../../lib/sidechain'
-  import { gateState, SLUICE_LEVEL_READOUT, SLUICE_STATE_READOUT, sourceLevel, thresholdMarks } from '../../lib/sluice'
+  import {
+    gateHolding,
+    gateState,
+    thresholdLabelKeys,
+    SLUICE_LEVEL_READOUT,
+    SLUICE_PEAK_READOUT,
+    SLUICE_STATE_READOUT,
+    sourceLevel,
+    thresholdMarks,
+  } from '../../lib/sluice'
   import { createLane, createMasterLane } from '../../lib/automation-commands'
   import { cardGestures, controlGroups, curveRate } from '../../lib/contour/card'
   import { cardActions, type ChainEntry } from '../../lib/project/chain'
@@ -74,9 +83,16 @@
   const valueOf = (key: string): number =>
     automated.device(entry.id, key) ?? entry.device.params[key] ?? descriptor?.params.find((p) => p.key === key)?.default ?? 0
 
-  // Sluice's detection level (#1104) is the engine's, read from its readout; the two thresholds are marked on the same scale.
+  // Sluice's detection level (#1104) is the engine's, read from its readout: the value the gate compared at the report, so it agrees with
+  // the state (#1153); its recent peak is a separate mark. The two thresholds are marked on the same scale. An open gate under its closing
+  // threshold is in its hold, and the state says so.
   const levelNow = $derived(bypassed ? null : sourceLevel(meters.readout(entry.id, SLUICE_LEVEL_READOUT)))
+  const peakNow = $derived(bypassed ? null : sourceLevel(meters.readout(entry.id, SLUICE_PEAK_READOUT)))
   const marks = $derived(thresholdMarks(valueOf('threshold'), valueOf('close')))
+  const inverted = $derived(valueOf('invert') >= 0.5)
+  const holding = $derived(gate && gateHolding(gateNow, levelNow, marks, inverted))
+  // The inverted gate turns the sound down at the opening threshold: its marks are named for what it does, matching the state shown.
+  const markKeys = $derived(thresholdLabelKeys(inverted))
 
   // A chip of the mixer or of a track header asked for this device (#1104): the card scrolls to itself and takes the focus. It runs when
   // the card mounts (the panel opens after the request) and when a request lands on a card already there; a stale one is dropped.
@@ -252,20 +268,28 @@
   {/if}
   {#if gate}
     <div class="gate">
-      <span class="state" data-testid="gate-state" data-state={gateNow ? (gateNow.open ? 'open' : 'closed') : 'none'}>
-        {gateNow ? t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed') : '–'}
+      <span class="state" data-testid="gate-state" data-state={gateNow ? (gateNow.open ? 'open' : 'closed') : 'none'} data-holding={holding}>
+        {#if gateNow}
+          {holding
+            ? t('devices.gateHolding', { state: t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed') })
+            : t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed')}
+        {:else}
+          –
+        {/if}
       </span>
       <ReductionMeter reductionDb={gateNow?.reductionDb ?? 0} label={t('devices.gainReduction')} scaleDb={gateScale} />
     </div>
     <SourceMeter
       levelDb={levelNow}
+      peakDb={peakNow}
       openDb={marks.open}
       closeDb={marks.close}
       label={t('why.level')}
       hint={t('why.levelHint')}
-      openLabel={t('why.thresholdOpen', { value: marks.open.toFixed(1).replace('-', '−') })}
-      closeLabel={t('why.thresholdClose', { value: marks.close.toFixed(1).replace('-', '−') })}
+      openLabel={t(markKeys.open, { value: marks.open.toFixed(1).replace('-', '−') })}
+      closeLabel={t(markKeys.close, { value: marks.close.toFixed(1).replace('-', '−') })}
       noneLabel={t('why.levelNone')}
+      peakLabel={peakNow === null ? '' : t('why.peak', { value: peakNow.toFixed(1).replace('-', '−') })}
     />
   {/if}
   {#if keyed}

@@ -46,7 +46,11 @@
 //! own state and reduction under the id
 //! [`STATE_READOUT`] (not a parameter): `r` while the trigger lets the sound pass, `-1 - r`
 //! while it closes it, so the card tells open from closed through the hold, the release and the
-//! inverted mode without guessing from the reduction.
+//! inverted mode without guessing from the reduction. [`Device::readout_level`] is the level of
+//! step 3 at the last frame under [`LEVEL_READOUT`], the very value the trigger compared, so the
+//! two readouts never contradict each other (#1153); [`Device::readout_peak`] is the detection's
+//! recent peak with a slow fall under [`PEAK_READOUT`], a mark the card draws so a short hit
+//! stays visible between two reports, never compared with the thresholds.
 //!
 //! The output never exceeds the delayed input in magnitude (the gain is at most 1), and the
 //! smoothing states are flushed under 1e-20 (the level) and 1e-6 dB (the reduction), so no
@@ -106,8 +110,13 @@ pub const LOOKAHEAD: u32 = 9;
 pub const STATE_READOUT: u32 = 100;
 /// The id of the device's second readout (not a parameter either): the level the thresholds
 /// are compared with, in decibels, for the card's source meter (#1104,
-/// [`Device::readout_level`]).
+/// [`Device::readout_level`]): the trigger's own level, so a closed gate never reads at or
+/// above its opening threshold (#1153).
 pub const LEVEL_READOUT: u32 = 101;
+/// The id of the device's third readout (not a parameter either): the detection's recent
+/// peak with a slow fall, in decibels, the meter's peak mark (#1153,
+/// [`Device::readout_peak`]). Only a mark: the gate never compares it.
+pub const PEAK_READOUT: u32 = 102;
 
 /// The deepest depth, in decibels: a closed gate at this depth is silent (the gain is 0).
 pub const DEPTH_MAX_DB: f64 = 80.0;
@@ -115,8 +124,8 @@ pub const DEPTH_MAX_DB: f64 = 80.0;
 pub const LOOKAHEAD_MAX_SECONDS: f64 = 0.005;
 /// The time constant of the peak follower's fall.
 pub const DETECT_RELEASE_SECONDS: f32 = 0.008;
-/// The time constant of the card's level meter's fall (#1104): slow enough that the report,
-/// which samples it about every 33 ms, never reads a hit far under its peak.
+/// The time constant of the fall of the card's peak mark (#1104, #1153): slow enough that the
+/// report, which samples it about every 33 ms, never reads a hit far under its peak.
 pub const LEVEL_FALL_SECONDS: f32 = 0.3;
 /// The detection high-pass is off at this frequency, in hertz, and the low-pass at its top.
 pub const HPF_OFF_HZ: f64 = 20.0;
@@ -338,6 +347,14 @@ fn flush(x: f32) -> f32 {
     if x.abs() < DENORMAL_FLOOR { 0.0 } else { x }
 }
 
+/// A detected magnitude in decibels, floored at [`LEVEL_FLOOR`] (-120 dB): the trigger's
+/// level and the card's readouts are this one computation, so the card reads what the gate
+/// compares (#1153).
+#[inline]
+fn decibels(x: f32) -> f32 {
+    DB_PER_NEPER * x.max(LEVEL_FLOOR).ln()
+}
+
 /// The one-pole coefficient of a time constant `seconds`.
 fn coefficient(seconds: f32, sample_rate: f32) -> f32 {
     (-1.0 / (f64::from(seconds.max(1e-5)) * f64::from(sample_rate))).exp() as f32
@@ -375,9 +392,10 @@ pub struct Sluice {
     hp: [Channel; 2],
     lp: [Channel; 2],
     detect_release: f32,
-    /// The fall of the card's level meter, per frame ([`LEVEL_FALL_SECONDS`]).
+    /// The fall of the card's peak mark, per frame ([`LEVEL_FALL_SECONDS`]).
     level_fall: f32,
-    /// The level the card shows: the detection level with a slow fall (see `level_fall`).
+    /// The card's peak mark: the detection level with a slow fall (see `level_fall`). Never
+    /// compared with the thresholds.
     shown: f32,
     /// The peak follower.
     envelope: f32,
@@ -591,7 +609,7 @@ impl Sluice {
         let level = dl.abs().max(dr.abs());
         self.envelope = flush(level.max(self.envelope * self.detect_release));
         self.shown = flush(level.max(self.shown * self.level_fall));
-        let level_db = DB_PER_NEPER * self.envelope.max(LEVEL_FLOOR).ln();
+        let level_db = decibels(self.envelope);
 
         // The trigger: fires at the opening threshold, holds above the closing one, then
         // lets go after the hold.
@@ -710,13 +728,27 @@ impl Device for Sluice {
         Some((ParamId(STATE_READOUT), if passing { r } else { -1.0 - r }))
     }
 
-    /// The detection level in decibels, after the source and the detection filters: what the
-    /// thresholds see, as a peak meter (a slow fall, [`LEVEL_FALL_SECONDS`]: a report samples
-    /// it about every 33 ms, and the gate's own 8 ms follower would read a hit anywhere
-    /// along its decay). Floored at -120 dB, so never NaN.
+    /// The detection level in decibels, after the source and the detection filters, at the
+    /// last frame: the very value the trigger compared with the thresholds there (the 8 ms
+    /// peak follower), so it agrees with [`Device::readout`] read at the same moment: a closed
+    /// gate reads under its opening threshold, an open one under its closing threshold is in
+    /// its hold (#1153). Floored at -120 dB, so never NaN.
     fn readout_level(&self) -> Option<(ParamId, f32)> {
-        let level = DB_PER_NEPER * self.shown.max(LEVEL_FLOOR).ln();
-        Some((ParamId(LEVEL_READOUT), level.clamp(-120.0, 120.0)))
+        Some((
+            ParamId(LEVEL_READOUT),
+            decibels(self.envelope).clamp(-120.0, 120.0),
+        ))
+    }
+
+    /// The detection's recent peak in decibels, with a slow fall ([`LEVEL_FALL_SECONDS`]): a
+    /// report samples the readouts about every 33 ms and the gate's own follower would have let
+    /// a short hit go by then, so the card marks where the hits reach with it (#1153). The
+    /// gate never compares it. Floored at -120 dB, so never NaN.
+    fn readout_peak(&self) -> Option<(ParamId, f32)> {
+        Some((
+            ParamId(PEAK_READOUT),
+            decibels(self.shown).clamp(-120.0, 120.0),
+        ))
     }
 
     fn latency_frames(&self) -> u32 {

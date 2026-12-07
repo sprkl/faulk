@@ -1368,12 +1368,13 @@ fn master_filter_wrap(with_ceiling: bool) {
     }
 }
 
-/// #1104: a Sluice reports two readouts in the same section, its state (id 100) then the level
-/// its thresholds see (id 101), for the same slots; the level is the synth's here (a gate on
-/// the track listens to its own track), well above the floor, and a bypassed gate reports none.
+/// #1104, #1153: a Sluice reports three readouts in the same section, its state (id 100), the
+/// level its thresholds see (id 101) and its peak mark (id 102), for the same slots; the level
+/// is the synth's here (a gate on the track listens to its own track), well above the floor, the
+/// peak at or above it, and a bypassed gate reports none.
 #[test]
 fn a_gates_state_and_level_travel_in_the_report() {
-    use engine::devices::sluice::{DESCRIPTOR as GATE, LEVEL_READOUT, STATE_READOUT};
+    use engine::devices::sluice::{DESCRIPTOR as GATE, LEVEL_READOUT, PEAK_READOUT, STATE_READOUT};
     let mut session = two_tracks(1.0);
     session.send(&[M::DeviceInsert {
         track: TrackSlot(1),
@@ -1396,10 +1397,13 @@ fn a_gates_state_and_level_travel_in_the_report() {
         [
             (TrackSlot(1), DeviceSlot(1), ParamId(STATE_READOUT)),
             (TrackSlot(1), DeviceSlot(1), ParamId(LEVEL_READOUT)),
+            (TrackSlot(1), DeviceSlot(1), ParamId(PEAK_READOUT)),
         ]
     );
     let level = report.readouts[1].value;
     assert!((-40.0..=0.0).contains(&level), "{level}");
+    let peak = report.readouts[2].value;
+    assert!((level..=0.0).contains(&peak), "{peak} {level}");
     // Bypassed: neither.
     session.send(&[M::DeviceSetEnabled {
         track: TrackSlot(1),

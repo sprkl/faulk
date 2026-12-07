@@ -674,6 +674,13 @@ pub trait Device: Send {
         None
     }
 
+    /// A third live value of this device for the visual feedback, reported after the second
+    /// ([`Device::readout_level`]), under the same rules (the Sluice's peak mark, #1153).
+    /// `None` for a device that has none. It reads a field: no allocation, no lock.
+    fn readout_peak(&self) -> Option<(ParamId, f32)> {
+        None
+    }
+
     /// The most [`Device::latency_frames`] returns for this instance (at the rate it was built
     /// for), whatever its parameters: `prepare` sizes the device's bypass line from it (#749),
     /// which the device's [`DeviceDescriptor::memory_bytes`] counts
