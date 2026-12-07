@@ -60,8 +60,8 @@ export default {
       fr: '« Répéter » sur une figure qui finit par un silence (ligne de #253) : le charley fantôme-fantôme-accent a dû être retapé temps par temps. Le presse-papiers suit sa source : un placement copié à 2 mesures puis allongé se colle à 16, alors que les notes de la veille disaient que la copie gardait sa longueur (noté dans #253, à trancher).',
     },
     {
-      en: 'Not tried: the mouse at a precise position (stretching a clip by its edge, drawing a note, drawing a loop on the ruler: this session had no pointer tools with coordinates, only dragging one element onto another), a MIDI device, and holding a note on the computer keyboard (the driven key presses are instant: the recorded notes are 0 beats long).',
-      fr: 'Non essayé : la souris à une position précise (étirer un clip par son bord, dessiner une note, tracer une boucle sur la règle : cette session n’avait pas d’outil de pointeur à coordonnées, seulement le glisser d’un élément vers un autre), un périphérique MIDI, et la tenue d’une note au clavier d’ordinateur (les appuis pilotés sont instantanés : les notes enregistrées ont une longueur de 0 temps).',
+      en: 'Not tried: the mouse at a precise position (stretching a clip by its edge, drawing a note, drawing a loop on the ruler: this session had no pointer tools with coordinates, only dragging one element onto another), a MIDI device, and holding a note on the computer keyboard (the driven key presses are instant: the recorded notes read “0 beats” long in the app).',
+      fr: 'Non essayé : la souris à une position précise (étirer un clip par son bord, dessiner une note, tracer une boucle sur la règle : cette session n’avait pas d’outil de pointeur à coordonnées, seulement le glisser d’un élément vers un autre), un périphérique MIDI, et la tenue d’une note au clavier d’ordinateur (les appuis pilotés sont instantanés : les notes enregistrées se lisent « 0 temps » de longueur dans l’app).',
     },
   ],
   journal: 'https://github.com/sprkl/faulk/issues/362#issuecomment-7476234205',
