@@ -1375,16 +1375,23 @@ impl Graph {
             }
             None => (state.scale, crate::device::ScaleSwitches::NONE),
         };
+        // The time-signature changes, held apart from the state for the block (a move of the
+        // box, no allocation) so that every device reads them while the graph mutates the
+        // rest of the state; put back at the end of the block (#997).
+        let signature_table = state.signature_changes.take();
         let ctx = BlockCtx {
             sample_rate: self.sample_rate,
             frames: frames as u32,
             transport: Transport {
                 playing: clock.running,
                 tempo: state.transport.tempo,
-                // The starting signature, also past a time-signature change (#990): the
-                // devices' bar-long grids are anchored at tick 0, and one signature per
-                // block taken at the playhead would depend on the block size.
+                // The starting signature and the changes (#997): a device reads the
+                // section in force by tick, so its grid follows the signature and restarts
+                // at each change whatever the cut of the blocks.
                 signature: state.transport.signature,
+                signature_changes: signature_table
+                    .as_deref()
+                    .map_or(&[], |table| table.changes()),
                 position_ticks: clock.position,
                 scale,
                 scale_switches,
@@ -1396,10 +1403,8 @@ impl Graph {
         // The chains' latencies at the start of the block ([`Graph::measure_latency`]).
         let longest = self.track_latency;
         let quantize = state.transport.launch_quantize;
-        let (start_signature, signature_changes) = (
-            state.transport.signature,
-            state.signature_changes.as_deref(),
-        );
+        let start_signature = state.transport.signature;
+        let signature_changes = signature_table.as_deref();
         crate::automation::link(
             &mut state.tracks,
             &mut state.lanes,
@@ -1571,6 +1576,7 @@ impl Graph {
         // The master pass has several paths (with or without lanes): the reduction is read once, after any of them.
         self.master_meter
             .note_reduction(chain_reduction(state.master_devices.as_slice()));
+        state.signature_changes = signature_table;
     }
 
     /// The master's strip over the sum (module doc), with the timed parameters of the

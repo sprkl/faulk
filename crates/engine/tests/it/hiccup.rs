@@ -21,7 +21,7 @@ use engine::devices::hiccup::{
     REPEATS_ONLY, SEED, SHORTER, SIZE, SIZE_1_8, SIZE_1_16, SIZE_1_64, VARIATION, draw,
 };
 use engine::msg::ParamId;
-use engine::time::{Tempo, TimeSignature};
+use engine::time::{MeterPoint, Tempo, Tick, TimeSignature};
 
 const SR: f32 = 48_000.0;
 
@@ -50,6 +50,8 @@ struct Play {
     size: usize,
     /// Frame from which the clock is stopped (`usize::MAX`: never; 0: always stopped).
     stop_at: usize,
+    /// The time-signature changes after the starting 4/4 (#997).
+    changes: &'static [MeterPoint],
 }
 
 impl Play {
@@ -60,7 +62,11 @@ impl Play {
             start: 0.0,
             size: 256,
             stop_at: usize::MAX,
+            changes: &[],
         }
+    }
+    fn through(self, changes: &'static [MeterPoint]) -> Self {
+        Play { changes, ..self }
     }
     fn blocks(self, size: usize) -> Self {
         Play { size, ..self }
@@ -116,6 +122,7 @@ fn run_stereo(
                 playing,
                 tempo,
                 signature: TimeSignature::default(),
+                signature_changes: play.changes,
                 position_ticks: position,
                 ..Transport::default()
             },
@@ -431,6 +438,173 @@ fn the_block_size_and_the_start_change_nothing() {
             reference,
             "blocks of {size}"
         );
+    }
+}
+
+// ---------------------------------------------------------------- time-signature changes (#997)
+
+fn change(tick: i64, numerator: u8, denominator: u8) -> MeterPoint {
+    MeterPoint {
+        tick: Tick(tick),
+        signature: TimeSignature::new(numerator, denominator).unwrap(),
+    }
+}
+
+/// 4/4, then 6/8 from tick 7680 (bar 3), then 4/4 again from 7680 + 2 x 2880 = 13440.
+fn six_eight() -> &'static [MeterPoint] {
+    Box::leak(Box::new([change(7680, 6, 8), change(13440, 4, 4)]))
+}
+
+/// 4/4, then a bar of 7/8 from tick 3840, then 4/4 from 3840 + 3360 = 7200: a section that
+/// starts off the quarter grid.
+fn seven_eight() -> &'static [MeterPoint] {
+    Box::leak(Box::new([change(3840, 7, 8), change(7200, 4, 4)]))
+}
+
+/// Asserts a capture at frame `b`: the slice heard as is, then repeated from `b + slice`.
+fn assert_capture_at(out: &[f32], input: &[f32], b: usize, slice: usize, what: &str) {
+    let f = fade(SR);
+    for i in b..b + slice {
+        assert_eq!(out[i], input[i], "{what}: the slice is heard as is at {i}");
+    }
+    for u in f + 2..slice - f - 2 {
+        assert_eq!(
+            out[b + slice + u],
+            input[b + u],
+            "{what}: repeat, frame {u}"
+        );
+    }
+}
+
+#[test]
+fn a_bar_interval_follows_the_signature_in_force_and_restarts_at_each_change() {
+    // 120 BPM at 48 kHz: 25 frames a tick. Every bar: 0, 3840 and 7680 in 4/4, 10560 in 6/8
+    // (not 11520), 13440 then 17280 in 4/4.
+    let play = Play::at(SR, 120.0).through(six_eight());
+    let input = marked(18_000 * 25, SR);
+    let params = [(INTERVAL, hiccup::EVERY_BAR as f32), (GATE, 100.0)];
+    let out = run(&mut with(SR, &params), play, &input, &[]);
+    let slice = 240 * 25;
+    for tick in [0, 3840, 7680, 10560, 13440, 17280] {
+        assert_capture_at(&out, &input, tick * 25, slice, &format!("bar at {tick}"));
+    }
+    // At 11520 the window of 10560 still repeats its own slice: no capture there.
+    let b = 11520 * 25;
+    let f = fade(SR);
+    assert_ne!(out[b + f + 2], input[b + f + 2]);
+    assert_eq!(out[b + f + 2], input[10560 * 25 + f + 2]);
+}
+
+#[test]
+fn a_bar_long_size_and_window_count_in_the_signature_of_their_capture() {
+    // Every 2 bars with a slice of a bar: in 6/8 the window of 7680 lasts 5760 ticks and its
+    // slice 2880, so its one repeat starts at 10560.
+    let play = Play::at(SR, 120.0).through(six_eight());
+    let input = marked(14_000 * 25, SR);
+    let params = [
+        (INTERVAL, hiccup::EVERY_2_BARS as f32),
+        (SIZE, hiccup::SIZE_BAR as f32),
+        (GATE, 100.0),
+    ];
+    let out = run(&mut with(SR, &params), play, &input, &[]);
+    assert_capture_at(&out, &input, 0, 3840 * 25, "4/4 from 0");
+    assert_capture_at(&out, &input, 7680 * 25, 2880 * 25, "6/8 from 7680");
+    // The next capture is on the change back to 4/4.
+    let b = 13440 * 25;
+    for i in b..b + 400 {
+        assert_eq!(
+            out[i], input[i],
+            "a new slice at the change back to 4/4, {i}"
+        );
+    }
+}
+
+#[test]
+fn a_window_that_would_cross_a_change_ends_on_it() {
+    // Every 4 bars from 0: the next grid point is the change at 7680, not 15360.
+    let play = Play::at(SR, 120.0).through(six_eight());
+    let input = marked(9_000 * 25, SR);
+    let params = [
+        (INTERVAL, hiccup::EVERY_4_BARS as f32),
+        (SIZE, SIZE_1_16 as f32),
+        (GATE, 100.0),
+    ];
+    let out = run(&mut with(SR, &params), play, &input, &[]);
+    assert_capture_at(&out, &input, 7680 * 25, 240 * 25, "the change");
+}
+
+#[test]
+fn note_value_intervals_keep_the_grid_and_the_draws_of_tick_0_through_the_changes() {
+    // A note value is not a bar: its grid stays anchored at tick 0 (as the launch grid's
+    // sixteenth, #990), also after a 7/8 bar that ends off the quarter grid; bit for bit the
+    // render without changes.
+    let input = noise(9_000 * 25);
+    for interval in [EVERY_1_16, hiccup::EVERY_1_4, hiccup::EVERY_1_2] {
+        let params = [
+            (INTERVAL, interval as f32),
+            (SIZE, SIZE_1_64 as f32),
+            (CHANCE, 60.0),
+            (VARIATION, RANDOM as f32),
+        ];
+        let play = Play::at(SR, 120.0);
+        let plain = run(&mut with(SR, &params), play, &input, &[]);
+        let changed = run(
+            &mut with(SR, &params),
+            play.through(seven_eight()),
+            &input,
+            &[],
+        );
+        assert_eq!(changed, plain, "interval {interval}");
+    }
+}
+
+#[test]
+fn before_the_first_change_the_bar_grid_and_its_draws_are_those_of_tick_0() {
+    let input = noise(8_000 * 25);
+    let params = [
+        (INTERVAL, hiccup::EVERY_BAR as f32),
+        (SIZE, SIZE_1_8 as f32),
+        (CHANCE, 50.0),
+        (SEED, 11.0),
+        (GATE, 60.0),
+    ];
+    let play = Play::at(SR, 120.0);
+    let plain = run(&mut with(SR, &params), play, &input, &[]);
+    let changed = run(
+        &mut with(SR, &params),
+        play.through(six_eight()),
+        &input,
+        &[],
+    );
+    assert_eq!(changed[..7680 * 25], plain[..7680 * 25]);
+}
+
+#[test]
+fn through_signature_changes_the_block_size_changes_nothing() {
+    let play = Play::at(44_100.0, 131.0).through(six_eight());
+    let input = noise(18_000 * 21);
+    for interval in [
+        hiccup::EVERY_BAR,
+        hiccup::EVERY_2_BARS,
+        hiccup::EVERY_4_BARS,
+    ] {
+        let params = [
+            (INTERVAL, interval as f32),
+            (SIZE, hiccup::SIZE_BAR as f32),
+            (GATE, 70.0),
+            (CHANCE, 80.0),
+            (VARIATION, RANDOM as f32),
+            (FILTER, LOW_PASS as f32),
+            (DECAY, 10.0),
+        ];
+        let reference = run(&mut with(44_100.0, &params), play.blocks(256), &input, &[]);
+        for size in [1usize, 37, 2_048] {
+            assert_eq!(
+                run(&mut with(44_100.0, &params), play.blocks(size), &input, &[]),
+                reference,
+                "interval {interval}, blocks of {size}"
+            );
+        }
     }
 }
 

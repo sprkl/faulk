@@ -102,6 +102,7 @@ use crate::dsp::lfo::Shape;
 use crate::dsp::movement::{self, Ids, Movement};
 use crate::msg::{DeviceKind, MsgError, ParamId, try_box};
 use crate::param::Smoother;
+use crate::time::Meter;
 
 /// Ids of the parameters (never move).
 pub const MODE: u32 = 0;
@@ -682,7 +683,7 @@ impl Ripple {
     }
 
     /// Renders the frames of `left` and `right` (same length).
-    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], meter: Meter<'_>) {
         let sr = self.sample_rate;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let laying = self.layout.iter().any(|s| !s.is_still());
@@ -702,7 +703,9 @@ impl Ripple {
             let w = self.modes.each_mut().map(Smoother::next_value);
             let taps = self.taps.each_mut().map(Smoother::next_value);
             let dry = [sanitize(*l), sanitize(*r)];
-            let m = self.movement.next(dry[0].abs().max(dry[1].abs()), sr);
+            let m = self
+                .movement
+                .next(dry[0].abs().max(dry[1].abs()), sr, meter);
 
             let mut wet = [0.0f32; 2];
             if w[0] != 0.0 || self.modes[0].target() != 0.0 {
@@ -786,11 +789,12 @@ impl Device for Ripple {
     fn process(&mut self, ctx: &BlockCtx, events: &[Event], io: &mut AudioIo<'_>) {
         let frames = (ctx.frames as usize).min(io.left.len()).min(io.right.len());
         self.movement.begin(&ctx.transport, self.sample_rate);
+        let meter = ctx.transport.meter();
         let mut cursor = 0;
         for event in events {
             let at = event_frame(event.offset(), cursor, frames);
             if at > cursor {
-                self.render(&mut io.left[cursor..at], &mut io.right[cursor..at]);
+                self.render(&mut io.left[cursor..at], &mut io.right[cursor..at], meter);
                 cursor = at;
             }
             if let Event::ParamValue { id, value, .. } = *event {
@@ -798,7 +802,11 @@ impl Device for Ripple {
             }
         }
         if frames > cursor {
-            self.render(&mut io.left[cursor..frames], &mut io.right[cursor..frames]);
+            self.render(
+                &mut io.left[cursor..frames],
+                &mut io.right[cursor..frames],
+                meter,
+            );
         }
     }
 

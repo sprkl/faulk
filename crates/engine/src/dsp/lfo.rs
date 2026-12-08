@@ -26,13 +26,15 @@
 //! [`Lfo::begin`] takes the anchor again when the host's position strays from that by more
 //! than [`RESYNC_TICKS`] (a seek, a loop's wrap) or when the tempo changes (the position goes
 //! on from where it was, at the new rate, so the cycles stay on the bars). While the
-//! transport is stopped the position does not move and the value holds. A division in bars
-//! uses the block's time signature, counting bars from tick 0.
+//! transport is stopped the position does not move and the value holds. A note value counts
+//! from tick 0; a division in bars counts in the signature in force at the position and from
+//! the time-signature change that started it, so its cycles restart on each change
+//! ([`synced_phase`], #997).
 //!
 //! No allocation, no lock, no panic on any input.
 
 use crate::device::Transport;
-use crate::time::{PPQ, TimeSignature};
+use crate::time::{Meter, PPQ, Tick, TimeSignature};
 
 /// The shapes, in the order of a device's `shape` values.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -198,6 +200,35 @@ pub fn division_ticks(index: u32, signature: TimeSignature) -> f64 {
     }
 }
 
+/// The synced phase, in cycles, of division `index` at `position` (ticks) under `meter`
+/// (#997). A note value counts from tick 0, whatever the signature (the launch grid's
+/// sixteenth does too). A division in bars counts in the signature in force at the position
+/// and from the change that started it: `start + (position − start) / period`, where `start`
+/// is the section's first tick (0 before the first change, and during a count-in), so the
+/// grid restarts on each change; the whole cycles `start` adds keep the random shape's steps
+/// distinct from one section to the next, and give the phase of a meter without changes bit
+/// for bit. A non-finite position gives 0.
+pub fn synced_phase(index: u32, position: f64, meter: Meter<'_>) -> f64 {
+    if !position.is_finite() {
+        return 0.0;
+    }
+    let d = DIVISIONS[(index as usize).min(DIVISIONS.len() - 1)];
+    match d.length {
+        Length::Quarters(q) => position / (q * PPQ as f64),
+        Length::Bars(n) => {
+            // `as` saturates: a position beyond `i64` looks the last section up.
+            let (start, signature, _) = meter.span_at(Tick(position.floor() as i64));
+            let period = f64::from(n) * signature.ticks_per_bar().0.max(1) as f64;
+            if start.0 == 0 {
+                position / period
+            } else {
+                let start = start.0 as f64;
+                start + (position - start) / period
+            }
+        }
+    }
+}
+
 /// The host's position may stray this far, in ticks, from the one the LFO predicts before the
 /// LFO takes it again (a seek or a loop's wrap moves it by more).
 pub const RESYNC_TICKS: f64 = 1.0;
@@ -270,11 +301,18 @@ impl Lfo {
         started
     }
 
+    /// The synced position of the current frame, in ticks: the anchor plus the frames played
+    /// since at the anchor's tempo (it moves only while the transport plays).
+    #[inline]
+    pub fn position(&self) -> f64 {
+        self.anchor + self.played as f64 * self.ticks_per_frame
+    }
+
     /// The phase of the current frame, in cycles: synced to `period_ticks` ticks, or free.
     #[inline]
     pub fn phase(&self, synced: bool, period_ticks: f64) -> f64 {
         if synced {
-            let position = self.anchor + self.played as f64 * self.ticks_per_frame;
+            let position = self.position();
             if period_ticks > 0.0 {
                 position / period_ticks
             } else {
@@ -370,7 +408,43 @@ mod tests {
         assert_eq!(DIVISION_KEYS[6], "quarter");
     }
 
-    fn transport(playing: bool, bpm: f64, position: f64) -> Transport {
+    #[test]
+    fn a_division_in_bars_restarts_at_each_change_and_a_note_value_does_not() {
+        use crate::time::MeterPoint;
+        let six_eight = TimeSignature::new(6, 8).unwrap();
+        let changes = [MeterPoint {
+            tick: Tick(7680),
+            signature: six_eight,
+        }];
+        let meter = Meter::new(TimeSignature::COMMON, &changes);
+        let two_bars = 10;
+        assert_eq!(synced_phase(two_bars, 3840.0, meter), 0.5);
+        // The change starts a cycle; in 6/8 two bars last 5760 ticks.
+        assert_eq!(synced_phase(two_bars, 7679.0, meter), 7679.0 / 7680.0);
+        assert_eq!(synced_phase(two_bars, 7680.0, meter), 7680.0);
+        assert_eq!(synced_phase(two_bars, 7680.0 + 2880.0, meter), 7680.5);
+        // A count-in counts in the starting signature.
+        assert_eq!(synced_phase(two_bars, -1920.0, meter), -0.25);
+        // A note value keeps the grid of tick 0.
+        assert_eq!(synced_phase(6, 8160.0, meter), 8.5);
+        assert_eq!(synced_phase(two_bars, f64::NAN, meter), 0.0);
+        assert_eq!(synced_phase(two_bars, f64::INFINITY, meter), 0.0);
+        // A position beyond `i64` looks the last section up and stays finite.
+        assert!(synced_phase(two_bars, 1e300, meter).is_finite());
+        // Without changes, the phase is the position over the division's length, to the bit.
+        let three = TimeSignature::new(3, 4).unwrap();
+        for index in 0..13 {
+            for p in [0.0, 1.5, 959.25, 7680.0, 123_456.789, -3000.0] {
+                assert_eq!(
+                    synced_phase(index, p, Meter::constant(three)),
+                    p / division_ticks(index, three),
+                    "{index} {p}"
+                );
+            }
+        }
+    }
+
+    fn transport(playing: bool, bpm: f64, position: f64) -> Transport<'static> {
         Transport {
             playing,
             tempo: Tempo::new(bpm).unwrap(),

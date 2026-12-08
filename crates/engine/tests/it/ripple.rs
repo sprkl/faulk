@@ -13,7 +13,7 @@ use engine::devices::ripple::{
 };
 use engine::dsp::lfo::{DIVISION_KEYS, SHAPE_KEYS};
 use engine::msg::ParamId;
-use engine::time::{Tempo, TimeSignature};
+use engine::time::{MeterPoint, Tempo, Tick, TimeSignature};
 
 const SR: f32 = 48_000.0;
 /// Ticks per frame at 120 BPM and 48 kHz.
@@ -62,7 +62,7 @@ fn param(id: u32, value: f32) -> Event {
     }
 }
 
-fn transport(playing: bool, position: f64) -> Transport {
+fn transport(playing: bool, position: f64) -> Transport<'static> {
     Transport {
         playing,
         tempo: Tempo::new(120.0).unwrap(),
@@ -72,11 +72,11 @@ fn transport(playing: bool, position: f64) -> Transport {
     }
 }
 
-fn stopped(_: usize) -> Transport {
+fn stopped(_: usize) -> Transport<'static> {
     transport(false, 0.0)
 }
 
-fn playing(frame: usize) -> Transport {
+fn playing(frame: usize) -> Transport<'static> {
     transport(true, frame as f64 * TPF)
 }
 
@@ -88,7 +88,7 @@ fn render(
     input: (&[f32], &[f32]),
     size: usize,
     events: &[(usize, Event)],
-    at: &dyn Fn(usize) -> Transport,
+    at: &dyn Fn(usize) -> Transport<'static>,
     mut trace: Option<&mut Vec<(f32, f32)>>,
 ) -> (Vec<f32>, Vec<f32>) {
     let mut unused = EventBuffer::try_with_capacity(1).unwrap();
@@ -409,6 +409,47 @@ fn a_synced_half_note_lfo_at_120_bpm_has_a_period_of_one_second_to_the_frame() {
     assert!(worst <= 1e-3, "{worst}");
     // It peaks a quarter cycle in: 800 * 2 at frame 12 000.
     assert!((c[12_000] - 1600.0).abs() < 0.01, "{}", c[12_000]);
+}
+
+#[test]
+fn a_synced_lfo_of_two_bars_restarts_on_a_time_signature_change() {
+    // 4/4, then 3/4 from tick 7680 (#997): two bars last 7680 ticks, then 5760. A sine starts
+    // each cycle rising through the centre: at ticks 7680 and 13440 (frames 192 000 and
+    // 336 000), not at 15360 as the starting signature's grid would have it.
+    let changes: &'static [MeterPoint] = Box::leak(Box::new([MeterPoint {
+        tick: Tick(7680),
+        signature: TimeSignature::new(3, 4).unwrap(),
+    }]));
+    let at = move |frame: usize| Transport {
+        signature_changes: changes,
+        ..playing(frame)
+    };
+    let len = 340_000;
+    let x = vec![0.0; len];
+    let params = still(&[
+        (CENTRE, 800.0),
+        (LFO_SYNC, 1.0),
+        (LFO_DIVISION, division("two_bars")),
+        (LFO_SHAPE, shape("sine")),
+        (LFO_DEPTH, 1.0),
+    ]);
+    let mut trace = Vec::new();
+    render(&mut with(&params), (&x, &x), 1, &[], &at, Some(&mut trace));
+    let c: Vec<f32> = trace.iter().map(|t| t.0).collect();
+    for start in [192_000, 336_000] {
+        assert!(
+            c[start - 1] < 800.0 && c[start + 1] > 800.0,
+            "a cycle starts at {start}: {} {}",
+            c[start - 1],
+            c[start + 1]
+        );
+    }
+    // The same render whatever the block size.
+    let reference = render(&mut with(&params), (&x, &x), 128, &[], &at, None);
+    for size in [1, 37, 1000] {
+        let out = render(&mut with(&params), (&x, &x), size, &[], &at, None);
+        assert_eq!(out, reference, "blocks of {size}");
+    }
 }
 
 #[test]

@@ -4,8 +4,11 @@
 //!
 //! # Captures
 //!
-//! - **On the grid**: while the transport plays, every `interval` (1/16 note to 4 bars of the
-//!   block's signature, counted from tick 0) is a grid point. A grid point at tick `B` lands at
+//! - **On the grid**: while the transport plays, every `interval` is a grid point. A note value
+//!   (1/16 to 1/2) counts from tick 0, whatever the signature. A bar-long interval (1, 2 or 4
+//!   bars) counts in the signature in force and from the time-signature change that started
+//!   it (#997): the grid restarts on each change, which is itself a grid point, and the last
+//!   point before a change gets a window cut at the change. A grid point at tick `B` lands at
 //!   the frame that contains it, the host's rule for an event at a tick
 //!   (`crate::transport::Segment::offset_of`): its fractional sample `s = (B - pos) × sr /
 //!   ticks_per_second` belongs to the block when `s` is in `[-ε, frames - ε)` and lands at
@@ -16,9 +19,10 @@
 //! - The grid runs whenever the clock runs, a count-in included (negative ticks: `n` is the
 //!   ceiling rule above applied to negative positions, the draw takes it as is).
 //! - **By chance**: a grid point captures when `draw(seed, n) % 100 < chance`, `n = B /
-//!   interval` (an integer hash, [`draw`]): a pure function of the seed and of the grid
-//!   position, so playback, the export, a seek, a loop and the WASM build give the same
-//!   captures.
+//!   interval` (an integer hash, [`draw`]); after a time-signature change, a bar-long
+//!   interval's `n` is the point's index in its section mixed with the section's first tick: a
+//!   pure function of the seed and of the grid position, so playback, the export, a seek, a
+//!   loop and the WASM build give the same captures.
 //! - **By hand**: `capture` going from off to on starts a capture at its frame (an automation
 //!   lane places it on the grid if wanted); its repeats last while `capture` stays on, and end
 //!   when it goes off. A value already on (a saved project, after a reset) starts nothing: a
@@ -38,7 +42,8 @@
 //! block it starts in, and never past the next grid point (a manual window lasts while
 //! `capture` is on). Its first `S` frames
 //! (`size`, at that tempo, at most [`MAX_SLICE_SECONDS`]) are the **slice**: it plays as it
-//! comes in and is recorded. Then the slice **repeats** until the window ends, each repeat
+//! comes in and is recorded (a bar long `interval` or `size` counts in the signature in force
+//! where the capture starts, #997). Then the slice **repeats** until the window ends, each repeat
 //! starting where the one before ended; `S` and `W` are fixed when the window opens (a tempo
 //! change during a window does not move it). A gate shorter than the slice (`W <= S`) gives no
 //! repeat: the slice plays as it comes and the window ends; the next slice is written after
@@ -110,7 +115,7 @@ use crate::device::{
 };
 use crate::msg::{DeviceKind, MsgError, ParamId, try_box};
 use crate::param::Smoother;
-use crate::time::{PPQ, TimeSignature};
+use crate::time::{Meter, PPQ, Tick, TimeSignature};
 
 /// Ids of the parameters.
 pub const INTERVAL: u32 = 0;
@@ -646,9 +651,8 @@ pub struct Hiccup {
     mode: u32,
     mix: Smoother,
     mix_frames: u32,
-    /// Samples per tick and the signature of the last block.
+    /// Samples per tick of the last block.
     samples_per_tick: f64,
-    signature: TimeSignature,
     was_playing: bool,
     /// The position the next block starts at if the clock runs on without a jump (`None`
     /// after a stop, a reset or a block at a broken position).
@@ -712,7 +716,6 @@ impl Hiccup {
             mix: Smoother::new(default(MIX) as f32 / 100.0),
             mix_frames,
             samples_per_tick: f64::from(sample_rate) / tempo.ticks_per_second(),
-            signature: TimeSignature::default(),
             was_playing: false,
             expected: None,
             window: Window::default(),
@@ -793,14 +796,14 @@ impl Hiccup {
 
     /// Opens a window at the frame about to be rendered; a grid window ends at the latest
     /// `until_next` frames on, where the next grid point lands (at a gate of 100 % the rounding
-    /// of `W` never makes two windows overlap).
-    fn open(&mut self, manual: bool, key: u64, until_next: u64) {
+    /// of `W` never makes two windows overlap). A bar long `size` or `interval` counts in
+    /// `signature`, the one in force where the capture starts (#997).
+    fn open(&mut self, manual: bool, key: u64, until_next: u64, signature: TimeSignature) {
         self.cut();
         let spt = self.samples_per_tick;
-        let ticks = size_ticks(self.size, self.signature) as f64;
+        let ticks = size_ticks(self.size, signature) as f64;
         let slice = (ticks * spt).round().clamp(1.0, f64::from(self.max_slice)) as u32;
-        let nominal = (interval_ticks(self.interval, self.signature) as f64 * self.gate / 100.0
-            * spt)
+        let nominal = (interval_ticks(self.interval, signature) as f64 * self.gate / 100.0 * spt)
             .round()
             .max(1.0);
         let nominal = if nominal.is_finite() {
@@ -965,7 +968,7 @@ impl Hiccup {
 
     /// Applies a change of `capture` at the frame about to be rendered; `position` is the
     /// transport's position there, in ticks (the key of a manual capture's draws).
-    fn apply_pending(&mut self, position: f64) {
+    fn apply_pending(&mut self, position: f64, meter: Meter<'_>) {
         match self.pending.take() {
             Some(true) => {
                 let tick = if position.is_finite() {
@@ -973,7 +976,8 @@ impl Hiccup {
                 } else {
                     0
                 };
-                self.open(true, (tick as u64) ^ (1 << 63), u64::MAX);
+                let signature = meter.signature_at(Tick(tick));
+                self.open(true, (tick as u64) ^ (1 << 63), u64::MAX, signature);
             }
             Some(false) if self.window.active && self.window.manual => self.cut(),
             _ => {}
@@ -988,52 +992,179 @@ fn coefficients(g: f32) -> (f32, f32, f32) {
     (a1, a2, g * a2)
 }
 
+/// A grid point (#997): the `k`-th point of a section of the grid, at tick `start + k ×
+/// interval`. A note value's grid is one section from tick 0 (`k` negative during a count-in);
+/// a bar-long interval's has one section per signature in force, from its change to the next.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Point {
+    /// The first tick of the point's section (0 for the starting one).
+    start: i64,
+    /// The point's index in its section.
+    k: i64,
+    /// The grid's interval in the section, in ticks (at least 1).
+    interval: i64,
+    /// Where the section ends: the next change (`None`: it runs on).
+    end: Option<i64>,
+}
+
+impl Point {
+    /// A point for a stopped clock (never read).
+    const ORIGIN: Point = Point {
+        start: 0,
+        k: 0,
+        interval: 1,
+        end: None,
+    };
+
+    /// The point's tick. In the starting section it is `k × interval` alone, computed as
+    /// before #997, so a project without changes keeps its grid to the bit.
+    fn tick(self) -> f64 {
+        let t = self.k as f64 * self.interval as f64;
+        if self.start == 0 {
+            t
+        } else {
+            self.start as f64 + t
+        }
+    }
+
+    /// The key of the point's draws: its index `n = B / interval` in the starting section (as
+    /// before #997), mixed with its section's start in a later one, so the draws are a pure
+    /// function of the seed, the section and the index.
+    fn key(self) -> i64 {
+        if self.start == 0 {
+            self.k
+        } else {
+            (mix64(self.start as u64) ^ self.k as u64) as i64
+        }
+    }
+}
+
 /// The grid of a block: where its grid points land.
 #[derive(Clone, Copy, Debug)]
-struct Grid {
+struct Grid<'a> {
     position: f64,
     samples_per_tick: f64,
-    interval: i64,
+    /// The `interval` parameter's value.
+    interval: u32,
+    /// The project's meter: a bar-long interval counts in the signature in force, from its
+    /// change (#997).
+    meter: Meter<'a>,
     frames: usize,
 }
 
-impl Grid {
-    /// The fractional sample of grid point `n`, from the block's start.
-    fn sample(&self, n: i64) -> f64 {
-        ((n as f64) * self.interval as f64 - self.position) * self.samples_per_tick
+impl Grid<'_> {
+    /// The point of index `k` of the grid's section that holds `tick`: for a bar-long interval
+    /// the meter's section (its start, its interval, its end), for a note value the one
+    /// section from tick 0.
+    fn point_in(&self, tick: i64, k: i64) -> Point {
+        if self.interval >= EVERY_BAR {
+            let (start, signature, end) = self.meter.span_at(Tick(tick));
+            Point {
+                start: start.0,
+                k,
+                interval: interval_ticks(self.interval, signature).max(1),
+                end: end.map(|t| t.0),
+            }
+        } else {
+            Point {
+                start: 0,
+                k,
+                interval: interval_ticks(self.interval, TimeSignature::COMMON).max(1),
+                end: None,
+            }
+        }
+    }
+
+    /// The signature in force at grid point `p` (a point on a change is in the new one).
+    fn signature_of(&self, p: Point) -> TimeSignature {
+        let tick = p.start.saturating_add(p.k.saturating_mul(p.interval));
+        self.meter.signature_at(Tick(tick))
+    }
+
+    /// The point after `p`: the next one of its section, or the first of the next section
+    /// when that one would be at or past the change that ends it.
+    fn next(&self, p: Point) -> Point {
+        let k = p.k.saturating_add(1);
+        match p.end {
+            Some(end) if p.start.saturating_add(k.saturating_mul(p.interval)) >= end => {
+                self.point_in(end, 0)
+            }
+            _ => Point { k, ..p },
+        }
+    }
+
+    /// The point before `p`: the one before it in its section, or the last of the section
+    /// before (the starting section runs on before tick 0, for a count-in).
+    fn prev(&self, p: Point) -> Point {
+        if p.k > 0 || p.start <= 0 {
+            return Point {
+                k: p.k.saturating_sub(1),
+                ..p
+            };
+        }
+        let before = self.point_in(p.start - 1, 0);
+        // The last `k` with `start + k × interval < p.start`: ceil(span / interval) − 1.
+        let span = p.start.saturating_sub(before.start).max(1);
+        Point {
+            k: (span - 1) / before.interval,
+            ..before
+        }
+    }
+
+    /// The fractional sample of grid point `p`, from the block's start.
+    fn sample(&self, p: Point) -> f64 {
+        (p.tick() - self.position) * self.samples_per_tick
     }
 
     /// The first grid point whose sample is at or after `frame` (with the epsilon).
-    fn first_at_or_after(&self, frame: usize) -> i64 {
+    fn first_at_or_after(&self, frame: usize) -> Point {
         self.first_from(frame as f64 - GRID_EPSILON_FRAMES)
     }
 
     /// The first grid point whose fractional sample is at or after `threshold`.
-    fn first_from(&self, threshold: f64) -> i64 {
-        let guess = (self.position + threshold / self.samples_per_tick) / self.interval as f64;
-        let mut n = if guess.is_finite() {
+    fn first_from(&self, threshold: f64) -> Point {
+        let at = self.position + threshold / self.samples_per_tick;
+        let tick = if at.is_finite() {
+            at.floor().clamp(-9e15, 9e15) as i64
+        } else {
+            0
+        };
+        let section = self.point_in(tick, 0);
+        let guess = if section.start == 0 {
+            at / section.interval as f64
+        } else {
+            (at - section.start as f64) / section.interval as f64
+        };
+        let k = if guess.is_finite() {
             guess.ceil().clamp(-1e15, 1e15) as i64
         } else {
             0
         };
+        let mut p = Point { k, ..section };
+        if let Some(end) = p.end
+            && p.start.saturating_add(k.saturating_mul(p.interval)) >= end
+        {
+            p = self.point_in(end, 0);
+        }
         // The guess is within one of the answer (the position is bounded by
         // [`MAX_GRID_TICKS`]): settle it by the rule itself, in a bounded number of steps.
         for _ in 0..4 {
-            if self.sample(n - 1) >= threshold {
-                n -= 1;
+            let before = self.prev(p);
+            if self.sample(before) >= threshold {
+                p = before;
             }
         }
         for _ in 0..4 {
-            if self.sample(n) < threshold {
-                n += 1;
+            if self.sample(p) < threshold {
+                p = self.next(p);
             }
         }
-        n
+        p
     }
 
-    /// The frame grid point `n` lands at, or `None` when it is not in the block.
-    fn frame_of(&self, n: i64) -> Option<usize> {
-        let s = self.sample(n);
+    /// The frame grid point `p` lands at, or `None` when it is not in the block.
+    fn frame_of(&self, p: Point) -> Option<usize> {
+        let s = self.sample(p);
         if s.is_finite() && s < self.frames as f64 - GRID_EPSILON_FRAMES {
             Some(((s + GRID_EPSILON_FRAMES).floor().max(0.0) as usize).min(self.frames - 1))
         } else {
@@ -1057,7 +1188,7 @@ impl Device for Hiccup {
         if spt.is_finite() && spt > 0.0 {
             self.samples_per_tick = spt;
         }
-        self.signature = transport.signature;
+        let meter = transport.meter();
         if self.was_playing && !transport.playing {
             self.cut();
         }
@@ -1070,7 +1201,8 @@ impl Device for Hiccup {
         let mut grid = Grid {
             position,
             samples_per_tick: self.samples_per_tick,
-            interval: interval_ticks(self.interval, self.signature).max(1),
+            interval: self.interval,
+            meter,
             frames,
         };
         // A position beyond any song (a broken clock) has no grid: the search for its grid
@@ -1095,7 +1227,11 @@ impl Device for Hiccup {
         } else {
             -GRID_EPSILON_FRAMES
         };
-        let mut n = if playing { grid.first_from(first) } else { 0 };
+        let mut n = if playing {
+            grid.first_from(first)
+        } else {
+            Point::ORIGIN
+        };
         // A block of no frame while the clock runs moves nothing: the next block is no jump.
         self.expected = (transport.playing && position.abs() < MAX_GRID_TICKS)
             .then(|| position + frames as f64 / self.samples_per_tick);
@@ -1106,7 +1242,7 @@ impl Device for Hiccup {
                 grid.position
             }
         };
-        self.apply_pending(position_at(&grid, 0));
+        self.apply_pending(position_at(&grid, 0), meter);
         let mut cursor = 0;
         let mut next_event = 0;
         loop {
@@ -1120,7 +1256,7 @@ impl Device for Hiccup {
                 cursor as f64 - GRID_EPSILON_FRAMES
             };
             while playing && grid.sample(n) < floor {
-                n += 1;
+                n = grid.next(n);
             }
             let grid_at = if playing && !(self.window.active && self.window.manual) {
                 grid.frame_of(n).map(|at| at.max(cursor))
@@ -1142,7 +1278,7 @@ impl Device for Hiccup {
                         let interval = self.interval;
                         self.set_value(id, value);
                         if playing && self.interval != interval {
-                            grid.interval = interval_ticks(self.interval, self.signature).max(1);
+                            grid.interval = self.interval;
                             n = if cursor == 0 {
                                 grid.first_from(first)
                             } else {
@@ -1150,7 +1286,7 @@ impl Device for Hiccup {
                             };
                         }
                     }
-                    self.apply_pending(position_at(&grid, cursor));
+                    self.apply_pending(position_at(&grid, cursor), meter);
                     next_event += 1;
                 }
                 (_, Some(at)) => {
@@ -1158,17 +1294,17 @@ impl Device for Hiccup {
                         self.render(&mut io.left[cursor..at], &mut io.right[cursor..at]);
                         cursor = at;
                     }
-                    if captures(self.seed, n, self.chance) {
-                        let next = grid.sample(n + 1) + GRID_EPSILON_FRAMES;
+                    if captures(self.seed, n.key(), self.chance) {
+                        let next = grid.sample(grid.next(n)) + GRID_EPSILON_FRAMES;
                         let here = grid.sample(n) + GRID_EPSILON_FRAMES;
                         let until_next = if next.is_finite() && here.is_finite() {
                             (next.floor() - here.floor()).clamp(1.0, 1e15) as u64
                         } else {
                             u64::MAX
                         };
-                        self.open(false, n as u64, until_next);
+                        self.open(false, n.key() as u64, until_next, grid.signature_of(n));
                     }
-                    n += 1;
+                    n = grid.next(n);
                 }
                 _ => break,
             }

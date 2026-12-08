@@ -12,7 +12,8 @@
 //! - **LFO**: `lfo_shape` (sine, triangle, saw up, saw down, square, random), `lfo_sync` free
 //!   (`lfo_rate` in hertz) or synced (`lfo_division`, a note value, its phase the transport's
 //!   position: a cycle starts on the same tick at each pass of a loop, after a seek and in an
-//!   offline export; stopped, the value holds), `lfo_phase` the offset of both channels and
+//!   offline export; a division in bars counts in the signature in force and restarts on each
+//!   time-signature change, [`lfo::synced_phase`]; stopped, the value holds), `lfo_phase` the offset of both channels and
 //!   `lfo_stereo` the offset of the right one, `lfo_depth` in octaves either side of the centre.
 //!   In free mode `lfo_restart` sets the phase back to `lfo_phase` (and the random sequence to
 //!   its start) when the transport starts playing; off, the LFO runs on freely (it also runs
@@ -39,7 +40,7 @@ use super::lfo::{self, DIVISION_KEYS, Lfo, SHAPE_KEYS, Shape};
 use crate::device::{DeviceDescriptor, ParamDescriptor, Scale, Transport, Unit};
 use crate::msg::ParamId;
 use crate::param::Smoother;
-use crate::time::TimeSignature;
+use crate::time::Meter;
 
 /// Fastest move of the LFO's term, in octaves per second.
 pub const MOD_SLEW_OCTAVES_PER_SECOND: f32 = 2000.0;
@@ -260,8 +261,6 @@ struct Settings {
 pub struct Movement {
     lfo: Lfo,
     settings: Settings,
-    /// The time signature of the block (a division in bars).
-    signature: TimeSignature,
     env: EnvelopeFollower,
     depth: Smoother,
     amount: Smoother,
@@ -287,7 +286,6 @@ impl Movement {
                 stereo: default(ids.stereo) / 360.0,
                 restart: default(ids.restart) >= 0.5,
             },
-            signature: TimeSignature::COMMON,
             env: EnvelopeFollower::new(
                 default(ids.attack) as f32,
                 default(ids.release) as f32,
@@ -302,7 +300,7 @@ impl Movement {
 
     /// The start of a block (or of a piece of one) at `transport`, at `sample_rate`: re-anchors
     /// the synced position, restarts a free LFO with `lfo_restart` when the transport starts
-    /// playing, and takes the block's time signature.
+    /// playing.
     pub fn begin(&mut self, transport: &Transport, sample_rate: f32) {
         let s = self.settings;
         if self
@@ -311,7 +309,6 @@ impl Movement {
         {
             self.snap_swing = true;
         }
-        self.signature = transport.signature;
     }
 
     /// Sets parameter `id` (one of `ids`) to `value` (sanitized by the descriptor), the ramped
@@ -347,16 +344,21 @@ impl Movement {
     }
 
     /// One frame at `sample_rate`: the modulation of the left and the right channel, in
-    /// octaves, from the input's rectified `level`.
+    /// octaves, from the input's rectified `level`; a synced division in bars counts in the
+    /// section of `meter` in force at the frame (the block's [`Transport::meter`], #997).
     #[inline]
-    pub fn next(&mut self, level: f32, sample_rate: f32) -> [f32; 2] {
+    pub fn next(&mut self, level: f32, sample_rate: f32, meter: Meter<'_>) -> [f32; 2] {
         let s = self.settings;
         let depth = self.depth.next_value();
         let amount = self.amount.next_value();
         let env = self.env.next(level);
         let target = if depth > 0.0 {
-            let period = lfo::division_ticks(s.division, self.signature);
-            let base = self.lfo.phase(s.synced, period) + s.phase;
+            let cycles = if s.synced {
+                lfo::synced_phase(s.division, self.lfo.position(), meter)
+            } else {
+                self.lfo.phase(false, 0.0)
+            };
+            let base = cycles + s.phase;
             [
                 lfo::value(s.shape, base) * depth,
                 lfo::value(s.shape, base + s.stereo) * depth,
@@ -446,8 +448,9 @@ mod tests {
         ],
     };
     const SR: f32 = 48_000.0;
+    const NO_CHANGES: Meter<'static> = Meter::constant(crate::time::TimeSignature::COMMON);
 
-    fn playing(position: f64) -> Transport {
+    fn playing(position: f64) -> Transport<'static> {
         Transport {
             playing: true,
             tempo: Tempo::new(120.0).unwrap(),
@@ -476,22 +479,22 @@ mod tests {
         let mut m = Movement::new(&D, &IDS, SR);
         m.begin(&playing(0.0), SR);
         // A free square at 1 Hz, depth 1: +1 octave at once on the first frame.
-        assert_eq!(m.next(0.0, SR), [1.0, 1.0]);
+        assert_eq!(m.next(0.0, SR, NO_CHANGES), [1.0, 1.0]);
         // Half a cycle later the target is -1: the limiter takes 1 ms per 2 octaves.
         for _ in 1..24_000 {
-            m.next(0.0, SR);
+            m.next(0.0, SR, NO_CHANGES);
         }
-        let after = m.next(0.0, SR);
+        let after = m.next(0.0, SR, NO_CHANGES);
         let step = MOD_SLEW_OCTAVES_PER_SECOND / SR;
         assert!((after[0] - (1.0 - step)).abs() < 1e-5, "{after:?}");
         for _ in 0..60 {
-            m.next(0.0, SR);
+            m.next(0.0, SR, NO_CHANGES);
         }
-        assert_eq!(m.next(0.0, SR)[0], -1.0);
+        assert_eq!(m.next(0.0, SR, NO_CHANGES)[0], -1.0);
         // A reset snaps again.
         m.reset();
         m.begin(&playing(0.0), SR);
-        assert_eq!(m.next(0.0, SR), [1.0, 1.0]);
+        assert_eq!(m.next(0.0, SR, NO_CHANGES), [1.0, 1.0]);
     }
 
     #[test]
@@ -503,19 +506,19 @@ mod tests {
         let mut m = Movement::new(&D, &IDS, SR);
         m.set(&IDS, IDS.shape, 0.0, 0, SR); // sine
         m.begin(&stopped, SR);
-        let first = m.next(0.0, SR);
+        let first = m.next(0.0, SR, NO_CHANGES);
         for _ in 0..1000 {
-            m.next(0.0, SR);
+            m.next(0.0, SR, NO_CHANGES);
         }
         // Play starts: the free sine is back at its phase 0, snapped.
         m.begin(&playing(0.0), SR);
-        assert_eq!(m.next(0.0, SR), first);
+        assert_eq!(m.next(0.0, SR, NO_CHANGES), first);
         // Synced: the position decides, restart does not.
         let mut s = Movement::new(&D, &IDS, SR);
         s.set(&IDS, IDS.sync, 1.0, 0, SR);
         s.set(&IDS, IDS.shape, 0.0, 0, SR);
         s.begin(&playing(240.0), SR); // an eighth into a quarter cycle: sine at 90 degrees
-        assert!((s.next(0.0, SR)[0] - 1.0).abs() < 1e-6);
+        assert!((s.next(0.0, SR, NO_CHANGES)[0] - 1.0).abs() < 1e-6);
     }
 
     #[test]
@@ -528,7 +531,7 @@ mod tests {
         m.begin(&playing(0.0), SR);
         let mut last = [0.0; 2];
         for _ in 0..4800 {
-            last = m.next(1.0, SR);
+            last = m.next(1.0, SR, NO_CHANGES);
         }
         assert!((last[0] - 2.0).abs() < 1e-4, "{last:?}");
         assert_eq!(last[0], last[1]);

@@ -29,7 +29,7 @@ fn at_rate(rate: f32, params: &[(u32, f32)]) -> Reverb {
     r
 }
 
-fn ctx(frames: usize) -> BlockCtx {
+fn ctx(frames: usize) -> BlockCtx<'static> {
     BlockCtx {
         sample_rate: SR,
         frames: frames as u32,
@@ -507,9 +507,11 @@ fn the_time_change_setting_is_appended_and_defaults_to_glide() {
 fn glide_bends_the_pitch_and_fade_and_jump_keep_it() {
     // 1 kHz in, the pre-delay 10 ms to 50 ms at frame 24 000. Under Glide it moves 0.25 frame
     // per frame, so the input is read at three quarters of its speed for 7 680 frames; the
-    // window is inside that, after the shortest comb (1 116 frames) and some of its tail.
+    // window is inside that, late enough for the tail of the 1 kHz from before the move to
+    // have faded under the bent pitch (#1089 changed the combs: at 4 500 frames that tail was
+    // still above it, so the window starts at 5 600 frames).
     let at = 24_000;
-    let window = |y: &[f32]| y[at + 4_500..at + 7_000].to_vec();
+    let window = |y: &[f32]| y[at + 5_600..at + 7_600].to_vec();
     let band = |y: &[f32]| (power_at(&window(y), 1_000.0), power_at(&window(y), 750.0));
     let (g1k, g750) = band(&moved(GLIDE, 0.05, at));
     let (f1k, f750) = band(&moved(FADE, 0.05, at));
@@ -543,7 +545,10 @@ fn fade_does_not_click_and_jump_does() {
         jump / reference
     );
     assert!(fade < reference * 1.15, "fade {fade}, steady {reference}");
-    assert!(jump > reference * 1.5, "jump {jump}, steady {reference}");
+    // The jump's step reaches each of the sixteen combs of the tank, which return it at
+    // different times, each scaled by 1/4 (one bank of eight per channel, before #1089: by
+    // 1/sqrt(8)): 1.44 times the steady step since #1089, 1.83 before; Fade 1.06 and 1.09.
+    assert!(jump > reference * 1.3, "jump {jump}, steady {reference}");
 }
 
 /// The first non-zero sample of the left output for an impulse at `imp`, the pre-delay set to
@@ -726,4 +731,183 @@ fn glide_is_the_default_setting() {
     a.reset();
     b.reset();
     assert!(run(&mut a, (&x, &x), 256, &events) == run(&mut b, (&x, &x), 256, &events));
+}
+
+// Issue #1089: a mono input stays centred. A held chord used to lean to one side (up to
+// 12.5 dB on a Bb3 triad, 6 dB on the issue's chord), because each channel had its own comb
+// bank whose resonances fall on other frequencies; noise and impulses never showed it.
+
+/// Frequency of the MIDI note `note`.
+fn note_hz(note: f32) -> f32 {
+    440.0 * 2f32.powf((note - 69.0) / 12.0)
+}
+
+/// A naive sawtooth chord at `rate`: a 0.3 s attack, held `hold` seconds, then `rest`
+/// seconds of silence.
+fn saw_chord(rate: f32, notes: &[f32], hold: f32, rest: f32) -> Vec<f32> {
+    let held = (hold * rate) as usize;
+    let mut phases = vec![0f32; notes.len()];
+    (0..held + (rest * rate) as usize)
+        .map(|n| {
+            if n >= held {
+                return 0.0;
+            }
+            let attack = (n as f32 / (0.3 * rate)).min(1.0);
+            let mut s = 0.0;
+            for (phase, note) in phases.iter_mut().zip(notes) {
+                *phase = (*phase + note_hz(*note) / rate).fract();
+                s += 2.0 * *phase - 1.0;
+            }
+            0.1 * attack * s
+        })
+        .collect()
+}
+
+/// Level of `x` in dB (power).
+fn level_db(x: &[f32]) -> f64 {
+    10.0 * (energy(x) / x.len() as f64).max(1e-30).log10()
+}
+
+/// Correlation of two signals (1: the same, 0: unrelated).
+fn correlation(a: &[f32], b: &[f32]) -> f64 {
+    let ab: f64 = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| f64::from(*x) * f64::from(*y))
+        .sum();
+    ab / (energy(a) * energy(b)).sqrt().max(1e-30)
+}
+
+/// The wet output of `input` (the same on both channels) through a reverb at `rate`.
+fn wet(rate: f32, size: f32, damping: f32, input: &[f32]) -> (Vec<f32>, Vec<f32>) {
+    let mut r = at_rate(
+        rate,
+        &[
+            (SIZE, size),
+            (DAMPING, damping),
+            (PREDELAY, 0.01),
+            (MIX, 1.0),
+        ],
+    );
+    mono(&mut r, input)
+}
+
+/// R minus L, in dB, over `window` seconds at `rate`.
+fn lean(rate: f32, (l, r): &(Vec<f32>, Vec<f32>), window: (f32, f32)) -> f64 {
+    let span = (window.0 * rate) as usize..(window.1 * rate) as usize;
+    level_db(&r[span.clone()]) - level_db(&l[span])
+}
+
+#[test]
+fn a_held_chord_comes_out_centred() {
+    // The issue's chord (Db3 Ab3 C4 F4), triads on A2, E3, Bb3 and C2, a single A4.
+    let chords: [&[f32]; 6] = [
+        &[49.0, 56.0, 60.0, 65.0],
+        &[45.0, 49.0, 52.0],
+        &[52.0, 56.0, 59.0],
+        &[58.0, 62.0, 65.0],
+        &[36.0, 43.0, 48.0],
+        &[69.0],
+    ];
+    let (hold, rest) = (4.0, 2.0);
+    let mut worst = (0f64, 0f64);
+    // The width on held notes: the mean absolute correlation of the two sides.
+    let (mut width, mut n) = (0f64, 0.0);
+    for (size, damping) in [(0.8, 0.7), (0.0, 0.5), (0.4, 0.7), (1.0, 0.2)] {
+        // The tail: the first half of the reverberation time after the note ends.
+        let tail = (hold, hold + 0.5 * nominal(size).min(2.0 * rest));
+        for chord in chords {
+            let out = wet(SR, size, damping, &saw_chord(SR, chord, hold, rest));
+            let (during, after) = (lean(SR, &out, (1.0, hold)), lean(SR, &out, tail));
+            let held = (SR as usize)..(hold * SR) as usize;
+            let c = correlation(&out.0[held.clone()], &out.1[held]);
+            (width, n) = (width + c.abs(), n + 1.0);
+            println!(
+                "size {size} damping {damping} {chord:?}: hold {during:+.2} dB, tail {after:+.2} dB, correlation {c:+.2}"
+            );
+            worst = (worst.0.max(during.abs()), worst.1.max(after.abs()));
+        }
+    }
+    // The issue's room at the other rates.
+    for rate in [44_100.0, 96_000.0] {
+        let out = wet(rate, 0.8, 0.7, &saw_chord(rate, chords[0], hold, rest));
+        let during = lean(rate, &out, (1.0, hold));
+        let after = lean(rate, &out, (hold, hold + 1.0));
+        println!("{rate} Hz: hold {during:+.2} dB, tail {after:+.2} dB");
+        worst = (worst.0.max(during.abs()), worst.1.max(after.abs()));
+    }
+    let width = width / n;
+    println!(
+        "worst lean: hold {:.2} dB, tail {:.2} dB; mean |correlation| held {width:.3}",
+        worst.0, worst.1
+    );
+    assert!(worst.0 <= 0.5, "the hold leans {:.2} dB", worst.0);
+    assert!(worst.1 <= 1.0, "the tail leans {:.2} dB", worst.1);
+    // The sides stay apart on held notes: on these chords one bank per channel (before #1089)
+    // measured 0.319, the shared tank 0.153.
+    assert!(width <= 0.2, "mean |correlation| on held chords {width:.3}");
+}
+
+#[test]
+fn the_two_channels_stay_decorrelated() {
+    for (size, damping) in [(0.8, 0.7), (0.0, 0.5), (0.4, 0.7), (1.0, 0.2)] {
+        // White noise for 4 s, then its tail.
+        let at = |s: f32| (s * SR) as usize;
+        let mut x = noise(at(6.0), 3);
+        x[at(4.0)..].fill(0.0);
+        let (l, r) = wet(SR, size, damping, &x);
+        let tail_end = at(4.0 + 0.5 * nominal(size).min(4.0));
+        let during = correlation(&l[at(1.0)..at(4.0)], &r[at(1.0)..at(4.0)]);
+        let after = correlation(&l[at(4.0)..tail_end], &r[at(4.0)..tail_end]);
+        println!("size {size} damping {damping}: correlation {during:+.3} held, {after:+.3} tail");
+        assert!(
+            during.abs() <= 0.1 && after.abs() <= 0.1,
+            "{during} {after}"
+        );
+        // The impulse response.
+        let (l, r) = wet(SR, size, damping, &impulse(at(2.0), 0));
+        let c = correlation(&l, &r);
+        println!("size {size} damping {damping}: impulse response correlation {c:+.3}");
+        assert!(c.abs() <= 0.1, "{c}");
+    }
+}
+
+#[test]
+fn a_held_chord_mixed_with_the_dry_sound_leans_no_further() {
+    // With mix < 1 the dry sound adds to each side's reverberation of a held chord at another
+    // phase (the price of a wide image with a fixed network), so the sides differ during the
+    // hold; the tail, once the input has stopped, is the reverberation alone. Measured on
+    // these chords: at most 1.96 dB at mix 0.25 and 2.88 dB at 0.45 during the hold (one bank
+    // per channel: 1.46 and 3.96 dB), 0.37 dB in the tail (12.40 dB).
+    let chords: [&[f32]; 6] = [
+        &[49.0, 56.0, 60.0, 65.0],
+        &[45.0, 49.0, 52.0],
+        &[52.0, 56.0, 59.0],
+        &[58.0, 62.0, 65.0],
+        &[36.0, 43.0, 48.0],
+        &[69.0],
+    ];
+    for (mix, hold_bound) in [(0.25, 2.2), (0.45, 3.2)] {
+        let (mut hold, mut tail) = (0f64, 0f64);
+        for (size, damping) in [(0.8, 0.7), (0.0, 0.5), (0.4, 0.7), (1.0, 0.2)] {
+            for chord in chords {
+                let mut r = at_rate(
+                    SR,
+                    &[
+                        (SIZE, size),
+                        (DAMPING, damping),
+                        (PREDELAY, 0.01),
+                        (MIX, mix),
+                    ],
+                );
+                let out = mono(&mut r, &saw_chord(SR, chord, 4.0, 2.0));
+                hold = hold.max(lean(SR, &out, (1.0, 4.0)).abs());
+                let end = 4.0 + 0.5 * nominal(size).min(4.0);
+                tail = tail.max(lean(SR, &out, (4.0, end)).abs());
+            }
+        }
+        println!("mix {mix}: worst lean {hold:.2} dB held, {tail:.2} dB in the tail");
+        assert!(hold <= hold_bound, "mix {mix}: the hold leans {hold:.2} dB");
+        assert!(tail <= 1.0, "mix {mix}: the tail leans {tail:.2} dB");
+    }
 }

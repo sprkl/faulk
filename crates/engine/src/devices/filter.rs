@@ -105,6 +105,7 @@ use crate::dsp::lfo::Shape;
 use crate::dsp::movement::{self, Ids, Movement};
 use crate::msg::{DeviceKind, MsgError, ParamId, try_box};
 use crate::param::Smoother;
+use crate::time::Meter;
 
 pub use crate::dsp::movement::{DEPTH_MAX, MOD_SLEW_OCTAVES_PER_SECOND};
 
@@ -514,7 +515,7 @@ impl Filter {
     }
 
     /// Renders the frames of `left` and `right` (same length).
-    fn render(&mut self, left: &mut [f32], right: &mut [f32]) {
+    fn render(&mut self, left: &mut [f32], right: &mut [f32], meter: Meter<'_>) {
         let sr = self.sample_rate;
         for (l, r) in left.iter_mut().zip(right.iter_mut()) {
             let moving = !self.cutoff.is_still() || !self.resonance.is_still();
@@ -526,7 +527,7 @@ impl Filter {
             let (dry_l, dry_r) = (sanitize(*l), sanitize(*r));
 
             // The movement, in octaves.
-            let m = self.movement.next(dry_l.abs().max(dry_r.abs()), sr);
+            let m = self.movement.next(dry_l.abs().max(dry_r.abs()), sr, meter);
 
             if m[0] != 0.0 || m[1] != 0.0 {
                 if resonance != self.damping_of {
@@ -583,11 +584,12 @@ impl Device for Filter {
     fn process(&mut self, ctx: &BlockCtx, events: &[Event], io: &mut AudioIo<'_>) {
         let frames = (ctx.frames as usize).min(io.left.len()).min(io.right.len());
         self.movement.begin(&ctx.transport, self.sample_rate);
+        let meter = ctx.transport.meter();
         let mut cursor = 0;
         for event in events {
             let at = event_frame(event.offset(), cursor, frames);
             if at > cursor {
-                self.render(&mut io.left[cursor..at], &mut io.right[cursor..at]);
+                self.render(&mut io.left[cursor..at], &mut io.right[cursor..at], meter);
                 cursor = at;
             }
             if let Event::ParamValue { id, value, .. } = *event {
@@ -595,7 +597,11 @@ impl Device for Filter {
             }
         }
         if frames > cursor {
-            self.render(&mut io.left[cursor..frames], &mut io.right[cursor..frames]);
+            self.render(
+                &mut io.left[cursor..frames],
+                &mut io.right[cursor..frames],
+                meter,
+            );
         }
     }
 
