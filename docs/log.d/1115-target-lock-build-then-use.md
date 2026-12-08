@@ -1,0 +1,2 @@
+2026-12-05
+* **Update** (#1115): `agents/verification.md`: every step that builds an artifact at a fixed path of the shared target directory and then uses it holds the target lock until the use is over: the schema exporter run by `gen-protocol.mjs` and the helper executable of the agent e2e spec (copied under the lock) join the WASM builds; a test shows two concurrent builds cannot interleave. The build cache stays shared.

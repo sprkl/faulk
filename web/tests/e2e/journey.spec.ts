@@ -121,6 +121,12 @@ test('journey: without JavaScript the page reads, with the native audio controls
   await expect(audio).toHaveAttribute('controls', '')
   await expect(audio).toHaveAttribute('crossorigin', 'anonymous')
   await expect(page.locator('[data-fk-controls]').first()).toBeHidden()
+  // The form's caption needs the script: without it, it is empty and not read out, its height already kept (#1146).
+  const caption = page.locator('[data-fk-caption]').first()
+  await expect(caption.locator('[data-on]')).toHaveCount(0)
+  await expect(caption.locator('span').first()).toBeHidden()
+  await expect(caption).toHaveAttribute('aria-hidden', 'true')
+  expect((await caption.boundingBox())!.height).toBeGreaterThan(15)
   await context.close()
 })
 
@@ -361,8 +367,8 @@ test("journey: Crue's section with the bar of 2/4 is 62 beats, and the mark move
     const to = range[2] ? Math.min(Number(range[2]), long.length - 1) : long.length - 1
     return route.fulfill({ status: 206, body: long.subarray(from, to + 1), headers: { ...headers, 'content-range': `bytes ${from}-${to}/${long.length}` } })
   })
-  await page.goto('/en/journey')
-  await page.goto((await page.locator('a.permalink[href*="2026-11-29"]').first().getAttribute('href'))!)
+  // The day's own page: the main page lists only the latest days, and this one leaves it as new days come.
+  await page.goto('/en/journey/2026-11-29-crue')
   const player = players(page).first()
   const form = page.locator(`[data-fk-form="${await player.getAttribute('data-fk-stage-id')}"]`)
   const items = form.locator('li')
@@ -398,3 +404,77 @@ test('journey: under reduced motion the playing section is marked, without movin
   expect(errors).toEqual([])
   await context.close()
 })
+
+for (const [lang, size, touch] of [
+  ['en', { width: 1280, height: 900 }, false],
+  ['fr', { width: 390, height: 844 }, true],
+] as const) {
+  test(`journey: the form's caption reads the whole name of the section playing, pointed at or tapped, ${lang} at ${size.width}px (#1146)`, async ({
+    browser,
+    baseURL,
+  }) => {
+    const context = await browser.newContext({ baseURL, viewport: size, hasTouch: touch, isMobile: touch })
+    const page = await context.newPage()
+    const { errors } = watch(page)
+    await fakeCdn(page)
+    await page.goto(`/${lang}/journey`)
+    const first = players(page).nth(0)
+    const form = page.locator(`[data-fk-form="${await first.getAttribute('data-fk-stage-id')}"]`)
+    const caption = form.locator('xpath=following-sibling::*[@data-fk-caption]')
+    const items = form.locator('li')
+    const full = async (i: number) =>
+      `${(await items.nth(i).locator('.name').textContent())!.trim()} · ${(await items.nth(i).locator('.count').textContent())!.trim()}`
+    // Idle: the caption is there, empty, and holds its height.
+    await expect(caption).toBeVisible()
+    const on = caption.locator('[data-on]')
+    await expect(on).toHaveCount(0)
+    const before = (await caption.boundingBox())!.height
+    // Pointed at: a hover, or a tap; any tap or move elsewhere lets go.
+    if (touch) await items.nth(1).tap()
+    else await items.nth(1).hover()
+    await expect(on).toHaveText(await full(1))
+    // Whatever the section, the caption keeps its height (the longest name wraps, the room is already there).
+    for (let i = 0; i < (await items.count()); i++) {
+      if (touch) await items.nth(i).tap()
+      else await items.nth(i).hover()
+      await expect(on).toHaveText(await full(i))
+      expect((await caption.boundingBox())!.height).toBe(before)
+    }
+    // Playing: the caption reads the playing section ...
+    await first.locator('button[data-fk-play]').click()
+    await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
+    await expect(on).toHaveText(await full(0))
+    // Paused, the mark stays where it is: the rest of the test does not race the end of the short track.
+    await first.locator('button[data-fk-play]').click()
+    await expect(first).toHaveAttribute('data-state', 'paused')
+    await expect(items.nth(0)).toHaveAttribute('aria-current', 'true')
+    // ... the pointed section wins over it; letting go shows the playing one again.
+    // (The mouse clicked Play and stays where it was: the tap scrolls the page, and a section sliding under that
+    // idle mouse would be hovered, and win over the tap. Park it in the corner first.)
+    if (touch) await page.mouse.move(0, 0)
+    if (touch) await items.nth(1).tap()
+    else await items.nth(1).hover()
+    await expect(on).toHaveText(await full(1))
+    if (touch) await page.locator('h1').first().tap()
+    else await page.mouse.move(0, 0)
+    await expect(on).toHaveText(await full(0))
+    if (!touch) {
+      // The keyboard: Tab onto a section points it (a real :focus-visible), Tab on moves the caption along.
+      await page.mouse.move(0, 0)
+      await items.nth(0).focus()
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Tab')
+      await expect(items.nth(0)).toBeFocused()
+      await expect(on).toHaveText(await full(0))
+      await page.keyboard.press('Tab')
+      await expect(on).toHaveText(await full(1))
+      await items.nth(1).blur()
+      // A mouse click focuses the section: moving away must still give the caption back to the playing one.
+      await items.nth(1).click()
+      await page.mouse.move(0, 0)
+      await expect(on).toHaveText(await full(0))
+    }
+    expect(errors).toEqual([])
+    await context.close()
+  })
+}

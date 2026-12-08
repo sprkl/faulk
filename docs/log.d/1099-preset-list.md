@@ -1,0 +1,2 @@
+2026-12-05
+* **Update** (#1099): a click or Enter on a device's preset name opens the list of its presets ("No preset" first, then the factory, project and library ones, the shown one marked; arrows, Home, End and a letter move, a pick is `preset.load`, one history line). "No preset" is the new command `preset.clear` (every parameter at its default, no preset shown; undone by `preset.restore_device`); protocol 71. The shared menu gained `checked` entries and an opt-in letter search.

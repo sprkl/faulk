@@ -8,6 +8,7 @@
    */
   import { tick, untrack, type Snippet } from 'svelte'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
+  import WhyChips from '../../lib/components/WhyChips.svelte'
   import ValueField from '../../lib/components/ValueField.svelte'
   import { formatGain, instrumentName, MAX_GAIN_DB, trackColor, trackLabel, type DragHooks, type TrackEntry } from '../../lib/project/tracks'
   import { useStores } from '../../lib/stores'
@@ -335,12 +336,16 @@
     >
       <span class="line">
         <span class="track-name" data-testid="track-name">{name}</span>
-        {#if !folded}<span class="volume" aria-hidden="true" data-testid="lane-volume">{volumeText}</span>{/if}
+        {#if !folded && !roomy}<span class="volume" aria-hidden="true" data-testid="lane-volume">{volumeText}</span>{/if}
       </span>
-      {#if roomy}<span class="kind" aria-hidden="true">{kind}</span>{/if}
+      <!-- On the comfort height the volume takes the kind's line on hover, so that the name keeps all its room (#1149). -->
+      {#if roomy}<span class="sub" aria-hidden="true"
+          ><span class="kind">{kind}</span>{#if !folded}<span class="volume" data-testid="lane-volume">{volumeText}</span>{/if}</span
+        >{/if}
     </button>
     <span id="fk-lane-info-{entry.id}" class="sr-only">{t('arrangement.laneInfo', { kind, volume: volumeText })}</span>
   {/if}
+  {#if !folded}<WhyChips {entry} held={detached} compact />{/if}
   <div class="states" role="group" aria-label={t('arrangement.states', { name })}>
     <button
       class="state mute"
@@ -514,7 +519,9 @@
     font: inherit;
     color: var(--fk-text);
   }
+  /* The name keeps at least its first letters: the chips and the volume yield before it (#1149). */
   .head {
+    min-width: 52px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -556,12 +563,16 @@
   }
   /* The name the user gave: normal case, the text colour. */
   .track-name {
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: 5ch;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
     font-weight: 600;
+  }
+  .sub {
+    display: flex;
+    min-width: 0;
   }
   .kind {
     overflow: hidden;
@@ -573,7 +584,10 @@
   /* The volume: shown on hover and on focus of the row, in mono. */
   .volume {
     display: none;
-    flex: none;
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
     color: var(--fk-text-muted);
     font-family: var(--fk-font-mono);
     font-size: 11px;
@@ -582,6 +596,10 @@
   .row:hover .volume,
   .row:focus-within .volume {
     display: inline;
+  }
+  .row:hover .sub .kind,
+  .row:focus-within .sub .kind {
+    display: none;
   }
   .states {
     display: flex;

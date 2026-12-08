@@ -190,6 +190,106 @@ fn the_reverb_changes_its_pre_delay_as_the_setting_says_through_commands() {
     r.write_wav("reverb-predelay-modes");
 }
 
+/// Issue #1089, the issue's own scenario through the commands: an Oscillator with the factory
+/// Soft Pad, Db3 Ab3 C4 F4 held four bars at 118 BPM, through a Reverb (size 0.8, damping 0.7,
+/// pre-delay 10 ms) at `mix`, then 5 s of tail. Returns the session and the hold's length.
+fn held_pad(mix: f64) -> (Session, f32) {
+    use commands::preset::{self, PresetRef};
+    use project::preset::PresetLocation;
+    let f = fixture();
+    let mut s = Session::from_state(f.state.clone(), context());
+    s.run(Command::Preset(preset::Command::Load {
+        device: f.device.clone(),
+        preset: PresetRef {
+            location: PresetLocation::Factory,
+            id: "faulk.osc_synth/soft-pad".into(),
+        },
+    }));
+    let out = s.exec(Command::Device(device::Command::Insert {
+        track: Some(f.track.clone()),
+        master: false,
+        kind: "faulk.reverb".into(),
+        index: 0,
+    }));
+    let Output::Device(device::Output::Insert { device: reverb }) = out else {
+        panic!("{out:?}")
+    };
+    for (param, value) in [
+        ("size", 0.8),
+        ("damping", 0.7),
+        ("predelay", 0.01),
+        ("mix", mix),
+    ] {
+        s.run(Command::Device(device::Command::SetParam {
+            device: reverb.clone(),
+            param: param.into(),
+            value,
+        }));
+    }
+    // Four bars of 4/4 at 118 BPM.
+    let hold = 16.0 * 60.0 / 118.0;
+    for note in [49u8, 56, 60, 65] {
+        s.run(Command::Live(live::Command::NoteOn {
+            track: f.track.clone(),
+            note,
+            velocity: 100,
+        }));
+    }
+    s.render_secs(hold);
+    s.run(Command::Live(live::Command::AllNotesOff {}));
+    s.render_secs(5.0);
+    (s, hold)
+}
+
+/// Right minus left level, in dB, over `window` seconds.
+fn lean(r: &test_support::Render, window: (f32, f32)) -> f64 {
+    let level = |ch: &[f32]| {
+        let span = (window.0 * r.sample_rate) as usize..(window.1 * r.sample_rate) as usize;
+        let n = span.len() as f64;
+        let e: f64 = ch[span].iter().map(|x| f64::from(*x).powi(2)).sum();
+        10.0 * (e / n).max(1e-30).log10()
+    };
+    level(&r.right) - level(&r.left)
+}
+
+/// Issue #1089 (it leaned 3.7 dB to the right during the hold, up to 21 dB in the tail). The
+/// Reverb's own output, fully wet, stays within 0.5 dB during the hold and 1 dB in each second
+/// of the tail. At the issue's mix (45%), natively and in WASM, the tail once the Soft Pad's
+/// release (1.6 s) is over is wet only and stays within 1 dB too; during the hold the dry
+/// sound adds to each side's reverberation with another phase, so the sides still differ by a
+/// few dB on a held chord (printed: the sum of two coherent signals, not a gain of the
+/// Reverb). The issue's render goes to `.qa/renders/1089-reverb-balance.wav` for the ear.
+#[test]
+fn a_held_pad_through_the_reverb_stays_centred() {
+    use test_support::{parity, render_native};
+    let (s, hold) = held_pad(1.0);
+    let wet = render_native(s.scenario());
+    wet.assert_clean();
+    let during = lean(&wet, (1.0, hold));
+    let tail: Vec<f64> = (0..4)
+        .map(|k| lean(&wet, (hold + k as f32, hold + k as f32 + 1.0)))
+        .collect();
+    println!("fully wet, R - L: {during:+.2} dB held, {tail:+.2?} dB in each second of the tail");
+    assert!(during.abs() <= 0.5, "the hold leans {during:+.2} dB");
+    for t in &tail {
+        assert!(t.abs() <= 1.0, "the tail leans {t:+.2} dB");
+    }
+
+    let (s, hold) = held_pad(0.45);
+    let r = parity(s.scenario());
+    r.assert_clean();
+    r.write_wav("1089-reverb-balance");
+    let during = lean(&r, (1.0, hold));
+    let tail: Vec<f64> = (0..5)
+        .map(|k| lean(&r, (hold + k as f32, hold + k as f32 + 1.0)))
+        .collect();
+    println!("mix 45%, R - L: {during:+.2} dB held, {tail:+.2?} dB in each second of the tail");
+    // From the third second on, the dry pad is silent.
+    for t in &tail[2..] {
+        assert!(t.abs() <= 1.0, "the tail leans {t:+.2} dB");
+    }
+}
+
 /// Issue #353: a project saved before `time_change` existed (a reverb whose parameters lack
 /// the key) plays Glide: the same sound as one that says Glide, and not Jump's.
 #[test]

@@ -16,6 +16,7 @@ import { browserExportDeps } from '../export/browser'
 import { RenderAnalyzer } from '../agents/levels'
 import { LevelReadings } from '../measure/level-readings.svelte'
 import { sortedTracks, trackLabel } from '../project/tracks'
+import { songEndOf } from '../../views/arrangement/arrangement'
 import { browserDeps } from '../storage/browser'
 import { ProjectStorage, type StorageDeps } from '../storage/storage.svelte'
 import { AutomatedValues } from './automated.svelte'
@@ -73,7 +74,17 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
   const storageDeps: StorageDeps = deps === browserDeps ? { ...deps, askName: (initial) => ui.askProjectName(initial) } : deps
   const storage = new ProjectStorage(dispatcher.host, storageDeps)
   dispatcher.storage = storage
-  const audioExport = new AudioExport(dispatcher.exportHost, exportDeps)
+  // The tracks a mute or a solo leaves out of the file, named as the track list names them (#1083).
+  const mixState = () => {
+    const view = project.view
+    if (!view) return { muted: [], soloed: [] }
+    const tracks = sortedTracks(view.project)
+    return {
+      muted: tracks.filter((entry) => entry.track.mixer.mute).map((entry) => trackLabel(entry, ui.t)),
+      soloed: tracks.filter((entry) => view.session.solo.includes(entry.id)).map((entry) => trackLabel(entry, ui.t)),
+    }
+  }
+  const audioExport = new AudioExport({ ...dispatcher.exportHost, mixState }, exportDeps)
   dispatcher.audioExport = audioExport
   dispatcher.analyzer = new RenderAnalyzer(exportDeps)
   const audioImport = new AudioImport({
@@ -172,16 +183,12 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
     measure: (fromBar, toBar, signal) => dispatcher.measureLevel(fromBar, toBar, signal),
     busy: () => dispatcher.renderBusy(),
     ready: () => engine.started && project.view !== null,
-    // Named as the track list names them (a track with no name of its own is "Track 2").
-    mixState: () => {
+    context: () => {
       const view = project.view
-      if (!view) return { muted: [], soloed: [] }
-      const tracks = sortedTracks(view.project)
-      return {
-        muted: tracks.filter((entry) => entry.track.mixer.mute).map((entry) => trackLabel(entry, ui.t)),
-        soloed: tracks.filter((entry) => view.session.solo.includes(entry.id)).map((entry) => trackLabel(entry, ui.t)),
-      }
+      return view ? { meter: view.project.meter, loop: view.project.transport.loop_region ?? null, songEnd: songEndOf(view.project) } : null
     },
+    // Named as the track list names them (a track with no name of its own is "Track 2").
+    mixState,
   })
   return {
     project,

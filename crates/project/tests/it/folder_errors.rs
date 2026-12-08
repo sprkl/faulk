@@ -1453,11 +1453,16 @@ fn a_mutated_session_never_stops_the_open() {
         armed: Default::default(),
         monitor: Default::default(),
         folded: [TrackId(id(50))].into(),
+        lanes_open: [project::LaneOwner::Master].into(),
+        lanes_closed: Default::default(),
         snap: project::SnapSettings {
             arrangement: project::SnapSetting::Beat,
             piano_roll: project::SnapSetting::Off,
         },
         export_name: Some("Mix".into()),
+        export_name_before: None,
+        export_bars_name: None,
+        export_range: None,
         record: Default::default(),
     };
     save_session(&mut fs, &session).unwrap();

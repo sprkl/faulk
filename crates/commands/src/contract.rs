@@ -396,13 +396,21 @@ pub enum ProjectEvent {
     MonitorChanged { track: TrackId, monitor: bool },
     /// A track was folded to one line in the arrangement, or unfolded (session state).
     TrackFolded { track: TrackId, folded: bool },
+    /// The owners whose automation lanes are open in the arrangement, or that "fold all" closed
+    /// (for "reopen"), changed (session state): the whole state, tracks in track order, the master last.
+    LanesChanged {
+        open: Vec<project::LaneOwner>,
+        closed: Vec<project::LaneOwner>,
+    },
     /// The snapping of a view changed (session state).
     SnapChanged {
         view: crate::view::SnapView,
         snap: project::SnapSetting,
     },
-    /// The export dialog's remembered file name changed (session state).
+    /// The export dialog's remembered file name changed (session state): the song's, or the name of a range of bars.
     ExportNameChanged { name: Option<String> },
+    /// The export dialog's remembered range changed (session state).
+    ExportRangeChanged { range: Option<project::ExportRange> },
     /// A control change (CC) came in on the live input: `controller` 0 to 127, `value`
     /// 0 to 127, channels merged. For the automation (AM-5); it changes no state.
     ControlChange { controller: u8, value: u8 },
@@ -550,8 +558,10 @@ impl ProjectEvent {
                 | ProjectEvent::MonitorChanged { .. }
                 | ProjectEvent::TrackSelected { .. }
                 | ProjectEvent::TrackFolded { .. }
+                | ProjectEvent::LanesChanged { .. }
                 | ProjectEvent::SnapChanged { .. }
                 | ProjectEvent::ExportNameChanged { .. }
+                | ProjectEvent::ExportRangeChanged { .. }
                 | ProjectEvent::MidiInputSelected { .. }
                 | ProjectEvent::ControlChange { .. }
                 | ProjectEvent::PresetChanged {

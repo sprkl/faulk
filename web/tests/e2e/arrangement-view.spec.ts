@@ -408,6 +408,11 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
   const items = heads.locator('.slide > *')
   const vbar = page.getByTestId('arr-vscrollbar')
   await expect(vbar).toBeVisible()
+  // The pointer over the column, by its coordinates: the column scrolls by itself now, and a hover that scrolls it into view would move the view.
+  const overHeads = async () => {
+    const box = (await heads.boundingBox())!
+    await page.mouse.move(box.x + 60, box.y + 150)
+  }
   const scrollY = async () => Number(await stage(page).getAttribute('data-scroll-y'))
   const max = async () => Number(await vbar.getAttribute('aria-valuemax'))
   expect(await max()).toBeGreaterThan(0)
@@ -416,7 +421,8 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
   async function aligned() {
     const top = (await stage(page).boundingBox())!.y
     const y = await scrollY()
-    expect(await heads.evaluate((e) => e.scrollTop)).toBe(0)
+    // The column scrolls by its own `scrollTop` (#1095): it is the view's one vertical scroll, to the pixel.
+    expect(Math.abs((await heads.evaluate((e) => e.scrollTop)) - y)).toBeLessThan(1)
     const count = await items.count()
     expect(count).toBeGreaterThanOrEqual(7)
     // Every row of the column, the master and its lanes included, follows the one before it from under the ruler.
@@ -433,8 +439,13 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
   }
   await aligned()
 
+  // The last track added took the selection, and the view scrolled to it (#1095): back to the top.
+  await vbar.evaluate((e) => (e.scrollTop = 0))
+  await expect.poll(scrollY).toBe(0)
+  await aligned()
+
   // The wheel on the headers scrolls like the wheel on the canvas.
-  await heads.hover()
+  await overHeads()
   await page.mouse.wheel(0, 100)
   await expect.poll(scrollY).toBe(100)
   await aligned()
@@ -450,7 +461,7 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
 
   // A scroll of the headers column alone (what a focus or scrollIntoView does) becomes the view's scroll.
   await heads.evaluate((e) => (e.scrollTop = 20))
-  await expect.poll(scrollY).toBe(50)
+  await expect.poll(scrollY).toBe(20)
   await aligned()
 
   // Focus on a header button out of the window brings the canvas with it.
@@ -461,7 +472,7 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
   await aligned()
 
   // To the end: the last row (the master) is reachable and still level.
-  await heads.hover()
+  await overHeads()
   await page.mouse.wheel(0, 5000)
   await expect.poll(scrollY).toBe(await max())
   await aligned()
@@ -483,7 +494,7 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
   await heads.getByTestId('arr-add-lane').last().selectOption({ label: 'Volume' })
   await expect(page.getByTestId('arr-lane')).toHaveCount(1)
   await expect.poll(async () => (await max()) > 0).toBe(true)
-  await heads.hover()
+  await overHeads()
   await page.mouse.wheel(0, 5000)
   await expect.poll(scrollY).toBe(await max())
   await aligned()

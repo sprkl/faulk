@@ -5,7 +5,8 @@
  * `crates/commands/src/arrangement.rs` accepts. No DOM.
  */
 
-import type { Note, Placement, Project, TickLoop } from '../../lib/generated/protocol'
+import type { Clip, CopiedClip, CopiedPlacement, Note, Placement, Project, TickLoop, Track } from '../../lib/generated/protocol'
+import type { Board } from './clipboard'
 import type { MediaRef } from '../../lib/audio/import/pipeline'
 import { framesPerTick, framesToTicks } from '../../lib/audio/time'
 import { DEFAULT_TOTAL_BARS, snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
@@ -190,6 +191,33 @@ export function audioPasses(audio: AudioPart, max = 256, seen = 0): { at: number
     if (at + period <= seen) at += Math.floor((seen - at) / period) * period
   }
   return out
+}
+
+/**
+ * How many passes of its loop an audio block plays (the first one counted even when partial), without walking them:
+ * 1 for a clip with no valid loop, or whose placement ends before the loop does (#1085).
+ */
+export function audioPassCount(audio: AudioPart): number {
+  if (!loops(audio) || audio.frames <= 0) return 1
+  const loop = audio.looping!
+  let from = audio.offset
+  if (from >= loop.end) from = loop.start + ((from - loop.end) % (loop.end - loop.start))
+  const first = (from < loop.end ? loop.end : audio.clipFrames) - from
+  if (first <= 0 || audio.frames <= first) return 1
+  return 1 + Math.ceil((audio.frames - first) / (loop.end - loop.start))
+}
+
+/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `lastPassCut`). */
+export function audioLastPassCut(audio: AudioPart): boolean {
+  if (!loops(audio) || audio.frames <= 0) return false
+  const loop = audio.looping!
+  const span = loop.end - loop.start
+  let from = audio.offset
+  if (from >= loop.end) from = loop.start + ((from - loop.end) % span)
+  const first = (from < loop.end ? loop.end : audio.clipFrames) - from
+  // A first pass that starts inside the loop is itself partial: "N times, then part of it again" would not be true.
+  if (first <= 0 || first < span || audio.frames <= first) return false
+  return (audio.frames - first) % span !== 0
 }
 
 /** The tick the last block ends at, 0 when there is none. */
@@ -470,6 +498,16 @@ export function passCount(block: Block): number {
   return 1 + Math.ceil((block.length - first) / span)
 }
 
+/** Whether the last of several passes stops before the end of its content (#1105: 7 bars of a 2-bar clip play 3 passes and a half). */
+export function lastPassCut(block: Block): boolean {
+  const { start, end } = cycleOf(block)
+  const first = end - clipPosition(block, block.offset)
+  const span = end - start
+  // A first pass that starts inside the content is itself partial: the sentence "N times, then part of it again" would not be true.
+  if (span <= 0 || first <= 0 || first < span || block.length <= first) return false
+  return (block.length - first) % span !== 0
+}
+
 /**
  * Whether the clip plays at `at` in `block`: the rule of the engine and of `arrangement.split`. A clip repeats
  * (its loop, or the whole clip, #473), so it plays all along the block.
@@ -543,6 +581,110 @@ export function copyShift(selection: readonly Block[]): number | null {
   const first = selection.reduce((low, b) => Math.min(low, b.start), Infinity)
   const last = selection.reduce((high, b) => Math.max(high, b.end), 0)
   return last + (last - first) <= MAX_TICK ? last - first : null
+}
+
+// --- paste (#1094) ----------------------------------------------------------------------------------
+
+/**
+ * Where a paste of `sources` puts the highest source track: the shift of rows from it to `targetRow` (`null`: each stays on its
+ * track), or why it cannot be (a copy would fall off the list of tracks, or on a track of the other kind). It is `arrangement.paste`'s
+ * rule seen from the page, which needs it to say which track is wrong.
+ */
+export function pasteShift(
+  sources: readonly Block[],
+  targetRow: number | null,
+  tracks: readonly { id: string; midi: boolean }[],
+): { shift: number } | { refused: 'edge' | 'incompatible'; track?: string } {
+  if (sources.length === 0) return { shift: 0 }
+  const shift = targetRow === null ? 0 : targetRow - sources.reduce((low, b) => Math.min(low, b.row), Infinity)
+  for (const b of sources) {
+    const target = tracks[b.row + shift]
+    if (!target) return { refused: 'edge' }
+    if (target.midi === (b.audio !== null)) return { refused: 'incompatible', track: target.id }
+  }
+  return { shift }
+}
+
+/**
+ * The first block (the earliest) that a paste of `sources` at `at`, `shift` rows down, would land on, or `null`. Unlike a move
+ * the sources are in the way too: they stay where they are. It is what `if_occupied: "refuse"` sees.
+ */
+export function pasteBlocker(sources: readonly Block[], at: number, shift: number, blocks: readonly Block[]): Block | null {
+  if (sources.length === 0) return null
+  const by = at - sources.reduce((low, b) => Math.min(low, b.start), Infinity)
+  let found: Block | null = null
+  for (const b of sources) {
+    for (const o of blocks) {
+      if (o.row !== b.row + shift || o.start >= b.end + by || b.start + by >= o.end) continue
+      if (!found || o.start < found.start) found = o
+    }
+  }
+  return found
+}
+
+/**
+ * What a copy of `from` puts on the board (#1157): each placement as it is now (deep copies, so nothing that happens later
+ * reaches them), with its track and its row counted from the highest copied track, and the content of each clip once.
+ * Blocks whose placement or clip the project no longer holds are left out.
+ */
+export function boardOf(from: readonly Block[], tracks: Project['tracks']): Board {
+  const low = from.reduce((min, b) => Math.min(min, b.row), Infinity)
+  const placements: CopiedPlacement[] = []
+  const clips: CopiedClip[] = []
+  for (const b of from) {
+    const track = tracks[b.track]
+    const placement = track?.placements[b.id]
+    const clip = placement && track.clips[placement.clip]
+    if (!placement || !clip) continue
+    placements.push({ track: b.track, row: b.row - low, placement: structuredClone(placement) })
+    if (!clips.some((c) => c.id === placement.clip)) clips.push({ id: placement.clip, clip: structuredClone(clip) })
+  }
+  return { placements, clips }
+}
+
+/**
+ * The board's placements as blocks (#1157), in its order, for the checks a paste makes before it is sent (`pasteShift`,
+ * `pasteFits`, `pasteBlocker`): each on its copied row (0 for the highest copied track), from its copied start, its length that
+ * of the copy (an audio one's frames at `bpm`, the tempo now, as the project counts them).
+ */
+export function boardBlocks(board: Board, bpm = 120): Block[] {
+  const clips = Object.fromEntries(board.clips.map((c) => [c.id, c.clip]))
+  return board.placements.flatMap((c, i) =>
+    blocksOfTrack({ id: c.track, index: c.row, track: { color: null, placements: { [`copied-${i}`]: c.placement }, clips } as unknown as Track }, bpm),
+  )
+}
+
+/**
+ * The board with its rows taken from the order of the tracks now (#1157), when every copied track still exists: tracks reordered
+ * since the copy carry their copies with them, as #1094's paste did. When a copied track is gone, the board keeps the gaps of rows
+ * it was copied with.
+ */
+export function withRowsNow(board: Board, order: readonly string[]): Board {
+  const rows = board.placements.map((c) => order.indexOf(c.track))
+  if (rows.some((r) => r < 0)) return board
+  const low = Math.min(...rows)
+  return { ...board, placements: board.placements.map((c, i) => ({ ...c, row: rows[i]! - low })) }
+}
+
+/**
+ * Whether a clip as it is now can still play a placement as it was copied (#1157), the rule of a linked `arrangement.paste`: the
+ * same kind, the copied offset inside the clip, and an audio placement without a loop ending within the clip's frames.
+ */
+export function stillPlays(placement: Placement, clip: Clip): boolean {
+  if ('ticks' in placement.span) return 'midi' in clip.content && placement.span.ticks.offset < clip.content.midi.length
+  if (!('audio' in clip.content)) return false
+  const { offset, length } = placement.span.frames
+  const { frames, looping } = clip.content.audio
+  const looped = !!looping && looping.start < looping.end && looping.end <= frames
+  return offset < frames && (looped || offset + length <= frames)
+}
+
+/** Whether a paste of `sources` at `at` ends within the last tick (the command refuses it past). */
+export function pasteFits(sources: readonly Block[], at: number): boolean {
+  if (sources.length === 0) return true
+  const first = sources.reduce((low, b) => Math.min(low, b.start), Infinity)
+  const last = sources.reduce((high, b) => Math.max(high, b.end), 0)
+  return at + (last - first) <= MAX_TICK
 }
 
 // --- drawing a clip and the box (#615) ------------------------------------------------------------

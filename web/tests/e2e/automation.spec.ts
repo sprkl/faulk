@@ -278,7 +278,7 @@ test('automation: a typed value, a deleted lane, and a lane that the engine real
   await page.mouse.dblclick(g.x(0), g.y(0.78))
   await page.getByTestId('value-input').fill('loud')
   await page.getByTestId('value-input').press('Enter')
-  await expect(page.getByTestId('value-error')).toHaveText('Not recognised. Write a value (0.0 dB) or a shift (+1.5, -3).')
+  await expect(page.getByTestId('value-error')).toHaveText('Not recognised. Write a value (0.0 dB). To shift the point, use ↑ and ↓ (Shift for a big step).')
   expect(pointsOf((await lanes(page))[0]![1])[0]!.value).toBe(0)
   await page.getByTestId('value-input').press('Escape')
   await expect(page.getByTestId('value-note')).toHaveCount(0, { timeout: 5000 })
@@ -402,7 +402,9 @@ test('automation: a limited or unreadable typed value says so in French (#421)',
   await page.mouse.dblclick(g2.x(0), g2.y(0.78))
   await page.getByTestId('value-input').fill('fort')
   await page.getByTestId('value-input').press('Enter')
-  await expect(page.getByTestId('value-error')).toHaveText('Non reconnu. Écris une valeur (0.0 dB) ou un décalage (+1,5, -3).')
+  await expect(page.getByTestId('value-error')).toHaveText(
+    'Non reconnu. Écris une valeur (0.0 dB). Pour décaler le point, utilise ↑ et ↓ (Maj pour un grand pas).',
+  )
   expect(seen.errors).toEqual([])
 })
 
@@ -523,7 +525,7 @@ for (const lang of ['en', 'fr'] as const) {
     await run(page, { type: 'transport.seek', tick: 3 * BAR })
     await expect(listGain).toHaveText('−24.0')
 
-    // The points as cells: Left goes to the first point; Enter types its value, a number with a sign shifts it (#1075); Alt+Up raises it a step; Alt+Right moves it a beat.
+    // The points as cells: Left goes to the first point; Enter types its value, a number with a sign is its value on a volume (#1088); Alt+Up raises it a step; Alt+Right moves it a beat.
     await page.locator(`[data-testid=arr-point][data-tick="${3 * BAR}"]`).focus()
     await page.keyboard.press('ArrowLeft')
     const first = page.locator(`[data-testid=arr-point][data-tick="${BAR}"]`)
@@ -532,7 +534,7 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(first).toHaveAttribute('aria-selected', 'true')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('value-input')).toBeFocused()
-    await page.keyboard.type('+3')
+    await page.keyboard.type('-3')
     await page.keyboard.press('Enter')
     expect((await lanePoints())[0]).toEqual([BAR, -3, 'linear'])
     await expect(first).toBeFocused()
@@ -1025,6 +1027,33 @@ test('automation: a lane says which track it belongs to, on screen and to a scre
   await run(page, { type: 'track.rename', track: first, name: 'Contrebasse' })
   await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Contrebasse')
   await expect(heads.nth(0)).toHaveAttribute('aria-label', 'Automation of Contrebasse › Volume')
+  expect(seen.errors).toEqual([])
+})
+
+test('automation: two tracks of the same name get lanes that differ by rank (#1080)', async ({ page }) => {
+  test.setTimeout(120_000)
+  const seen = watch(page)
+  await open(page)
+  test.skip((await hooks(page)) !== 'function', 'the dispatcher hook exists in the dev server only')
+  await run(page, { type: 'track.create', kind: 'midi', instrument: 'faulk.osc_synth', name: 'Basse' })
+  await expect(page.getByTestId('arr-track')).toHaveCount(2)
+  const first = (await tracks(page))[0]![0]
+  await run(page, { type: 'track.rename', track: first, name: 'Basse' })
+  for (const index of [0, 1]) {
+    await page.getByTestId('arr-automation-toggle').nth(index).click()
+    await page.getByTestId('arr-add-lane').nth(index).selectOption({ label: 'Volume' })
+    await expect(page.getByTestId('arr-lane')).toHaveCount(index + 1)
+  }
+  const heads = page.getByTestId('arr-lane')
+  await expect(heads.nth(0)).toHaveAttribute('aria-label', 'Automation of Basse › Volume')
+  await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse (2) › Volume')
+  await expect(heads.nth(1).locator('.lane-name')).toHaveAttribute('title', 'Basse (2) › Volume')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse (2)')
+  // Renaming one of them removes the rank, on screen too.
+  await run(page, { type: 'track.rename', track: first, name: 'Contrebasse' })
+  await expect(heads.nth(1)).toHaveAttribute('aria-label', 'Automation of Basse › Volume')
+  await expect(heads.nth(1).getByTestId('arr-lane-owner')).toHaveText('Basse')
+  await expect(heads.nth(0).getByTestId('arr-lane-owner')).toHaveText('Contrebasse')
   expect(seen.errors).toEqual([])
 })
 

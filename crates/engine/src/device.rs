@@ -402,6 +402,20 @@ impl<'a> Transport<'a> {
     pub fn scale_at(&self, frame: usize) -> PitchSet {
         self.scale_switches.at(frame).unwrap_or(self.scale)
     }
+
+    /// The transport of the frames `from..to` of the block, as a device that runs them from its
+    /// own frame 0 sees it (a sub-block of the graph, #1107): the key in force at `from` as its
+    /// scale, and the switches inside the range shifted by `from`, so that
+    /// `window(from, to).scale_at(f) == scale_at(from + f)` for every `f < to - from`. The rest
+    /// is copied (the caller sets the sub-block's position). No allocation; an empty or inverted
+    /// range has no switch.
+    pub fn window(&self, from: usize, to: usize) -> Self {
+        Self {
+            scale: self.scale_at(from),
+            scale_switches: self.scale_switches.window(from, to),
+            ..*self
+        }
+    }
 }
 
 /// The key changes inside one block (#953): `(frame, scale from it)`, in frame order, in a
@@ -450,6 +464,19 @@ impl ScaleSwitches {
             .rev()
             .find(|&i| self.frames[i] as usize <= frame)
             .map(|i| PitchSet::from_bits(self.sets[i]))
+    }
+
+    /// The switches strictly inside the frames `from..to` (one at `from` is the key the range
+    /// starts in, [`Transport::window`]), their frames counted from `from`, in the same order.
+    pub fn window(&self, from: usize, to: usize) -> ScaleSwitches {
+        let mut out = ScaleSwitches::NONE;
+        for i in 0..self.len as usize {
+            let frame = self.frames[i] as usize;
+            if frame > from && frame < to {
+                out.push((frame - from) as u32, PitchSet::from_bits(self.sets[i]));
+            }
+        }
+        out
     }
 }
 
@@ -652,6 +679,21 @@ pub trait Device: Send {
         None
     }
 
+    /// A second live value of this device for the visual feedback, reported with the first
+    /// ([`Device::readout`]): a value that is not a parameter's, under an id above the device's
+    /// parameters (the Sluice's detection level, #1104), finite. `None` for a device that has
+    /// none. It reads a field: no allocation, no lock.
+    fn readout_level(&self) -> Option<(ParamId, f32)> {
+        None
+    }
+
+    /// A third live value of this device for the visual feedback, reported after the second
+    /// ([`Device::readout_level`]), under the same rules (the Sluice's peak mark, #1153).
+    /// `None` for a device that has none. It reads a field: no allocation, no lock.
+    fn readout_peak(&self) -> Option<(ParamId, f32)> {
+        None
+    }
+
     /// The most [`Device::latency_frames`] returns for this instance (at the rate it was built
     /// for), whatever its parameters: `prepare` sizes the device's bypass line from it (#749),
     /// which the device's [`DeviceDescriptor::memory_bytes`] counts
@@ -720,6 +762,10 @@ pub enum Unit {
     Octaves,
 }
 
+/// The widest range (`max - min`) of an integer parameter that still counts as a choice among
+/// a few options ([`ParamDescriptor::is_discrete`], #984).
+pub const MAX_DISCRETE_SPAN: f64 = 15.0;
+
 /// How a control maps its travel to the value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
@@ -760,6 +806,21 @@ pub struct ParamDescriptor {
 }
 
 impl ParamDescriptor {
+    /// Whether the parameter takes only whole options, never a value in between (#984): a
+    /// choice (it names its values), or an integer (a plain number moving by a whole step or
+    /// more over a handful of options, at most [`MAX_DISCRETE_SPAN`] apart, such as an octave
+    /// count). A percentage or another unit moving by 1, and a wide integer heard as a
+    /// quantity (a velocity from 1 to 127, a seed), is continuous: a ramp over it means
+    /// something. An automation lane of such a parameter
+    /// holds each point's value until the next one, whatever the curve of the point
+    /// (`crate::automation::Knob::Steps`).
+    pub fn is_discrete(&self) -> bool {
+        !self.values.is_empty()
+            || (self.unit == Unit::None
+                && self.step >= 1.0
+                && self.max - self.min <= MAX_DISCRETE_SPAN)
+    }
+
     /// A value as the device applies it: `None` when not finite, else clamped to the range
     /// and rounded to the step.
     pub fn sanitize(&self, value: f32) -> Option<f32> {

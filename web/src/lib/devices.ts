@@ -49,6 +49,16 @@ export const SYNTH: SynthDescriptor = ((d: DeviceDescriptor): SynthDescriptor =>
 /** Whether a parameter is a choice among named values (shown as buttons, not a knob). */
 export const isChoice = (p: ParamDescriptor): boolean => p.values.length > 0
 
+/** The widest range of an integer parameter that still counts as a choice among a few options (the engine's `MAX_DISCRETE_SPAN`). */
+export const MAX_DISCRETE_SPAN = 15
+
+/**
+ * Whether a parameter takes only whole options (#984, the engine's `ParamDescriptor::is_discrete`): a choice, or a plain number
+ * moving by a whole step over a handful of options (an octave count). Its automation lane only holds each point's value; a
+ * percentage or a wide integer (a velocity) is a quantity, not an option.
+ */
+export const isDiscrete = (p: ParamDescriptor): boolean => isChoice(p) || (p.unit === 'none' && p.step >= 1 && p.max - p.min <= MAX_DISCRETE_SPAN)
+
 /** The parameters shown as knobs: the continuous and stepped ones, in the descriptor's order. */
 export const knobParams = <D extends DeviceDescriptor>(d: D): D['params'][number][] => (d.params as readonly D['params'][number][]).filter((p) => !isChoice(p))
 

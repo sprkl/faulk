@@ -52,9 +52,9 @@ describe('the forms of the palette fill themselves from the selection (#926)', (
   it('transposes the selected notes of the open clip without an identifier or JSON shown', () => {
     const { fields, missing } = resolveFields(entry('clip.notes.transpose'), full)
     expect(missing).toBeNull()
-    expect(fields.filter((f) => f.shown).map((f) => f.field.name)).toEqual(['semitones'])
+    expect(fields.filter((f) => f.shown).map((f) => f.field.name)).toEqual(['degrees', 'semitones'])
     const built = buildCommand(entry('clip.notes.transpose'), { ...Object.fromEntries(fields.map((f) => [f.field.name, f.text])), semitones: '2' })
-    expect(built).toEqual({ ok: true, command: { type: 'clip.notes.transpose', clip: 'C1', notes: [note(60), note(64)], semitones: 2 } })
+    expect(built).toEqual({ ok: true, command: { type: 'clip.notes.transpose', clip: 'C1', notes: [note(60), note(64)], placement: 'P1', semitones: 2 } })
   })
 
   it('says what to select, shows no field and no JSON, when nothing usable is selected', () => {
@@ -72,6 +72,18 @@ describe('the forms of the palette fill themselves from the selection (#926)', (
       expect(missing, name).toBe(need)
     }
     expect(resolveFields(entry('clip.notes.transpose'), { ...empty, clip: 'C1' }).missing).toBe('notes')
+  })
+
+  it('pastes the selected placements as they are, with their clips, not their identifiers (#1157)', () => {
+    expect(resolveFields(entry('arrangement.paste'), full).missing).toBe('placements')
+    const placement = { clip: 'C1', start: 0, span: { ticks: { length: 960, offset: 0 } } }
+    const clip = { name: 'A', color: null, slot: null, content: { midi: { length: 960, looping: null, notes: [] } } }
+    const copy = { placements: [{ track: 'T1', row: 0, placement }], clips: [{ id: 'C1', clip }] }
+    const { fields, missing } = resolveFields(entry('arrangement.paste'), { ...full, copy } as PaletteContext)
+    expect(missing).toBeNull()
+    const texts = Object.fromEntries(fields.map((f) => [f.field.name, f.text]))
+    const built = buildCommand(entry('arrangement.paste'), { ...texts, at: '3', linked: 'false' })
+    expect(built.ok && built.command).toMatchObject({ type: 'arrangement.paste', placements: copy.placements, clips: copy.clips })
   })
 
   it('takes the placement, or the several placements, selected in the timeline', () => {

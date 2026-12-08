@@ -41,6 +41,13 @@
 //! device in the lane's slot ([`Knob`]); a lane whose device or parameter is not found plays in
 //! its unit. A pan lane plays in its unit, a volume lane along the fader (below).
 //!
+//! A **choice or integer** parameter ([`crate::device::ParamDescriptor::is_discrete`], #984: a division, a
+//! type, an octave count) has the knob [`Knob::Steps`]: no value lies between two options, so
+//! its lane only holds. Every transition is a step whatever the curve stored on its point (a
+//! project written before, or a command that asked for a curve), and the value changes exactly
+//! at the next point's frame, never before. A line that rounded would flip half way between
+//! two points where nobody put anything.
+//!
 //! # A volume lane (#389)
 //!
 //! A straight line drawn on a volume lane is a line along the **travel of the fader**
@@ -260,7 +267,7 @@ pub fn value_on(
     let Some(next) = points.get(r) else {
         return Some(prev.value);
     };
-    if prev.curve == Curve::Step || next.tick <= prev.tick {
+    if prev.curve == Curve::Step || knob == Knob::Steps || next.tick <= prev.tick {
         return Some(prev.value);
     }
     let (a, b) = (prev.tick.0 as f64, next.tick.0 as f64);
@@ -268,7 +275,8 @@ pub fn value_on(
     let t = warp(prev.curve, ((x - a) / (b - a)).clamp(0.0, 1.0));
     let (va, vb) = (f64::from(prev.value), f64::from(next.value));
     match knob {
-        Knob::Unit => Some((va + (vb - va) * t) as f32),
+        // Held above; the arm only keeps the match total.
+        Knob::Unit | Knob::Steps => Some((va + (vb - va) * t) as f32),
         Knob::Log { min, max } => {
             // Both ends kept to the knob's range, which is above 0 (`Scale::Log` requires it).
             let (lo, hi) = (f64::from(min), f64::from(max));
@@ -288,6 +296,10 @@ pub enum Knob {
     Unit,
     /// Logarithmic between `min` and `max` (both above 0): frequencies, times.
     Log { min: f32, max: f32 },
+    /// A choice or an integer ([`ParamDescriptor::is_discrete`](crate::device::ParamDescriptor::is_discrete),
+    /// #984): no value lies between two options, so every transition is a step whatever the
+    /// curve of its point, and the lane holds each point's value until the next one.
+    Steps,
 }
 
 // `Log` holds two finite bounds above 0 (`knob_of` checks them), never a NaN: equality is total.
@@ -299,7 +311,9 @@ fn knob_of(device: &dyn crate::device::Device, param: ParamId) -> Knob {
     let Some(p) = device.descriptor().params.iter().find(|p| p.id == param) else {
         return Knob::Unit;
     };
-    if p.scale == crate::device::Scale::Log && p.min > 0.0 && p.max > p.min {
+    if p.is_discrete() {
+        Knob::Steps
+    } else if p.scale == crate::device::Scale::Log && p.min > 0.0 && p.max > p.min {
         Knob::Log {
             min: p.min as f32,
             max: p.max as f32,
@@ -412,9 +426,11 @@ fn along(
 }
 
 /// Whether the transition after the last of `r` points reached moves.
-fn on_slope(points: &[AutomationPoint], r: usize) -> bool {
+fn on_slope(knob: Knob, points: &[AutomationPoint], r: usize) -> bool {
     match (r.checked_sub(1).and_then(|i| points.get(i)), points.get(r)) {
-        (Some(prev), Some(next)) => prev.curve != Curve::Step && prev.value != next.value,
+        (Some(prev), Some(next)) => {
+            knob != Knob::Steps && prev.curve != Curve::Step && prev.value != next.value
+        }
         _ => false,
     }
 }
@@ -648,7 +664,7 @@ impl TrackLanes<'_> {
             if let Some(b) = next_boundary(points, r, segment, start) {
                 cut = cut.min(b);
             }
-            if on_slope(points, r) {
+            if on_slope(lane.run.knob, points, r) {
                 cut = cut.min(control);
             }
         });
@@ -737,7 +753,7 @@ impl TrackLanes<'_> {
             let points = lane.points.as_slice();
             // No point is reached inside a piece: the transition is the one at `start`.
             let r = lane.run.index;
-            if !on_slope(points, r) {
+            if !on_slope(lane.run.knob, points, r) {
                 return;
             }
             let Some(value) =
@@ -834,7 +850,7 @@ mod tests {
             assert_eq!(value_at(&p, 1, &s, 125), Some(quarter), "{curve:?}");
             assert_eq!(value_at(&p, 1, &s, 150), Some(middle), "{curve:?}");
             assert_eq!(value_at(&p, 2, &s, 200), Some(1.0), "{curve:?}");
-            assert!(on_slope(&p, 1), "{curve:?}");
+            assert!(on_slope(Knob::Unit, &p, 1), "{curve:?}");
         }
         for curve in [Curve::Linear, Curve::EaseIn, Curve::EaseOut, Curve::Smooth] {
             assert_eq!(warp(curve, 0.0), 0.0);
@@ -847,10 +863,12 @@ mod tests {
             }
         }
         assert!(!on_slope(
+            Knob::Unit,
             &[point(4, 0.0, Curve::Step), point(8, 1.0, Curve::Step)],
             1
         ));
         assert!(!on_slope(
+            Knob::Unit,
             &[point(4, 1.0, Curve::Smooth), point(8, 1.0, Curve::Step)],
             1
         ));
@@ -884,8 +902,31 @@ mod tests {
     }
 
     #[test]
+    fn a_choice_or_integer_knob_holds_each_value_whatever_the_curve() {
+        let s = segment();
+        for curve in [
+            Curve::Linear,
+            Curve::EaseIn,
+            Curve::EaseOut,
+            Curve::Smooth,
+            Curve::Step,
+        ] {
+            let p = [point(4, 1.0, curve), point(8, 4.0, Curve::Linear)];
+            for c in [100, 125, 150, 175, 199] {
+                assert_eq!(value_on(Knob::Steps, &p, 1, &s, c), Some(1.0), "{curve:?}");
+            }
+            assert_eq!(value_on(Knob::Steps, &p, 2, &s, 200), Some(4.0));
+            assert!(!on_slope(Knob::Steps, &p, 1), "{curve:?}");
+        }
+        // The same points on a continuous knob move.
+        let p = [point(4, 1.0, Curve::Linear), point(8, 4.0, Curve::Step)];
+        assert_eq!(value_on(Knob::Unit, &p, 1, &s, 150), Some(2.5));
+        assert!(on_slope(Knob::Unit, &p, 1));
+    }
+
+    #[test]
     fn a_lane_with_no_point_has_no_value() {
         assert_eq!(value_at(&[], 0, &segment(), 0), None);
-        assert!(!on_slope(&[], 0));
+        assert!(!on_slope(Knob::Unit, &[], 0));
     }
 }

@@ -14,9 +14,11 @@
  * - `[data-fk-elapsed]`, `[data-fk-total]`, `[data-fk-error]` (hidden until the audio fails);
  * - the cover, `[data-fk-stage][data-foci]`, found by the root's `data-fk-stage-id`;
  * - the form, `ol[data-fk-form=<stage id>][data-bpm]` whose `li[data-beats]` are the sections (their length in beats): the one
- *   playing gets `aria-current` and `--p` (its progress, 0 to 1); none while the track is idle.
+ *   playing gets `aria-current` and `--p` (its progress, 0 to 1); none while the track is idle;
+ * - the form's caption, `[data-fk-caption]` (`caption.ts`): the full name of the section pointed at or playing.
  */
 
+import { bindCaption } from './caption'
 import { clock, fill, lengthOf, sectionAt, seekByKey } from './time'
 import type { Viz } from './viz'
 
@@ -235,11 +237,15 @@ export function mount(root: ParentNode = document): () => void {
       // That entry keeps its native audio element.
     }
   }
+  const captions = [...root.querySelectorAll<HTMLElement>('[data-fk-form]')].map((form) => bindCaption(form))
   const media = matchMedia('(prefers-reduced-motion: reduce)')
   const onReduced = () => {
     if (media.matches) for (const p of players) p.calm()
   }
   media.addEventListener('change', onReduced)
   document.documentElement.dataset.fkPlayers = String(players.length)
-  return () => media.removeEventListener('change', onReduced)
+  return () => {
+    media.removeEventListener('change', onReduced)
+    for (const undo of captions) undo()
+  }
 }

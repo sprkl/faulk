@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { SCALE_INTERVALS } from './generated/protocol'
+import { SCALE_INTERVALS, type Scale } from './generated/protocol'
 import { messages, translate, type MessageKey } from './i18n/app'
-import { keyOwner, kindOf, pitchClasses, ROOTS, SCALE_MODES, scaleAt, scaleName, scaleShort, usesFlats } from './scale'
+import { inScale, keyOwner, kindOf, pitchClasses, ROOTS, SCALE_MODES, scaleAt, scaleMark, scaleName, scaleShort, stepDegrees, usesFlats } from './scale'
 
 const en = (key: MessageKey, vars?: Record<string, string | number>) => translate('en', key, vars)
 const fr = (key: MessageKey, vars?: Record<string, string | number>) => translate('fr', key, vars)
@@ -23,7 +23,7 @@ describe('the project scale on the page (#695)', () => {
       'blues',
     ])
     for (const mode of SCALE_MODES)
-      for (const prefix of ['scale.mode.', 'scale.name.', 'scale.short.']) {
+      for (const prefix of ['scale.mode.', 'scale.name.', 'scale.short.', 'scale.mark.']) {
         const key = `${prefix}${mode}` as MessageKey
         expect(messages.en[key], key).toBeTruthy()
         expect(messages.fr[key], key).toBeTruthy()
@@ -42,6 +42,16 @@ describe('the project scale on the page (#695)', () => {
         expect(set.has(root)).toBe(true)
         for (const pc of set) expect(pc >= 0 && pc < 12).toBe(true)
       }
+  })
+
+  it('marks a key change on the ruler with the tonic and an abbreviated mode, in both languages (#1084)', () => {
+    expect(scaleMark({ root: 3, mode: 'major' }, en)).toBe('E♭ maj')
+    expect(scaleMark({ root: 3, mode: 'major' }, fr)).toBe('Mi♭ maj')
+    expect(scaleMark({ root: 9, mode: 'natural_minor' }, fr)).toBe('La min')
+    expect(scaleMark({ root: 9, mode: 'natural_minor' }, en)).toBe('A min')
+    expect(scaleMark({ root: 2, mode: 'dorian' }, fr)).toBe('Ré dor')
+    expect(scaleMark({ root: 2, mode: 'melodic_minor' }, fr)).toBe('Ré min mél')
+    expect(scaleMark(null, en)).toBe('Scale')
   })
 
   it('names a scale in full and in short, in English and French; none is "No scale"', () => {
@@ -141,5 +151,59 @@ describe('the key in force at a position (#953)', () => {
   })
   it('says every key change text in both languages', () => {
     for (const key of Object.keys(messages.en).filter((k) => k.startsWith('scale.keyChange.'))) expect(messages.fr[key as MessageKey], key).toBeTruthy()
+  })
+})
+
+// #1096: the same table as crates/project/tests/it/scale_degrees.rs.
+describe('stepDegrees (#1096)', () => {
+  const sc = (root: number, mode: Scale['mode']): Scale => ({ root, mode })
+  const C_MAJOR = sc(0, 'major')
+  const E_MINOR = sc(4, 'natural_minor')
+  const C_PENTA = sc(0, 'major_pentatonic')
+  const A_BLUES = sc(9, 'blues')
+  const D_DORIAN = sc(2, 'dorian')
+  const C_LOCRIAN = sc(0, 'locrian')
+  const table: [Scale | null, number, number, number | null][] = [
+    [C_MAJOR, 60, 1, 62],
+    [C_MAJOR, 64, 1, 65],
+    [C_MAJOR, 71, 1, 72],
+    [C_MAJOR, 60, 7, 72],
+    [C_MAJOR, 60, -1, 59],
+    [C_MAJOR, 60, -7, 48],
+    [C_MAJOR, 60, 0, 60],
+    [E_MINOR, 64, 1, 66],
+    [E_MINOR, 66, 1, 67],
+    [E_MINOR, 71, -2, 67],
+    [D_DORIAN, 62, 2, 65],
+    [C_PENTA, 64, 1, 67],
+    [C_PENTA, 69, 1, 72],
+    [C_PENTA, 60, 5, 72],
+    [A_BLUES, 69, 1, 72],
+    [A_BLUES, 76, -6, 64],
+    [C_MAJOR, 61, 1, 63],
+    [C_MAJOR, 61, -1, 59],
+    [C_MAJOR, 66, 1, 68],
+    [C_MAJOR, 70, 2, 73],
+    [E_MINOR, 63, 1, 65],
+    [C_PENTA, 65, 1, 67],
+    [C_MAJOR, 126, -1, 124],
+    [C_LOCRIAN, 127, -1, 126],
+    [C_LOCRIAN, 127, 1, null],
+    [C_MAJOR, 127, 1, null],
+    [C_MAJOR, 0, -1, null],
+    [C_MAJOR, 60, 100, null],
+    [C_MAJOR, 60, -100, null],
+    [C_MAJOR, 1, -1, null],
+    [null, 60, 1, 61],
+    [null, 60, -60, 0],
+    [null, 127, 1, null],
+  ]
+  it.each(table)('%j: %i by %i gives %j', (scale, pitch, degrees, expected) => {
+    expect(stepDegrees(scale, pitch, degrees)).toBe(expected)
+  })
+  it('knows whether a pitch is in the scale', () => {
+    expect(inScale(C_MAJOR, 61)).toBe(false)
+    expect(inScale(C_MAJOR, 62)).toBe(true)
+    expect(inScale(null, 61)).toBe(true)
   })
 })

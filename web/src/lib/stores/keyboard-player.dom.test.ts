@@ -205,4 +205,48 @@ describe('the computer keyboard played from the shell (#361)', () => {
     keys.releaseAll()
     expect(sent.filter((c) => c.type === 'live.input_note_off')).toHaveLength(2)
   })
+
+  describe('the on-screen keys (#1103)', () => {
+    it('plays the selected track through the live commands and ends the note once, stamped with the gesture time', () => {
+      const { keys, sent, stamps } = setup()
+      keys.pressScreenKey(62, 10)
+      keys.pressScreenKey(62, 11)
+      keys.releaseScreenKey(62, 20)
+      keys.releaseScreenKey(62, 21)
+      expect(sent).toEqual([
+        { type: 'live.input_note_on', note: 62, velocity: 100 },
+        { type: 'live.input_note_off', note: 62 },
+      ])
+      expect(stamps).toEqual([10, 20])
+    })
+
+    it('plays nothing without the audio engine, nor without a MIDI track or an armed one, and ends nothing it did not start', () => {
+      const stopped = setup({ started: false })
+      stopped.keys.pressScreenKey(60)
+      stopped.keys.releaseScreenKey(60)
+      expect(stopped.sent).toEqual([])
+      const audio = setup({ selected: null })
+      audio.keys.pressScreenKey(60)
+      expect(audio.sent).toEqual([])
+      // An armed track alone is enough, as for the computer keyboard.
+      const armed = setup({ selected: null, armed: ['t1'] })
+      armed.project.tracks.push(entry('t1', midi('faulk.osc_synth')))
+      armed.keys.pressScreenKey(60)
+      expect(armed.sent).toEqual([{ type: 'live.input_note_on', note: 60, velocity: 100 }])
+    })
+
+    it('holds several keys at once and keeps the computer keyboard`s notes apart', () => {
+      const { keys, sent } = setup()
+      keys.keyDown(key('KeyA'))
+      keys.pressScreenKey(64)
+      keys.releaseScreenKey(64)
+      keys.keyUp(key('KeyA'))
+      expect(sent.map((c) => `${c.type} ${'note' in c ? c.note : ''}`)).toEqual([
+        'live.input_note_on 60',
+        'live.input_note_on 64',
+        'live.input_note_off 64',
+        'live.input_note_off 60',
+      ])
+    })
+  })
 })

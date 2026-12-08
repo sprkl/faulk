@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Clip, Track } from '../../lib/generated/protocol'
+import type { Clip, Placement, Track } from '../../lib/generated/protocol'
 import type { TrackEntry } from '../../lib/project/tracks'
 import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, SNAP_SETTINGS, snapIn } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
@@ -22,12 +22,20 @@ import {
   copyBlocked,
   landingOn,
   repeatCovers,
+  pasteShift,
+  pasteBlocker,
+  pasteFits,
+  boardOf,
+  boardBlocks,
+  stillPlays,
+  withRowsNow,
   playsAt,
   resizeTo,
   resized,
   rowAt,
   passesOf,
   passCount,
+  lastPassCut,
   followsPlacement,
   markerJump,
   openingView,
@@ -37,6 +45,8 @@ import {
   clipPosition,
   splittable,
   audioPasses,
+  audioPassCount,
+  audioLastPassCut,
   songEndOf,
   type Block,
 } from './arrangement'
@@ -133,6 +143,36 @@ describe('audio blocks (AU-6)', () => {
     expect(passes[0]).toEqual({ at: 0, from: 2205, frames: 2205 })
     expect(passes[1]).toEqual({ at: 2205, from: 0, frames: 4410 })
     expect(passes.reduce((n, p) => n + p.frames, 0)).toBe(22050)
+  })
+
+  it('counts the passes of an audio clip through its loop without walking them (#1085)', () => {
+    const [plain] = blocksOf([audioEntry()], 120)
+    expect(audioPassCount(plain!.audio!)).toBe(1)
+    const [looped] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    // The same read as above: 2 205 frames, then four whole loops, then 2 205 of a fifth.
+    expect(audioPassCount(looped!.audio!)).toBe(audioPasses(looped!.audio!).length)
+    expect(audioPassCount(looped!.audio!)).toBe(6)
+    // A placement that ends inside the loop's first pass plays no more than one.
+    expect(audioPassCount({ ...looped!.audio!, frames: 1000 })).toBe(1)
+    // A very long placement of a short loop is counted, not capped at the walk's limit.
+    expect(audioPassCount({ ...looped!.audio!, frames: 2205 + 4410 * 1000 })).toBe(1001)
+  })
+
+  it('says when the last loop pass of an audio clip stops short, as for a MIDI clip (#1105)', () => {
+    const [looped] = blocksOf([audioEntry({ start: 0, end: 4410 })], 120)
+    const from0 = { ...looped!.audio!, offset: 0 }
+    // Three whole passes: no part of one more.
+    expect(audioPassCount({ ...from0, frames: 4410 * 3 })).toBe(3)
+    expect(audioLastPassCut({ ...from0, frames: 4410 * 3 })).toBe(false)
+    // Three passes and a bit: cut.
+    expect(audioPassCount({ ...from0, frames: 4410 * 3 + 100 })).toBe(4)
+    expect(audioLastPassCut({ ...from0, frames: 4410 * 3 + 100 })).toBe(true)
+    // One pass and a bit.
+    expect(audioLastPassCut({ ...from0, frames: 4410 + 100 })).toBe(true)
+    // A single pass, a clip with no loop, and a first pass that itself starts inside the loop are never "then part of it again".
+    expect(audioLastPassCut({ ...from0, frames: 1000 })).toBe(false)
+    expect(audioLastPassCut(blocksOf([audioEntry()], 120)[0]!.audio!)).toBe(false)
+    expect(audioLastPassCut(looped!.audio!)).toBe(false)
   })
 
   it('stops an edge at the clip: the end at its last frame, the start at its first', () => {
@@ -443,6 +483,12 @@ describe('split', () => {
     expect(passCount(late)).toBe(3)
   })
 
+  it('says when the last pass is cut short (#1105)', () => {
+    expect(lastPassCut(short)).toBe(false)
+    expect(lastPassCut({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toBe(true)
+    expect(lastPassCut({ ...short, end: 100, length: 100 })).toBe(false)
+  })
+
   it('knows which clips follow the length of their placement (#898)', () => {
     const empty = { ...short, notes: [], looping: null, offset: 0, uses: 1, audio: null }
     expect(followsPlacement(empty)).toBe(true)
@@ -633,6 +679,97 @@ describe('moves and copies that never replace a clip (#805)', () => {
     expect(landingOn([a, b], 100, [a, b])).toBeNull()
     // Touching is not landing on.
     expect(landingOn([a], 0, [a, b])).toBeNull()
+  })
+
+  it('puts the highest source track on the target row and keeps the gap of the others (#1094)', () => {
+    const tracks = [
+      { id: 't0', midi: true },
+      { id: 't1', midi: true },
+      { id: 'a2', midi: false },
+      { id: 't3', midi: true },
+    ]
+    const [x, y] = [box('x', 0, 0, 100), box('y', 1, 0, 100)]
+    expect(pasteShift([x, y], null, tracks)).toEqual({ shift: 0 })
+    expect(pasteShift([y, x], 0, tracks)).toEqual({ shift: 0 })
+    // x goes to t1, y to the audio track: refused, naming it.
+    expect(pasteShift([x, y], 1, tracks)).toEqual({ refused: 'incompatible', track: 'a2' })
+    // Falls off the list of tracks.
+    expect(pasteShift([x, y], 3, tracks)).toEqual({ refused: 'edge' })
+    expect(pasteShift([x], 3, tracks)).toEqual({ shift: 3 })
+    expect(pasteShift([box('s', 2, 0, 50, true)], 2, tracks)).toEqual({ shift: 0 })
+  })
+
+  it('names the earliest clip a paste would land on, the copied clips included (#1094)', () => {
+    const [a, b] = [box('a', 0, 100, 200), box('b', 0, 300, 400)]
+    const other = box('o', 1, 1000, 1100)
+    // a and b land 900 ticks later, from tick 1000: on `o` when one row down.
+    expect(pasteBlocker([a, b], 1000, 1, [a, b, other])?.id).toBe('o')
+    expect(pasteBlocker([a, b], 1000, 0, [a, b, other])).toBeNull()
+    // On the sources themselves: pasting where they are.
+    expect(pasteBlocker([a], 100, 0, [a, b])?.id).toBe('a')
+    // Touching is not landing on.
+    expect(pasteBlocker([a], 200, 0, [a, b])).toBeNull()
+    expect(pasteBlocker([], 0, 0, [a])).toBeNull()
+  })
+
+  it('copies the placements and their clips as they are, then pastes them from that copy whatever happens to the sources (#1157)', () => {
+    const tracks = Object.fromEntries(entries.map((e) => [e.id, e.track]))
+    const board = boardOf([get('q1'), get('p1'), get('p2')], tracks)
+    // Rows from the highest copied track; one clip per distinct clip.
+    expect(board.placements.map((c) => [c.track, c.row, c.placement.start])).toEqual([
+      ['t1', 1, 960],
+      ['t0', 0, 0],
+      ['t0', 0, 3840],
+    ])
+    expect(board.clips.map((c) => c.id)).toEqual(['c', 'a'])
+    // A deep copy: lengthening the source afterwards leaves the board as it was.
+    const live = tracks.t0!.placements.p1 as { span: { ticks: { length: number } } }
+    const was = live.span.ticks.length
+    live.span.ticks.length = 99_999
+    expect((board.placements[1]!.placement.span as { ticks: { length: number } }).ticks.length).toBe(was)
+    live.span.ticks.length = was
+    // Blocks of the board: copied rows and spans, in the board's order.
+    expect(boardBlocks(board).map((b) => [b.row, b.start, b.end, b.track])).toEqual([
+      [1, 960, 2880, 't1'],
+      [0, 0, 3840, 't0'],
+      [0, 3840, 7680, 't0'],
+    ])
+    // A placement the project no longer holds is not copied.
+    expect(boardOf([{ ...get('p1'), id: 'gone' }], tracks).placements).toEqual([])
+  })
+
+  it('takes the rows of a paste from the order of the tracks now while every copied track exists (#1157)', () => {
+    const tracks = Object.fromEntries(entries.map((e) => [e.id, e.track]))
+    const board = boardOf([get('p1'), get('q1')], tracks)
+    expect(board.placements.map((c) => c.row)).toEqual([0, 1])
+    // t1 moved above t0, with a track between them: the copies follow their tracks.
+    expect(withRowsNow(board, ['t1', 'x', 't0']).placements.map((c) => c.row)).toEqual([2, 0])
+    // t0 is gone: the gaps of the copy stay.
+    expect(withRowsNow(board, ['t1', 'x']).placements.map((c) => c.row)).toEqual([0, 1])
+    // The board itself is left as it was.
+    expect(board.placements.map((c) => c.row)).toEqual([0, 1])
+  })
+
+  it('tells whether a clip as it is now still plays a copied placement, for a linked paste (#1157)', () => {
+    const copied = place('a', 0, 960, 500) as Placement
+    expect(stillPlays(copied, midi(3840))).toBe(true)
+    expect(stillPlays(copied, midi(400))).toBe(false)
+    const audio = (frames: number, looping: { start: number; end: number } | null = null) =>
+      ({ name: '', content: { audio: { frames, looping, start: 0, gain_db: 0, media: {} } } }) as unknown as Clip
+    const frames = { clip: 'a', start: 0, span: { frames: { length: 1000, offset: 100 } } } as Placement
+    expect(stillPlays(frames, audio(1100))).toBe(true)
+    expect(stillPlays(frames, audio(1000))).toBe(false)
+    expect(stillPlays(frames, audio(1000, { start: 0, end: 500 }))).toBe(true)
+    expect(stillPlays(frames, audio(100, { start: 0, end: 50 }))).toBe(false)
+    // The other kind never plays it.
+    expect(stillPlays(copied, audio(10_000))).toBe(false)
+    expect(stillPlays(frames, midi())).toBe(false)
+  })
+
+  it('refuses a paste that would end past the last tick (#1094)', () => {
+    const a = box('a', 0, 100, 200)
+    expect(pasteFits([a], MAX_TICK - 100)).toBe(true)
+    expect(pasteFits([a], MAX_TICK - 99)).toBe(false)
   })
 
   it('names the first clip a repeat up to a tick would cover (#805)', () => {

@@ -5,7 +5,7 @@
    * dialog like the engine's: the page behind is inert, the focus stays inside, Escape closes it and the
    * focus goes back to what opened it. It writes nothing: it only reads.
    */
-  import { chordText, isMac, keyLabel, SHORTCUT_GROUPS } from '../../lib/shortcuts'
+  import { chordLabels, chordText, isMac, SHORTCUT_GROUPS } from '../../lib/shortcuts'
   import { useStores } from '../../lib/stores'
 
   const { ui } = useStores()
@@ -71,7 +71,7 @@
                     {#if i > 0}<span class="or" aria-hidden="true">/</span>{/if}
                     <span class="sr-only">{i > 0 ? t('shortcut.or') : ''} {chordText(chord, mac, ui.keyLayout)}</span>
                     <span class="chord" aria-hidden="true">
-                      {#each chord as token, k (k)}<kbd>{keyLabel(token, mac, ui.keyLayout)}</kbd>{/each}
+                      {#each chordLabels(chord, mac, ui.keyLayout) as label, k (k)}<kbd>{label}</kbd>{/each}
                     </span>
                   {/each}
                 </span>
@@ -84,6 +84,7 @@
     <section aria-labelledby="shortcut-group-mouse">
       <h3 id="shortcut-group-mouse">{t('shortcut.group.mouse')}</h3>
       <p class="mouse">{t('arrangement.help')}</p>
+      <p class="mouse">{t('why.help')}</p>
     </section>
   </div>
 </dialog>
