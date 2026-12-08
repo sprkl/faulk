@@ -23,7 +23,9 @@
   import { runGesture } from '../../lib/palette-gestures'
   import { LOOP_BOUND_REF, playheadFields, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
   import { closedChoices, isListIndex, OTHER } from '../../lib/palette-choices'
-  import { DEVICES } from '../../lib/generated/protocol'
+  import { DEVICES, type Project } from '../../lib/generated/protocol'
+  import { sortedTracks } from '../../lib/project/tracks'
+  import { boardOf, type Block } from '../arrangement/arrangement'
   import { commandShortcutText, labelShortcutText } from '../../lib/shortcuts'
   import { tick } from 'svelte'
   import type { MessageKey } from '../../lib/i18n'
@@ -66,6 +68,15 @@
     if (!clip || !project.view) return null
     return { ...clip, name: poolNames(poolOf(project.view.project, clip.track), t('clips.audio'))[clip.id] ?? clip.name }
   })
+  /** The selected placements as `arrangement.paste` takes them (#1157): each as it is, with its track and row, and its clip's content. */
+  function copyOfPicked(p: Project, picked: readonly { id: string }[]) {
+    const order = sortedTracks(p)
+    const owned = picked.flatMap((x) => {
+      const entry = order.find((e) => e.track.placements[x.id])
+      return entry ? [{ id: x.id, track: entry.id, row: entry.index } as Block] : []
+    })
+    return owned.length > 0 ? boardOf(owned, p.tracks) : null
+  }
   /** What fills the forms in: the selected track, the open clip, the selected clips and notes, the track's devices, current values. */
   const context = $derived.by<PaletteContext>(() => {
     const view = project.view
@@ -114,6 +125,7 @@
       markers,
       lanes,
       placements,
+      copy: view ? copyOfPicked(view.project, placements) : null,
       notes: ui.rollSelection.notes,
       devices,
       signature: project.view?.project.meter ?? signature,

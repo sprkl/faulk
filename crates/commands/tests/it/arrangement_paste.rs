@@ -3,9 +3,9 @@
 //! clip in the way named; the exact undo.
 
 use crate::arrangement_examples;
-use ::project::{PlacementId, Span, Tick, TrackId};
+use ::project::{ClipContent, PlacementId, Span, Tick, TrackId};
 use arrangement_examples::{ArFx, a, fx, with_second_track};
-use commands::arrangement::{self, IfOccupied};
+use commands::arrangement::{self, CopiedClip, CopiedPlacement, IfOccupied};
 use commands::testing::check_refusal;
 use commands::{CommandError, Output, State, Undo, run};
 
@@ -21,15 +21,72 @@ fn fresh_context() -> commands::Context {
     )
 }
 
-fn paste(
-    placements: &[&PlacementId],
+/// What the page puts on its board when it copies placements (#1157): each placement as it
+/// is, its track and its row among the copied tracks, and the content of their clips.
+#[derive(Clone, Debug)]
+struct Board {
+    placements: Vec<CopiedPlacement>,
+    clips: Vec<CopiedClip>,
+}
+
+fn copy(state: &State, ids: &[&PlacementId]) -> Board {
+    let order: Vec<TrackId> = state
+        .project
+        .tracks_in_order()
+        .into_iter()
+        .map(|(id, _)| id.clone())
+        .collect();
+    let found: Vec<(TrackId, usize, ::project::Placement)> = ids
+        .iter()
+        .map(|id| {
+            let (track, t) = state
+                .project
+                .tracks
+                .iter()
+                .find(|(_, t)| t.placements.contains_key(*id))
+                .expect("a placement of the project");
+            let row = order.iter().position(|x| x == track).unwrap();
+            (track.clone(), row, t.placements[*id].clone())
+        })
+        .collect();
+    let low = found.iter().map(|(_, r, _)| *r).min().unwrap_or(0);
+    let mut clips: Vec<CopiedClip> = Vec::new();
+    for (track, _, p) in &found {
+        if !clips.iter().any(|c| c.id == p.clip) {
+            clips.push(CopiedClip {
+                id: p.clip.clone(),
+                clip: state.project.tracks[track].clips[&p.clip].clone(),
+            });
+        }
+    }
+    Board {
+        placements: found
+            .into_iter()
+            .map(|(track, row, placement)| CopiedPlacement {
+                track,
+                row: u32::try_from(row - low).unwrap(),
+                placement,
+            })
+            .collect(),
+        clips,
+    }
+}
+
+/// The paste of a board.
+fn paste_board(
+    board: &Board,
     at: i64,
     track: Option<&TrackId>,
     linked: bool,
     if_occupied: IfOccupied,
 ) -> arrangement::Command {
     arrangement::Command::Paste {
-        placements: placements.iter().map(|p| (*p).clone()).collect(),
+        placements: board.placements.clone(),
+        clips: if linked {
+            Vec::new()
+        } else {
+            board.clips.clone()
+        },
         at: Tick(at),
         track: track.cloned(),
         linked,
@@ -37,7 +94,56 @@ fn paste(
     }
 }
 
-fn pasted(state: &mut State, command: arrangement::Command) -> arrangement::Output {
+/// A copy of `placements` made right before the paste (the board of #1094's tests).
+#[derive(Clone, Debug)]
+struct Paste {
+    ids: Vec<PlacementId>,
+    at: i64,
+    track: Option<TrackId>,
+    linked: bool,
+    if_occupied: IfOccupied,
+}
+
+fn paste(
+    placements: &[&PlacementId],
+    at: i64,
+    track: Option<&TrackId>,
+    linked: bool,
+    if_occupied: IfOccupied,
+) -> Paste {
+    Paste {
+        ids: placements.iter().map(|p| (*p).clone()).collect(),
+        at,
+        track: track.cloned(),
+        linked,
+        if_occupied,
+    }
+}
+
+/// A command, or a paste copied from the state it runs on.
+trait On {
+    fn on(self, state: &State) -> arrangement::Command;
+}
+impl On for arrangement::Command {
+    fn on(self, _: &State) -> arrangement::Command {
+        self
+    }
+}
+impl On for Paste {
+    fn on(self, state: &State) -> arrangement::Command {
+        let ids: Vec<&PlacementId> = self.ids.iter().collect();
+        paste_board(
+            &copy(state, &ids),
+            self.at,
+            self.track.as_ref(),
+            self.linked,
+            self.if_occupied,
+        )
+    }
+}
+
+fn pasted(state: &mut State, command: impl On) -> arrangement::Output {
+    let command = command.on(state);
     let outcome = run(&a(command), state, &mut fresh_context()).unwrap();
     state.project.validate().expect("the project stays valid");
     let Output::Arrangement(output) = outcome.output else {
@@ -46,8 +152,8 @@ fn pasted(state: &mut State, command: arrangement::Command) -> arrangement::Outp
     output
 }
 
-fn refused(state: &State, command: arrangement::Command) -> CommandError {
-    check_refusal(&a(command), state, &fresh_context()).unwrap()
+fn refused(state: &State, command: impl On) -> CommandError {
+    check_refusal(&a(command.on(state)), state, &fresh_context()).unwrap()
 }
 
 /// The first placement of the second track (the copy of `a`), and the rest of its state.
@@ -176,7 +282,7 @@ fn several_tracks_keep_their_gap_and_land_on_the_chosen_track() {
             IfOccupied::Replace,
         );
         let mut now = state.clone();
-        match run(&a(command), &mut now, &mut fresh_context()) {
+        match run(&a(command.on(&state)), &mut now, &mut fresh_context()) {
             Ok(_) => {
                 done += 1;
                 let shift = row(target) as i64 - row(&f.track) as i64;
@@ -350,7 +456,7 @@ fn undo_gives_back_the_carved_placements_and_removes_the_copies_exactly() {
     ] {
         let mut now = state.clone();
         let mut ctx = fresh_context();
-        let outcome = run(&a(command.clone()), &mut now, &mut ctx).unwrap();
+        let outcome = run(&a(command.clone().on(&state)), &mut now, &mut ctx).unwrap();
         assert_ne!(now.project, state.project, "{command:?}");
         let Undo::Inverse(inverse) = outcome.undo else {
             panic!("no inverse")
@@ -370,10 +476,6 @@ fn the_list_the_tick_and_the_timeline_are_checked() {
     let f = fx();
     for (command, field) in [
         (paste(&[], 0, None, false, IfOccupied::Refuse), "placements"),
-        (
-            paste(&[&f.a, &f.a], 0, None, false, IfOccupied::Refuse),
-            "placements",
-        ),
         (paste(&[&f.a], -1, None, false, IfOccupied::Refuse), "at"),
         (
             paste(&[&f.a], (1 << 40) - 10, None, false, IfOccupied::Refuse),
@@ -386,12 +488,524 @@ fn the_list_the_tick_and_the_timeline_are_checked() {
             "{command:?}: {error:?}"
         );
     }
-    let unknown = PlacementId::generate(&mut ::project::IdGenerator::new(1, 7));
+}
+
+// --- #1157: the board holds what was copied ------------------------------------------------
+
+fn track_mut<'a>(state: &'a mut State, id: &TrackId) -> &'a mut ::project::Track {
+    state.project.tracks.get_mut(id).unwrap()
+}
+
+fn midi_length(clip: &::project::Clip) -> i64 {
+    match &clip.content {
+        ClipContent::Midi { length, .. } => length.get(),
+        ClipContent::Audio { .. } => panic!("a MIDI clip"),
+    }
+}
+
+fn the_copy<'a>(
+    state: &'a State,
+    track: &TrackId,
+    out: &arrangement::Output,
+) -> &'a ::project::Placement {
+    let arrangement::Output::Paste { placements, .. } = out else {
+        panic!("not a paste")
+    };
+    &state.project.tracks[track].placements[&placements[0]]
+}
+
+#[test]
+fn a_source_lengthened_after_the_copy_pastes_as_it_was_copied() {
+    let f = fx();
+    let board = copy(&f.state, &[&f.a]);
+    let copied_span = f.state.project.tracks[&f.track].placements[&f.a].span;
+    let mut state = f.state.clone();
+    // The placement now runs twice as long, and its clip too.
+    let track = track_mut(&mut state, &f.track);
+    track.placements.get_mut(&f.a).unwrap().span = Span::Ticks {
+        length: Tick(7_680),
+        offset: Tick(0),
+    };
+    if let ClipContent::Midi { length, .. } = &mut track.clips.get_mut(&f.looped).unwrap().content {
+        *length = Tick(7_680);
+    }
+    state.project.validate().unwrap();
+    for linked in [false, true] {
+        let mut now = state.clone();
+        let out = pasted(
+            &mut now,
+            paste_board(&board, 20_000, None, linked, IfOccupied::Refuse),
+        );
+        let pasted_one = the_copy(&now, &f.track, &out);
+        assert_eq!(pasted_one.span, copied_span, "linked: {linked}");
+        assert_eq!(pasted_one.start, Tick(20_000));
+        let clip = &now.project.tracks[&f.track].clips[&pasted_one.clip];
+        // An independent copy has the clip as it was copied; a linked one plays the live clip.
+        assert_eq!(midi_length(clip), if linked { 7_680 } else { 3_840 });
+    }
+}
+
+#[test]
+fn a_source_shortened_after_the_copy_pastes_its_copied_content() {
+    let f = fx();
+    // C plays the straight clip from its tick 480.
+    let board = copy(&f.state, &[&f.c]);
+    let copied = f.state.project.tracks[&f.track].clips[&f.straight].clone();
+    let mut state = f.state.clone();
+    let track = track_mut(&mut state, &f.track);
+    if let ClipContent::Midi { length, notes, .. } =
+        &mut track.clips.get_mut(&f.straight).unwrap().content
+    {
+        *length = Tick(400);
+        notes.retain(|n| n.start.get() + n.length.get() <= 400);
+    }
+    track.placements.get_mut(&f.c).unwrap().span = Span::Ticks {
+        length: Tick(400),
+        offset: Tick(0),
+    };
+    state.project.validate().unwrap();
+    // Independent: the copied clip, whole.
+    let mut now = state.clone();
+    let out = pasted(
+        &mut now,
+        paste_board(&board, 20_000, None, false, IfOccupied::Refuse),
+    );
+    let pasted_one = the_copy(&now, &f.track, &out).clone();
+    assert_eq!(
+        pasted_one.span,
+        f.state.project.tracks[&f.track].placements[&f.c].span
+    );
+    let clip = &now.project.tracks[&f.track].clips[&pasted_one.clip];
+    assert_eq!(clip.content, copied.content);
+    assert_eq!(clip.name, copied.name);
+    // Linked: the live clip no longer holds the copied offset; refused, nothing changed, the
+    // reason given.
     let error = refused(
-        &f.state,
-        paste(&[&unknown], 0, None, false, IfOccupied::Refuse),
+        &state,
+        paste_board(&board, 20_000, None, true, IfOccupied::Refuse),
+    );
+    let CommandError::Invalid { field, message } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(field, "linked");
+    assert!(message.contains("independent"), "{message}");
+}
+
+#[test]
+fn a_source_moved_after_the_copy_pastes_from_the_copied_starts() {
+    let f = fx();
+    // A at 0, C at 7680.
+    let board = copy(&f.state, &[&f.a, &f.c]);
+    let mut state = f.state.clone();
+    track_mut(&mut state, &f.track)
+        .placements
+        .get_mut(&f.a)
+        .unwrap()
+        .start = Tick(30_000);
+    state.project.validate().unwrap();
+    let arrangement::Output::Paste { placements, .. } = pasted(
+        &mut state,
+        paste_board(&board, 50_000, None, false, IfOccupied::Refuse),
+    ) else {
+        panic!()
+    };
+    let track = &state.project.tracks[&f.track];
+    assert_eq!(track.placements[&placements[0]].start, Tick(50_000));
+    assert_eq!(track.placements[&placements[1]].start, Tick(57_680));
+}
+
+#[test]
+fn a_deleted_placement_still_pastes_independent_and_linked() {
+    let f = fx();
+    let board = copy(&f.state, &[&f.a]);
+    let mut state = f.state.clone();
+    // The cut of the page: copied, then `arrangement.delete` (its clip stays in the pool).
+    pasted(
+        &mut state,
+        arrangement::Command::Delete {
+            placements: vec![f.a.clone()],
+        },
+    );
+    for linked in [false, true] {
+        let mut now = state.clone();
+        let out = pasted(
+            &mut now,
+            paste_board(&board, 20_000, None, linked, IfOccupied::Refuse),
+        );
+        let p = the_copy(&now, &f.track, &out);
+        assert_eq!(p.start, Tick(20_000));
+        assert_eq!(p.clip == f.looped, linked, "linked: {linked}");
+    }
+}
+
+#[test]
+fn a_deleted_clip_pastes_an_independent_copy_and_refuses_a_linked_one() {
+    let f = fx();
+    let board = copy(&f.state, &[&f.c]);
+    let copied = f.state.project.tracks[&f.track].clips[&f.straight].clone();
+    let mut state = f.state.clone();
+    commands::run(
+        &commands::Command::Clip(commands::clip::Command::Delete {
+            clip: f.straight.clone(),
+        }),
+        &mut state,
+        &mut fresh_context(),
+    )
+    .unwrap();
+    let mut now = state.clone();
+    let out = pasted(
+        &mut now,
+        paste_board(&board, 20_000, None, false, IfOccupied::Refuse),
+    );
+    let p = the_copy(&now, &f.track, &out);
+    assert_eq!(
+        now.project.tracks[&f.track].clips[&p.clip].content,
+        copied.content
+    );
+    let error = refused(
+        &state,
+        paste_board(&board, 20_000, None, true, IfOccupied::Refuse),
+    );
+    let CommandError::Invalid { field, message } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(field, "linked");
+    assert!(message.contains("no longer exists"), "{message}");
+}
+
+#[test]
+fn a_deleted_audio_clip_pastes_an_independent_copy_of_the_same_file() {
+    let f = fx();
+    let mut state = f.state.clone();
+    let arrangement::Output::Place { placement, .. } = pasted(
+        &mut state,
+        arrangement::Command::Place {
+            clip: f.audio_clip.clone(),
+            start: Tick(0),
+            length: None,
+            offset: None,
+            if_occupied: IfOccupied::Replace,
+            copy: false,
+        },
+    ) else {
+        panic!()
+    };
+    let board = copy(&state, &[&placement]);
+    let copied = state.project.tracks[&f.audio_track].clips[&f.audio_clip].clone();
+    commands::run(
+        &commands::Command::Clip(commands::clip::Command::Delete {
+            clip: f.audio_clip.clone(),
+        }),
+        &mut state,
+        &mut fresh_context(),
+    )
+    .unwrap();
+    let out = pasted(
+        &mut state,
+        paste_board(&board, 40_000, None, false, IfOccupied::Refuse),
+    );
+    let p = the_copy(&state, &f.audio_track, &out);
+    assert!(matches!(p.span, Span::Frames { .. }));
+    assert_eq!(
+        state.project.tracks[&f.audio_track].clips[&p.clip].content,
+        copied.content
+    );
+}
+
+#[test]
+fn a_deleted_or_moved_track_leaves_the_rows_of_the_copy() {
+    let (f, state, second, first_of_second) = two_tracks();
+    let board = copy(&state, &[&f.a, &first_of_second]);
+    let order = |s: &State| -> Vec<TrackId> {
+        s.project
+            .tracks_in_order()
+            .into_iter()
+            .map(|(id, _)| id.clone())
+            .collect()
+    };
+    // When copied, the audio track sat between the two MIDI tracks: the copy spans three rows.
+    let rows = order(&state);
+    assert_eq!(
+        rows,
+        vec![f.track.clone(), f.audio_track.clone(), second.clone()]
+    );
+    assert_eq!(
+        board.placements.iter().map(|p| p.row).collect::<Vec<_>>(),
+        vec![0, 2]
+    );
+    // The audio track goes: the gaps of the copy stay those it was copied with, so from the
+    // first track the lower copy falls off the list; each copy still goes back to its own
+    // track, independent or linked.
+    let mut moved = state.clone();
+    moved.project.tracks.remove(&f.audio_track);
+    assert_eq!(order(&moved), vec![f.track.clone(), second.clone()]);
+    for linked in [false, true] {
+        let error = refused(
+            &moved,
+            paste_board(&board, 30_000, Some(&f.track), linked, IfOccupied::Refuse),
+        );
+        assert!(
+            matches!(error, CommandError::Invalid { ref field, .. } if field == "track"),
+            "{error:?}"
+        );
+        let mut now = moved.clone();
+        pasted(
+            &mut now,
+            paste_board(&board, 30_000, None, linked, IfOccupied::Refuse),
+        );
+        assert!(starts(&now, &f.track).contains(&30_000));
+        assert!(starts(&now, &second).contains(&30_000));
+    }
+    // A linked copy named onto another track than its own is refused.
+    let error = refused(
+        &state,
+        paste_board(
+            &copy(&state, &[&f.a]),
+            30_000,
+            Some(&second),
+            true,
+            IfOccupied::Refuse,
+        ),
+    );
+    assert!(
+        matches!(error, CommandError::Invalid { ref field, .. } if field == "linked"),
+        "{error:?}"
+    );
+    // The second track is gone: an independent copy of its placement still lands on a named
+    // track; without one, its own track is missing.
+    let only_second = copy(&state, &[&first_of_second]);
+    let mut gone = state.clone();
+    gone.project.tracks.remove(&second);
+    let mut now = gone.clone();
+    pasted(
+        &mut now,
+        paste_board(
+            &only_second,
+            30_000,
+            Some(&f.track),
+            false,
+            IfOccupied::Refuse,
+        ),
+    );
+    assert!(starts(&now, &f.track).contains(&30_000));
+    let error = refused(
+        &gone,
+        paste_board(&only_second, 30_000, None, false, IfOccupied::Refuse),
     );
     assert!(matches!(error, CommandError::NotFound { .. }), "{error:?}");
+}
+
+#[test]
+fn a_cut_then_a_paste_undo_back_to_the_start() {
+    let f = fx();
+    let start = f.state.clone();
+    let board = copy(&start, &[&f.a, &f.b]);
+    let mut state = start.clone();
+    let mut ctx = fresh_context();
+    let cut = run(
+        &a(arrangement::Command::Delete {
+            placements: vec![f.a.clone(), f.b.clone()],
+        }),
+        &mut state,
+        &mut ctx,
+    )
+    .unwrap();
+    let after_cut = state.clone();
+    let put = run(
+        &a(paste_board(&board, 20_000, None, false, IfOccupied::Refuse)),
+        &mut state,
+        &mut ctx,
+    )
+    .unwrap();
+    state.project.validate().unwrap();
+    let (Undo::Inverse(undo_put), Undo::Inverse(undo_cut)) = (put.undo, cut.undo) else {
+        panic!("no inverse")
+    };
+    undo_put.apply(&mut state, &mut ctx).unwrap();
+    assert_eq!(state.project, after_cut.project);
+    undo_cut.apply(&mut state, &mut ctx).unwrap();
+    assert_eq!(state.project, start.project);
+}
+
+#[test]
+fn a_board_that_breaks_a_rule_is_refused_and_changes_nothing() {
+    let f = fx();
+    let board = copy(&f.state, &[&f.a]);
+    let mut cases: Vec<(Board, &str)> = Vec::new();
+    // No content for the copied clip.
+    let mut b = board.clone();
+    b.clips.clear();
+    cases.push((b, "clips"));
+    // The same clip given twice.
+    let mut b = board.clone();
+    b.clips.push(b.clips[0].clone());
+    cases.push((b, "clips"));
+    // A clip whose notes and loop leave its length.
+    let mut b = board.clone();
+    if let ClipContent::Midi { length, .. } = &mut b.clips[0].clip.content {
+        *length = Tick(100);
+    }
+    b.placements[0].placement.span = Span::Ticks {
+        length: Tick(100),
+        offset: Tick(0),
+    };
+    cases.push((b, "clips[0]"));
+    // A span of frames for a MIDI clip.
+    let mut b = board.clone();
+    b.placements[0].placement.span = Span::Frames {
+        length: ::project::Frame::new(10),
+        offset: ::project::Frame::new(0),
+    };
+    cases.push((b, "placements[0]"));
+    // An offset past the clip.
+    let mut b = board.clone();
+    b.placements[0].placement.span = Span::Ticks {
+        length: Tick(960),
+        offset: Tick(5_000),
+    };
+    cases.push((b, "placements[0]"));
+    // A start off the timeline (no overflow on the way).
+    let mut b = board.clone();
+    b.placements[0].placement.start = Tick(i64::MIN);
+    cases.push((b, "placements[0]"));
+    // The same placement given twice: the copies would carve each other, in either mode.
+    let mut b = board.clone();
+    b.placements.push(b.placements[0].clone());
+    cases.push((b, "placements"));
+    for (b, field) in cases {
+        for if_occupied in [IfOccupied::Refuse, IfOccupied::Replace] {
+            let error = refused(&f.state, paste_board(&b, 20_000, None, false, if_occupied));
+            let CommandError::Invalid {
+                field: ref got,
+                ref message,
+            } = error
+            else {
+                panic!("{field}: {error:?}")
+            };
+            assert!(got.starts_with(field), "{field}: {error:?}");
+            // An independent paste is never told to paste an independent copy.
+            assert!(!message.contains("independent"), "{message}");
+        }
+    }
+}
+
+#[test]
+fn an_audio_board_is_checked_against_its_clip() {
+    let f = fx();
+    let mut state = f.state.clone();
+    let arrangement::Output::Place { placement, .. } = pasted(
+        &mut state,
+        arrangement::Command::Place {
+            clip: f.audio_clip.clone(),
+            start: Tick(0),
+            length: None,
+            offset: None,
+            if_occupied: IfOccupied::Replace,
+            copy: false,
+        },
+    ) else {
+        panic!()
+    };
+    let board = copy(&state, &[&placement]);
+    let frames_of = |b: &Board| match b.clips[0].clip.content {
+        ClipContent::Audio { frames, .. } => frames.get(),
+        ClipContent::Midi { .. } => panic!("audio"),
+    };
+    let clip_frames = frames_of(&board);
+    let span = |length: u64, offset: u64| Span::Frames {
+        length: ::project::Frame::new(length),
+        offset: ::project::Frame::new(offset),
+    };
+    let mut cases: Vec<(Board, &str)> = Vec::new();
+    // No frame played.
+    let mut b = board.clone();
+    b.placements[0].placement.span = span(0, 0);
+    cases.push((b, "placements[0]"));
+    // Past a clip without a loop.
+    let mut b = board.clone();
+    b.placements[0].placement.span = span(clip_frames, 1);
+    cases.push((b, "placements[0]"));
+    // Content whose range leaves its file.
+    let mut b = board.clone();
+    if let ClipContent::Audio { frames, media, .. } = &mut b.clips[0].clip.content {
+        *frames = ::project::Frame::new(media.frames.get() + 1);
+    }
+    cases.push((b, "clips[0]"));
+    // A gain `clip.audio.set_gain` would refuse.
+    let mut b = board.clone();
+    if let ClipContent::Audio { gain_db, .. } = &mut b.clips[0].clip.content {
+        *gain_db = 200.0;
+    }
+    cases.push((b, "clips[0].gain_db"));
+    for (b, field) in cases {
+        let error = refused(
+            &state,
+            paste_board(&b, 40_000, None, false, IfOccupied::Refuse),
+        );
+        assert!(
+            matches!(error, CommandError::Invalid { field: ref got, .. } if got.starts_with(field)),
+            "{field}: {error:?}"
+        );
+    }
+    // With a loop the copy may play past the clip's end, round the loop.
+    let mut b = board.clone();
+    if let ClipContent::Audio { looping, .. } = &mut b.clips[0].clip.content {
+        *looping = Some(::project::FrameLoop {
+            start: ::project::Frame::new(0),
+            end: ::project::Frame::new(clip_frames),
+        });
+    }
+    b.placements[0].placement.span = span(clip_frames * 2, 1);
+    let mut now = state.clone();
+    pasted(
+        &mut now,
+        paste_board(&b, 40_000, None, false, IfOccupied::Refuse),
+    );
+    // The live clip trimmed after the copy: a linked paste no longer fits, and says so.
+    let mut trimmed = state.clone();
+    let track = track_mut(&mut trimmed, &f.audio_track);
+    if let ClipContent::Audio { frames, .. } =
+        &mut track.clips.get_mut(&f.audio_clip).unwrap().content
+    {
+        *frames = ::project::Frame::new(clip_frames / 2);
+    }
+    track.placements.get_mut(&placement).unwrap().span = span(clip_frames / 2, 0);
+    trimmed.project.validate().unwrap();
+    let error = refused(
+        &trimmed,
+        paste_board(&board, 40_000, None, true, IfOccupied::Refuse),
+    );
+    let CommandError::Invalid { field, message } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(field, "linked");
+    assert!(message.contains("independent"), "{message}");
+}
+
+#[test]
+fn the_history_names_the_copied_clips_even_when_they_are_gone() {
+    let f = fx();
+    let board = copy(&f.state, &[&f.c]);
+    let name = f.state.project.tracks[&f.track].clips[&f.straight]
+        .name
+        .clone();
+    let mut state = f.state.clone();
+    commands::run(
+        &commands::Command::Clip(commands::clip::Command::Delete {
+            clip: f.straight.clone(),
+        }),
+        &mut state,
+        &mut fresh_context(),
+    )
+    .unwrap();
+    let subject = commands::describe::before(
+        &a(paste_board(&board, 20_000, None, false, IfOccupied::Refuse)),
+        &state.project,
+    )
+    .expect("a subject");
+    assert_eq!(subject.count, 1);
+    assert_eq!(subject.objects, vec![name]);
+    assert_eq!(subject.within.len() + subject.within_unnamed.len(), 1);
 }
 
 #[test]

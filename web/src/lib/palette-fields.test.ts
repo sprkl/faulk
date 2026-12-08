@@ -74,6 +74,18 @@ describe('the forms of the palette fill themselves from the selection (#926)', (
     expect(resolveFields(entry('clip.notes.transpose'), { ...empty, clip: 'C1' }).missing).toBe('notes')
   })
 
+  it('pastes the selected placements as they are, with their clips, not their identifiers (#1157)', () => {
+    expect(resolveFields(entry('arrangement.paste'), full).missing).toBe('placements')
+    const placement = { clip: 'C1', start: 0, span: { ticks: { length: 960, offset: 0 } } }
+    const clip = { name: 'A', color: null, slot: null, content: { midi: { length: 960, looping: null, notes: [] } } }
+    const copy = { placements: [{ track: 'T1', row: 0, placement }], clips: [{ id: 'C1', clip }] }
+    const { fields, missing } = resolveFields(entry('arrangement.paste'), { ...full, copy } as PaletteContext)
+    expect(missing).toBeNull()
+    const texts = Object.fromEntries(fields.map((f) => [f.field.name, f.text]))
+    const built = buildCommand(entry('arrangement.paste'), { ...texts, at: '3', linked: 'false' })
+    expect(built.ok && built.command).toMatchObject({ type: 'arrangement.paste', placements: copy.placements, clips: copy.clips })
+  })
+
   it('takes the placement, or the several placements, selected in the timeline', () => {
     expect(resolveFields(entry('arrangement.split'), full).fields.find((f) => f.field.name === 'placement')?.text).toBe('P1')
     const two = {
