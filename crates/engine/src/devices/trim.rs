@@ -7,8 +7,8 @@
 //! - **Free** (`mode` = free): `time`, 1 ms to 10 s.
 //! - **Synced** (`mode` = synced, the default): a duration of the transport's grid, in ticks,
 //!   `L = division × feel × gate / 100`. `division` is 1/64 to 1/2 of a whole note (`3840 /
-//!   n` ticks for 1/n) or 1, 2 or 4 bars (`k × ticks_per_bar` of the signature the block
-//!   sees); `feel` multiplies it by 1 (straight), 2/3 (triplet) or 3/2 (dotted); `gate` is 1
+//!   n` ticks for 1/n) or 1, 2 or 4 bars (`k × ticks_per_bar` of the signature in force at
+//!   the note's tick, after a time-signature change too, #997); `feel` multiplies it by 1 (straight), 2/3 (triplet) or 3/2 (dotted); `gate` is 1
 //!   to 200 %. The ticks become frames at the tempo of the block the note starts in: `frames =
 //!   L × sample_rate / ticks_per_second`. 1/8 at 120 BPM, gate 100 %: 480 ticks, 0.25 s.
 //!
@@ -72,7 +72,7 @@ use crate::device::{
     ParamDescriptor, Scale, Unit, VoiceId, clamp_tune_cents, event_frame,
 };
 use crate::msg::{DeviceKind, MsgError, ParamId, try_box};
-use crate::time::{PPQ, TimeSignature};
+use crate::time::{PPQ, Tick, TimeSignature};
 
 /// Ids of the parameters.
 pub const MODE: u32 = 0;
@@ -386,14 +386,30 @@ impl Trim {
         self.next_voice = next.min(VoiceId::MAX);
     }
 
-    /// The length, in frames, of a note of `key` and `tune_cents` starting in a block of
-    /// `ctx`.
-    pub fn length_frames(&self, ctx: &BlockCtx, key: u8, tune_cents: f32) -> u64 {
+    /// The length, in frames, of a note of `key` and `tune_cents` starting at frame `at` of a
+    /// block of `ctx`. A length in bars counts in the signature in force at the note's tick
+    /// (#997): the tick its frame holds while the transport plays (`draw::song_tick`, the
+    /// note's own tick for a clip note while a frame is shorter than a tick, so at 44.1 kHz
+    /// and above at any tempo), the playhead's while it is stopped.
+    pub fn length_frames(&self, ctx: &BlockCtx, at: usize, key: u8, tune_cents: f32) -> u64 {
         let rate = rate_of(ctx, self.sample_rate);
         let seconds = if self.mode == FREE {
             self.time
         } else {
-            let ticks = division_ticks(self.division, ctx.transport.signature) as f64
+            let transport = &ctx.transport;
+            let position = if transport.position_ticks.is_finite() {
+                transport.position_ticks
+            } else {
+                0.0
+            };
+            let tick = if transport.playing {
+                super::draw::song_tick(position, at, super::draw::ticks_per_frame(ctx))
+            } else {
+                // `as` saturates.
+                position.floor() as i64
+            };
+            let signature = transport.meter().signature_at(Tick(tick));
+            let ticks = division_ticks(self.division, signature) as f64
                 * feel_factor(self.feel)
                 * self.gate
                 / 100.0;
@@ -502,7 +518,7 @@ impl Trim {
             self.end_at(oldest, at, out);
         }
         let voice = self.fresh_voice();
-        let length = self.length_frames(ctx, key, tune_cents);
+        let length = self.length_frames(ctx, at, key, tune_cents);
         if let Some(v) = VoiceId::new(voice) {
             out.events_out.push(Event::NoteOn {
                 offset: offset(at),
