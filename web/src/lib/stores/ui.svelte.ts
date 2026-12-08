@@ -1,3 +1,4 @@
+import type { Snippet } from 'svelte'
 import type { Note } from '../generated/protocol'
 import { defaultLang, LANG_STORAGE_KEY, type Lang, type MessageKey, translate } from '../i18n/index'
 import type { MainViewId, PanelViewId } from '../../views/registry'
@@ -99,6 +100,11 @@ export class UiStore {
    * so the roll reports it and the panel's minimum grows by it, which keeps an octave of rows whatever the font. 0 when the roll is not shown.
    */
   rollToolbarExtra = $state(0)
+  /**
+   * What the view shown in the bottom panel puts in the panel's tab bar (#1102): the piano roll's zoom, which would otherwise wrap its
+   * toolbar onto another row and take it from the notes. Set by the view while it is shown, null otherwise.
+   */
+  panelTools = $state.raw<Snippet | null>(null)
   /** The bottom panel is folded to its tabs. */
   panelCollapsed = $state(read(COLLAPSED_KEY) === '1')
   /** The bottom panel takes all the room it may (session state, not kept): one key toggles it. */
@@ -137,6 +143,28 @@ export class UiStore {
     if (!ids.includes(g.id)) return null
     this.gesture = null
     return g.id
+  }
+  /**
+   * The device a chip of the mixer or of a track header asked the devices panel to show (#1104): one slot, the last request.
+   * The card of that device takes it when it mounts or when the request lands (`takeDeviceRequest`), scrolls to itself and takes the
+   * focus; a request no card took within `GESTURE_TTL_MS` (the device is gone, the panel never opened) is dropped, so that it
+   * cannot steal the focus later. Page state, not project state.
+   */
+  deviceRequest = $state.raw<{ device: string; at: number } | null>(null)
+  requestDevice(device: string) {
+    this.deviceRequest = { device, at: Date.now() }
+  }
+  /** Takes the pending request when it is for `device` and still fresh; another device's request is left for its card (a stale one is dropped). */
+  takeDeviceRequest(device: string, now: number = Date.now()): boolean {
+    const r = this.deviceRequest
+    if (!r) return false
+    if (now - r.at > GESTURE_TTL_MS) {
+      this.deviceRequest = null
+      return false
+    }
+    if (r.device !== device) return false
+    this.deviceRequest = null
+    return true
   }
   /** The clips selected in the arrangement (#926), published by the timeline for the command palette: a placement and the clip it plays. */
   pickedPlacements = $state.raw<readonly { id: string; clip: string }[]>([])

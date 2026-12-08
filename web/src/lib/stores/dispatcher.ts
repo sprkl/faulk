@@ -33,6 +33,7 @@ import type { AudioExport, ExportHost } from '../export/audio-export.svelte'
 import { browserCanAsk, importCommand, type AudioImport, type ImportPlacer } from '../audio/import/audio-import.svelte'
 import { audioNameOf } from '../audio/import/from-url'
 import { sortedTracks } from '../project/tracks'
+import { isLanesCommand } from '../lanes-view'
 import { isSetSnap } from '../snap'
 import { importAudioFileOutput, importAudioUrlOutput, isImportAudioFile, isImportAudioUrl, type ImportAudioFile, type ImportAudioUrl } from '../clip-commands'
 import { audioMediaOf } from '../audio/import/media'
@@ -1247,7 +1248,10 @@ export class Dispatcher {
     }
     // No engine (audio not started, or stopped after a refused stream): nothing to keep in step.
     // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194); the export's name neither (#1078).
-    if (!core || (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command) && !isSetExportRange(command))) {
+    if (
+      !core ||
+      (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command) && !isSetExportRange(command) && !isLanesCommand(command))
+    ) {
       return {
         status: 'unavailable',
         reason: core ? 'the page plays no engine: start audio in the page' : 'the page has no project yet: start audio in the page',

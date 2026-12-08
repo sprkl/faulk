@@ -20,6 +20,7 @@
     onend,
     live,
     named = true,
+    scope,
   }: {
     device: DeviceDescriptor
     param: ParamDescriptor
@@ -35,6 +36,12 @@
     live?: number
     /** Show a choice's name above it (#974). False where a legend beside it already names it (a Contour band's switch). */
     named?: boolean
+    /**
+     * The device's name, which the accessible name of the control takes (#1104) when another device of the same chain has a setting
+     * of the same label ("Lookahead" on the Compressor and the Ceiling): a reading that does not name its device is the same for both.
+     * The visible label does not change; undefined when the label is alone in the chain.
+     */
+    scope?: string
   } = $props()
 
   const { ui } = useStores()
@@ -52,6 +59,7 @@
 
   const key = $derived(labelKey(device, param.key))
   const label = $derived(deviceText(ui.lang, key) ?? param.key)
+  const accessible = $derived(scope ? ui.t('why.scoped', { label, device: scope }) : label)
   const hint = $derived(deviceText(ui.lang, `${key}.hint`) ?? param.description)
   // The knob's tooltip states what a bare number means when typed (#410).
   const base = $derived(baseUnit(param))
@@ -86,7 +94,7 @@
           data-testid="automated-glyph"><path d="M1 9 L4 4 L7 8 L11 2" /></svg
         >
       {/if}
-      <div role="radiogroup" aria-label={label} class="segmented">
+      <div role="radiogroup" aria-label={accessible} class="segmented">
         {#each choices(param) as choice (choice.value)}
           <button
             role="radio"
@@ -111,6 +119,7 @@
   <div data-testid="param-{param.key}">
     <Knob
       {label}
+      {scope}
       hint={knobHint}
       {automated}
       {onbegin}

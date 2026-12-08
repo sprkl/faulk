@@ -34,6 +34,27 @@ pub struct SessionState {
     /// takes the file for unreadable and uses the default session, as for every field added.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub folded: BTreeSet<TrackId>,
+    /// The owners whose automation lanes are open in the arrangement (#1114): what a producer
+    /// is working on. The screen's, so never in the project nor the history. Not written when
+    /// none is open, so that a build from before it reads the file; with one, that build takes
+    /// the file for unreadable and uses the default session, as for every field added. Read
+    /// leniently: a value that is not an owner (a later build's, a hand edit) is dropped, and the
+    /// rest of the session stays. A folded track keeps its entry for its unfolding.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeSet::is_empty",
+        deserialize_with = "lenient_owners"
+    )]
+    pub lanes_open: BTreeSet<LaneOwner>,
+    /// The owners whose lanes "fold all" closed the last time (#1114), which "reopen" opens
+    /// again. Written and read like [`lanes_open`](Self::lanes_open), and never an owner that
+    /// is open.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeSet::is_empty",
+        deserialize_with = "lenient_owners"
+    )]
+    pub lanes_closed: BTreeSet<LaneOwner>,
     /// The snapping of each view that draws in time (#194): the screen's, so never in the
     /// project nor the history. Not written at its default, so that a build from before it
     /// reads the file; with another value that build uses the default session, as for every
@@ -89,6 +110,28 @@ pub struct SessionState {
     /// to the music. A session saved before recording existed has the defaults.
     #[serde(default)]
     pub record: RecordSettings,
+}
+
+/// Whose automation lanes the arrangement shows: a track's, or the master's.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum LaneOwner {
+    /// The master bus.
+    Master,
+    /// A track.
+    Track(TrackId),
+}
+
+/// The lane owners read from a session file: each value that is not an owner is dropped.
+fn lenient_owners<'de, D: serde::Deserializer<'de>>(d: D) -> Result<BTreeSet<LaneOwner>, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    let Some(list) = value.as_array() else {
+        return Ok(BTreeSet::new());
+    };
+    Ok(list
+        .iter()
+        .filter_map(|v| LaneOwner::deserialize(v).ok())
+        .collect())
 }
 
 /// How a gesture on a timeline snaps, in the arrangement or the piano roll.
@@ -303,12 +346,25 @@ impl SessionState {
     /// against a project edited elsewhere, or a track deleted). Returns whether anything
     /// was dropped.
     pub fn forget_missing_tracks(&mut self, project: &Project) -> bool {
-        let held = |s: &Self| s.solo.len() + s.armed.len() + s.monitor.len() + s.folded.len();
+        let held = |s: &Self| {
+            s.solo.len()
+                + s.armed.len()
+                + s.monitor.len()
+                + s.folded.len()
+                + s.lanes_open.len()
+                + s.lanes_closed.len()
+        };
         let before = held(self);
         self.solo.retain(|t| project.tracks.contains_key(t));
         self.armed.retain(|t| project.tracks.contains_key(t));
         self.monitor.retain(|t| project.tracks.contains_key(t));
         self.folded.retain(|t| project.tracks.contains_key(t));
+        let known = |o: &LaneOwner| match o {
+            LaneOwner::Master => true,
+            LaneOwner::Track(t) => project.tracks.contains_key(t),
+        };
+        self.lanes_open.retain(known);
+        self.lanes_closed.retain(known);
         let mut changed = held(self) != before;
         if self
             .selected_track

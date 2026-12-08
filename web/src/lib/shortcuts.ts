@@ -32,6 +32,7 @@ export const SHORTCUT_SCOPES = [
   'timeline.ruler',
   'timeline.view',
   'timeline.marker',
+  'timeline.signature',
   'timeline.lane',
   'timeline.point',
   'pianoRoll.note',
@@ -117,6 +118,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.typing', chords: [['`'], ['²']], covers: [TYPING_TOGGLE_CODE] },
       { label: 'shortcut.notes', chords: [], params: (layout) => ({ notes: noteKeysText(layout) }), layoutNote: true },
       { label: 'shortcut.octave', chords: [[OCTAVE_DOWN_CODE], [OCTAVE_UP_CODE]] },
+      { label: 'shortcut.pianoKeys', chords: [] },
     ],
   },
   {
@@ -165,6 +167,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.clipEnds', chords: [['Home'], ['End']] },
       { label: 'shortcut.clipOpen', chords: [['Enter']], covers: ['Enter'] },
       { label: 'shortcut.clipCopy', chords: [['Mod', 'C']] },
+      { label: 'shortcut.clipCut', chords: [['Mod', 'X']] },
       { label: 'shortcut.clipPaste', chords: [['Mod', 'V']] },
       { label: 'shortcut.clipPasteLinked', chords: [['Mod', 'Shift', 'V']] },
       { label: 'shortcut.clipDuplicate', chords: [['Mod', 'D']] },
@@ -195,6 +198,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.rulerStep', scope: 'timeline.marker', chords: [['←'], ['→'], ['Home'], ['End']] },
       { label: 'shortcut.remove', scope: 'timeline.marker', chords: [['Delete'], ['Backspace']], covers: ['Delete', 'Backspace'] },
       { label: 'shortcut.rename', scope: 'timeline.marker', chords: [['F2']], covers: ['F2'] },
+      { label: 'shortcut.sigEdit', scope: 'timeline.signature', chords: [['F2']] },
       // Folding and heights (#198): the selected track's, wherever the focus is in the arrangement.
       { label: 'shortcut.trackFold', scope: 'timeline.view', chords: [['Alt', 'L']] },
       { label: 'shortcut.trackFoldAll', scope: 'timeline.view', chords: [['Alt', 'Shift', 'L']] },
@@ -250,6 +254,13 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.noteQuantize', chords: [['KeyQ']] },
       { label: 'shortcut.stepEntry', scope: 'pianoRoll.cursor', chords: [['Alt', 'E']] },
       { label: 'shortcut.clipPlacement', chords: [['Alt', 'P']] },
+      {
+        label: 'shortcut.noteRows',
+        chords: [
+          ['Alt', 'Minus'],
+          ['Alt', 'Equal'],
+        ],
+      },
       { label: 'shortcut.stepRest', scope: 'pianoRoll.step', chords: [['Period']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepLengthen', scope: 'pianoRoll.step', chords: [['Comma']], params: (layout) => stepKeyParams(layout) },
       { label: 'shortcut.stepBack', scope: 'pianoRoll.step', chords: [['Backspace']] },
@@ -322,6 +333,8 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
         chords: [['Page Up'], ['Page Down'], ['Shift', 'Page Up'], ['Shift', 'Page Down']],
         covers: ['PageUp', 'PageDown'],
       },
+      // The note inspector's fields (#1086): the label says how to type, as there is no key of its own.
+      { label: 'shortcut.noteInspector', chords: [] },
     ],
   },
   {
@@ -433,6 +446,8 @@ export function positionKey(code: string, layout: KeyLayout | null = null): stri
   if (code === 'Comma') return ','
   if (code === 'BracketLeft') return '['
   if (code === 'BracketRight') return ']'
+  if (code === 'Minus') return '-'
+  if (code === 'Equal') return '='
   return code.replace(/^Key/, '')
 }
 
@@ -464,7 +479,7 @@ export function keyHelpParams(layout: KeyLayout | null): Record<string, string> 
 export function keyLabel(token: KeyToken, mac: boolean = isMac(), layout: KeyLayout | null = null): string {
   if (token === 'Mod') return mac ? 'Cmd' : 'Ctrl'
   if (token === 'Alt') return mac ? 'Option' : 'Alt'
-  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight)$/.test(token)) return positionKey(token, layout)
+  if (/^(Key[A-Z]|Period|Comma|BracketLeft|BracketRight|Minus|Equal)$/.test(token)) return positionKey(token, layout)
   return token
 }
 

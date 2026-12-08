@@ -39,6 +39,8 @@ export const shortcuts = defineFeature(
     'shortcut.typing': 'Musical typing on or off (the key left of 1)',
     'shortcut.notes': 'With typing on, {notes} play notes, by key position on any layout',
     'shortcut.octave': 'Octave down, octave up',
+    'shortcut.pianoKeys':
+      'On the Keyboard tab, click or drag on the keys to play the selected track (the note lasts as long as the button is held); on a focused key, Space or Enter plays it',
     'shortcut.tlScroll': 'Scroll the timeline left or right',
     'shortcut.tlStart': 'Go to the start (Home on the free cursor: back to bar 1)',
     'shortcut.clipNew': 'Create an empty clip at the playhead, on the selected track',
@@ -56,6 +58,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
     'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
+    'shortcut.clipCut': 'Cut the selected clips to paste them elsewhere: they leave the timeline, one undo brings them back',
     'shortcut.clipPaste':
       'Paste the copied clips, as independent clips: at the free cursor when it has the keyboard, else at the playhead on the selected track',
     'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
@@ -68,6 +71,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipCreate': 'Create a one-bar clip at the free cursor',
     'shortcut.remove': 'Delete the selection',
     'shortcut.rename': 'Rename the track or clip',
+    'shortcut.sigEdit': 'On a time-signature change of the ruler: edit its signature (F2, or double-click it)',
     'shortcut.renameProject': 'Rename the project (its name in the top bar focused)',
     'shortcut.presetList': "Open the list of a device's presets (its preset name focused): arrows or a letter to move, Enter to pick",
     'shortcut.trackFold': 'Fold or unfold the selected track',
@@ -112,10 +116,13 @@ export const shortcuts = defineFeature(
     'shortcut.noteCursorEnds': 'Move the free cursor to the start or the end of the clip',
     'shortcut.noteCursorBar': 'Move the free cursor by a bar, whatever the snap',
     'shortcut.noteVelocity': 'Change the velocity of the selection by 10 (Shift: by 1)',
+    'shortcut.noteInspector':
+      'Note inspector, under the notes once notes are selected (start, length, pitch, velocity): type a value (1.3, D4, 64) to give it to every selected note, or a signed offset (+0.5, -15, +12) to move each note by that much; a dash means the notes differ; Enter applies and goes back to the notes, Escape drops the text',
     'shortcut.stepEntry':
       'Step entry on or off: the letters of musical typing then write notes at the free cursor instead of playing, from clip to clip and track to track until Alt+E or Escape switches it off',
     'shortcut.clipPlacement':
       'Go to the arrangement, on the open clip’s placement (the one it was opened from, else the nearest to the playhead): selected, in sight and with the keyboard focus',
+    'shortcut.noteRows': 'Make the piano roll’s rows shorter or taller, between two bounds (Ctrl or Cmd + Shift + wheel too)',
     'shortcut.stepRest': 'In step entry: a rest, the cursor moves on without writing ({rest})',
     'shortcut.stepLengthen': 'In step entry: lengthen the last step by the note length chosen in the toolbar, whatever the snap ({lengthen})',
     'shortcut.stepBack': 'In step entry: remove the last step written and put the cursor back (instead of removing the selection)',
@@ -179,6 +186,8 @@ export const shortcuts = defineFeature(
     'shortcut.typing': 'Saisie musicale activée ou non (la touche à gauche du 1)',
     'shortcut.notes': 'Saisie active : {notes} jouent des notes, par position de touche sur toute disposition',
     'shortcut.octave': 'Octave plus bas, octave plus haut',
+    'shortcut.pianoKeys':
+      'Dans l’onglet Clavier, cliquer ou glisser sur les touches joue la piste sélectionnée (la note dure tant que le bouton est enfoncé) ; sur une touche qui a le focus, Espace ou Entrée la joue',
     'shortcut.tlScroll': 'Faire défiler la timeline à gauche ou à droite',
     'shortcut.tlStart': 'Aller au début (Début sur le curseur libre : retour à la mesure 1)',
     'shortcut.clipNew': 'Créer un clip vide à la tête de lecture, sur la piste sélectionnée',
@@ -196,6 +205,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
     'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
+    'shortcut.clipCut': 'Couper les clips sélectionnés pour les coller ailleurs : ils quittent la timeline, une annulation les rend',
     'shortcut.clipPaste':
       'Coller les clips copiés, en clips indépendants : au curseur libre quand il a le clavier, sinon à la tête de lecture sur la piste sélectionnée',
     'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',
@@ -208,6 +218,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipCreate': 'Créer un clip d’une mesure au curseur libre',
     'shortcut.remove': 'Supprimer la sélection',
     'shortcut.rename': 'Renommer la piste ou le clip',
+    'shortcut.sigEdit': 'Sur un changement de signature de la règle : modifier sa signature (F2, ou double-clic)',
     'shortcut.renameProject': 'Renommer le projet (son nom dans la barre du haut ayant le focus)',
     'shortcut.presetList':
       "Ouvrir la liste des presets d'un device (le nom de son preset ayant le focus) : flèches ou une lettre pour se déplacer, Entrée pour choisir",
@@ -255,10 +266,13 @@ export const shortcuts = defineFeature(
     'shortcut.noteCursorEnds': 'Amener le curseur libre au début ou à la fin du clip',
     'shortcut.noteCursorBar': 'Déplacer le curseur libre d’une mesure, quel que soit le magnétisme',
     'shortcut.noteVelocity': 'Changer la vélocité de la sélection de 10 (Maj : de 1)',
+    'shortcut.noteInspector':
+      'Inspecteur de notes, sous les notes dès que des notes sont sélectionnées (début, longueur, hauteur, vélocité) : taper une valeur (1.3, D4, 64) la donne à chaque note sélectionnée, un décalage signé (+0,5, -15, +12) déplace chaque note d’autant ; un tiret veut dire que les notes diffèrent ; Entrée applique et revient aux notes, Échap abandonne le texte',
     'shortcut.stepEntry':
       'Saisie pas à pas activée ou non : les lettres de la saisie musicale écrivent alors des notes au curseur libre au lieu de jouer, d’un clip et d’une piste à l’autre jusqu’à ce qu’Alt+E ou Échap l’arrête',
     'shortcut.clipPlacement':
       'Aller dans l’arrangement, sur le placement du clip ouvert (celui d’où il a été ouvert, sinon le plus proche de la tête de lecture) : sélectionné, visible et avec le focus clavier',
+    'shortcut.noteRows': 'Raccourcir ou agrandir les rangées du piano roll, entre deux bornes (Ctrl ou Cmd + Maj + molette aussi)',
     'shortcut.stepRest': 'En saisie pas à pas : un silence, le curseur avance sans rien écrire ({rest})',
     'shortcut.stepLengthen':
       'En saisie pas à pas : allonger le dernier pas de la longueur de note choisie dans la barre d’outils, quel que soit le magnétisme ({lengthen})',

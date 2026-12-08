@@ -50,6 +50,14 @@ describe('the shortcut list', () => {
     }
   })
 
+  it('explains the note inspector in both languages: its fields and the signed offset (#1086)', () => {
+    const piano = SHORTCUT_GROUPS.find((g) => g.id === 'pianoRoll')!
+    const line = piano.shortcuts.find((s) => s.label === 'shortcut.noteInspector')
+    expect(line).toBeDefined()
+    expect(translate('en', 'shortcut.noteInspector')).toMatch(/start, length, pitch, velocity.*signed offset \(\+0\.5/)
+    expect(translate('fr', 'shortcut.noteInspector')).toMatch(/début, longueur, hauteur, vélocité.*décalage signé \(\+0,5/)
+  })
+
   it('lists no line twice', () => {
     const labels = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts.map((s) => s.label))
     expect(new Set(labels).size).toBe(labels.length)
@@ -313,6 +321,24 @@ describe('the lettered Alt shortcuts are named by their letter, never by the key
     expect(lettered).toEqual([])
     expect(find('shortcut.trackTaller').chords).toEqual([['Alt', 'Period']])
   })
+  it('writes the row height keys as the keys carry them, by position (#1102)', () => {
+    const chords = find('shortcut.noteRows').chords
+    expect(chords).toEqual([
+      ['Alt', 'Minus'],
+      ['Alt', 'Equal'],
+    ])
+    expect(chords.map((c) => chordLabels(c, false, null))).toEqual([
+      ['Alt', '-'],
+      ['Alt', '='],
+    ])
+    // On a layout that has other characters there, the key is named as it is read.
+    const map = new Map([
+      ['Minus', ')'],
+      ['Equal', '='],
+    ])
+    expect(chordLabels(['Alt', 'Minus'], false, map)).toEqual(['Alt', ')'])
+    expect(chordLabels(['Alt', 'Minus'], true, null)).toEqual(['Option', '-'])
+  })
 })
 
 describe('the registry has no two shortcuts on one chord in one scope (#109)', () => {
@@ -379,6 +405,13 @@ describe('the registry has no two shortcuts on one chord in one scope (#109)', (
       expect(line.length, command).toBe(1)
       expect(line[0]!.scope, command).toBe('global')
     }
+  })
+
+  it('lists the edit of a signature from its mark on the ruler (#1084)', () => {
+    const line = SHORTCUT_GROUPS.flatMap((g) => g.shortcuts).find((s) => s.label === 'shortcut.sigEdit')
+    expect(line?.chords).toEqual([['F2']])
+    expect(translate('en', 'shortcut.sigEdit')).toMatch(/double-click/)
+    expect(translate('fr', 'shortcut.sigEdit')).toMatch(/double-clic/)
   })
 
   it('has each line once and every scope in the closed list', () => {

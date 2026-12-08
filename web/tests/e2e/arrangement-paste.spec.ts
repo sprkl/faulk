@@ -176,3 +176,131 @@ test('Ctrl+V pastes at the free cursor, on its track and its bar, when the curso
 
   expect(errors).toEqual([])
 })
+
+// #1157: the board holds what was copied. A source lengthened or deleted after Ctrl+C still pastes as it was copied; Ctrl+Shift+V
+// pastes linked while the clip exists and says why when it is gone; Ctrl+X cuts in one undo step. Both page languages.
+for (const [locale, w] of [
+  [
+    'en-US',
+    {
+      copied: /^Copied: 1 clip,/,
+      pasted: /^Pasted: 1 clip at bar 1/,
+      gone: /^Not pasted: the copied clip “.+” no longer exists.*Ctrl\+V pastes an independent copy/,
+      cut: /^Cut: 1 clip, ready to paste/,
+      menuCut: 'Cut',
+      line: /Cut the selected clips to paste them elsewhere/,
+    },
+  ],
+  [
+    'fr-FR',
+    {
+      copied: /^Copié : 1 clip,/,
+      pasted: /^Collé : 1 clip à la mesure 1/,
+      gone: /^Non collé : le clip copié « .+ » n’existe plus.*Ctrl\+V colle une copie indépendante/,
+      cut: /^Coupé : 1 clip, prêt à coller/,
+      menuCut: 'Couper pour coller',
+      line: /Couper les clips sélectionnés pour les coller ailleurs/,
+    },
+  ],
+] as const) {
+  test(`(${locale}) a copy pastes as it was copied after the source changed or went, Ctrl+Shift+V says why when the clip is gone, Ctrl+X cuts in one undo`, async ({
+    browser,
+  }, info) => {
+    test.setTimeout(120_000)
+    const context = await browser.newContext({ locale, baseURL: info.project.use.baseURL, storageState: { cookies: [], origins: [] } })
+    const page = await context.newPage()
+    const { errors } = watch(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await page
+      .getByTestId('engine-state')
+      .getByRole('button', { name: /Start audio|Démarrer/ })
+      .click()
+    await engineUp(page, 'Web')
+    test.skip((await page.evaluate(() => typeof (window as unknown as { __faulkHistory?: unknown }).__faulkHistory)) !== 'function', 'the dev server only')
+    for (let i = 0; i < 2; i++) {
+      await page.getByTestId('add-track').click()
+      await page.getByTestId('add-track-menu').getByRole('menuitem', { name: 'Drums', exact: true }).click()
+    }
+    await expect(page.getByTestId('track-header')).toHaveCount(3)
+    await page.getByTestId('arr-zoom-out').click()
+    await page.getByTestId('arr-zoom-out').click()
+    const said = page.getByTestId('arr-said')
+    const run = (command: object) => page.evaluate((c) => (window as unknown as { __faulkRun(c: object): boolean }).__faulkRun(c), command)
+    const lengths = async () =>
+      (await blocks(page))
+        .map((b) => `${b.row}@${b.start}+${(b as unknown as { length: number }).length}`)
+        .sort()
+        .join(' ')
+
+    // A one-bar clip on track 1 is copied, then lengthened to four bars: the paste is the one bar copied.
+    await clipAt(page, 0, 0)
+    const source = (await blocks(page))[0]! as unknown as { id: string; clip: string }
+    await focusClip(page, 0, 0)
+    await page.keyboard.press('Control+c')
+    await expect(said).toHaveText(w.copied)
+    expect(await run({ type: 'arrangement.resize', placement: source.id, edge: 'end', to: 4 * BAR })).toBe(true)
+    await expect.poll(lengths).toBe(`0@0+${4 * BAR}`)
+    await selectTrack(page, 1)
+    await page.keyboard.press('Control+v')
+    await expect(said).toHaveText(w.pasted)
+    await expect.poll(lengths).toBe(`0@0+${4 * BAR} 1@0+${BAR}`)
+
+    // The source is deleted: Ctrl+V still pastes the copy, and Ctrl+Shift+V a linked one, its clip being still in the track.
+    await focusClip(page, 0, 0)
+    await page.keyboard.press('Delete')
+    await expect.poll(lengths).toBe(`1@0+${BAR}`)
+    await selectTrack(page, 2)
+    await page.keyboard.press('Control+v')
+    await expect(said).toHaveText(w.pasted)
+    await selectTrack(page, 0)
+    await page.keyboard.press('Control+Shift+v')
+    await expect(said).toHaveText(w.pasted)
+    await expect.poll(lengths).toBe(`0@0+${BAR} 1@0+${BAR} 2@0+${BAR}`)
+    expect((await blocks(page)).find((b) => b.row === 0) as unknown as { clip: string }).toMatchObject({ clip: source.clip })
+
+    // The clip itself is deleted: a linked paste has nothing to follow, said; nothing changes.
+    expect(await run({ type: 'clip.delete', clip: source.clip })).toBe(true)
+    await expect.poll(lengths).toBe(`1@0+${BAR} 2@0+${BAR}`)
+    const before = await done(page)
+    await page.keyboard.press('Control+Shift+v')
+    await expect(said).toHaveText(w.gone)
+    expect(await done(page)).toBe(before)
+
+    // The clip menu offers the cut; Ctrl+X cuts the clip of track 2 (one history entry), Ctrl+V pastes it on track 1, and two
+    // undos bring everything back.
+    const stage = page.getByTestId('arr-stage')
+    const box = (await stage.boundingBox())!
+    const ppt = Number(await stage.getByTestId('timegrid').getAttribute('data-px-per-tick'))
+    await page.mouse.click(box.x + (BAR / 2) * ppt, box.y + RULER + LANE + LANE / 2, { button: 'right' })
+    await expect(page.getByTestId('context-menu').getByText(w.menuCut, { exact: true })).toBeVisible()
+    await page.keyboard.press('Escape')
+    await focusClip(page, 1, 0)
+    await page.keyboard.press('Control+x')
+    await expect(said).toHaveText(w.cut)
+    await expect.poll(lengths).toBe(`2@0+${BAR}`)
+    expect(await done(page)).toBe(before + 1)
+    // The free cursor took the focus where the clip was: Ctrl+V right away puts it back there, Ctrl+Z takes that back.
+    await expect(page.getByTestId('arr-cursor')).toBeFocused()
+    await page.keyboard.press('Control+v')
+    await expect(said).toHaveText(w.pasted)
+    await expect.poll(lengths).toBe(`1@0+${BAR} 2@0+${BAR}`)
+    await page.keyboard.press('Control+z')
+    await expect.poll(lengths).toBe(`2@0+${BAR}`)
+    await selectTrack(page, 0)
+    await page.keyboard.press('Control+v')
+    await expect(said).toHaveText(w.pasted)
+    await expect.poll(lengths).toBe(`0@0+${BAR} 2@0+${BAR}`)
+    await page.keyboard.press('Control+z')
+    await expect.poll(lengths).toBe(`2@0+${BAR}`)
+    await page.keyboard.press('Control+z')
+    await expect.poll(lengths).toBe(`1@0+${BAR} 2@0+${BAR}`)
+
+    // The shortcut list has the line of Ctrl+X.
+    await page.getByTestId('shortcuts-open').click()
+    await expect(page.getByTestId('shortcuts-dialog')).toContainText(w.line)
+
+    expect(errors).toEqual([])
+    await context.close()
+  })
+}

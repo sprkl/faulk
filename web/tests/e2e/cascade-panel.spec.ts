@@ -58,7 +58,14 @@ for (const lang of ['en', 'fr'] as const) {
     const descriptor = DEVICES.find((d) => d.kind === 'faulk.cascade')!
     expect(descriptor.params).toHaveLength(12)
     for (const p of descriptor.params) await expect(card.getByTestId(`param-${p.key}`)).toBeVisible()
-    for (const label of Object.values(LABELS[lang])) await expect(card.getByLabel(label, { exact: true }).first()).toBeVisible()
+    // A label another device of the chain shares (the synth's "Maintien") carries the device's name (#1104).
+    for (const label of Object.values(LABELS[lang]))
+      await expect(
+        card
+          .getByLabel(label, { exact: true })
+          .or(card.getByLabel(`${label} (Cascade)`, { exact: true }))
+          .first(),
+      ).toBeVisible()
     expect(errors).toEqual([])
   })
 }

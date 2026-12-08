@@ -7,11 +7,21 @@
   import { onDestroy, tick } from 'svelte'
   import ParamControl from '../../lib/components/ParamControl.svelte'
   import ReductionMeter from '../../lib/components/ReductionMeter.svelte'
+  import SourceMeter from '../../lib/components/SourceMeter.svelte'
   import PresetBar from './PresetBar.svelte'
   import ContourCurve from './ContourCurve.svelte'
   import { setDeviceParam } from '../../lib/device-commands'
   import { setSidechain, sourceOptions, sourceUnheard } from '../../lib/sidechain'
-  import { gateState, SLUICE_STATE_READOUT } from '../../lib/sluice'
+  import {
+    gateHolding,
+    gateState,
+    thresholdLabelKeys,
+    SLUICE_LEVEL_READOUT,
+    SLUICE_PEAK_READOUT,
+    SLUICE_STATE_READOUT,
+    sourceLevel,
+    thresholdMarks,
+  } from '../../lib/sluice'
   import { createLane, createMasterLane } from '../../lib/automation-commands'
   import { cardGestures, controlGroups, curveRate } from '../../lib/contour/card'
   import { cardActions, type ChainEntry } from '../../lib/project/chain'
@@ -46,6 +56,21 @@
   const unheard = $derived(
     source && project.view && sourceUnheard(project.view.project, project.soloed, source) ? (sources.find((o) => o.id === source)?.label ?? null) : null,
   )
+  /**
+   * The device's name for the accessible name of a setting whose label another device of the chain also has (#1104: the master's
+   * Compressor and Ceiling both have an "Anticipation"), else undefined: a lone label keeps its plain name.
+   */
+  function scopeOf(param: ParamDescriptor): string | undefined {
+    if (!descriptor) return undefined
+    const own = deviceText(ui.lang, labelKey(descriptor, param.key)) ?? param.key
+    const shared = chain.some(
+      (other) =>
+        other.id !== entry.id &&
+        other.descriptor !== null &&
+        other.descriptor.params.some((p) => (deviceText(ui.lang, labelKey(other.descriptor!, p.key)) ?? p.key) === own),
+    )
+    return shared ? name : undefined
+  }
   /** The source chosen in the select: one command; a refused one (a loop) leaves the select on what the project holds. */
   async function chooseSource(select: HTMLSelectElement) {
     dispatcher.run(setSidechain(entry.id, select.value || null))
@@ -57,6 +82,31 @@
   /** A parameter's value as the controls show it: an automation lane's, else the project's, else the default. */
   const valueOf = (key: string): number =>
     automated.device(entry.id, key) ?? entry.device.params[key] ?? descriptor?.params.find((p) => p.key === key)?.default ?? 0
+
+  // Sluice's detection level (#1104) is the engine's, read from its readout: the value the gate compared at the report, so it agrees with
+  // the state (#1153); its recent peak is a separate mark. The two thresholds are marked on the same scale. An open gate under its closing
+  // threshold is in its hold, and the state says so.
+  const levelNow = $derived(bypassed ? null : sourceLevel(meters.readout(entry.id, SLUICE_LEVEL_READOUT)))
+  const peakNow = $derived(bypassed ? null : sourceLevel(meters.readout(entry.id, SLUICE_PEAK_READOUT)))
+  const marks = $derived(thresholdMarks(valueOf('threshold'), valueOf('close')))
+  const inverted = $derived(valueOf('invert') >= 0.5)
+  const holding = $derived(gate && gateHolding(gateNow, levelNow, marks, inverted))
+  // The inverted gate turns the sound down at the opening threshold: its marks are named for what it does, matching the state shown.
+  const markKeys = $derived(thresholdLabelKeys(inverted))
+
+  // A chip of the mixer or of a track header asked for this device (#1104): the card scrolls to itself and takes the focus. It runs when
+  // the card mounts (the panel opens after the request) and when a request lands on a card already there; a stale one is dropped.
+  let card = $state<HTMLElement | null>(null)
+  $effect(() => {
+    // The effect reads the request, so a new one reruns it.
+    if (!ui.deviceRequest || !card) return
+    if (!ui.takeDeviceRequest(entry.id)) return
+    const el = card
+    void tick().then(() => {
+      el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+      el.focus({ preventScroll: true })
+    })
+  })
 
   // A knob drag is one history group: one undo takes it back whole. Contour's curve (#156) has its own, and either one
   // beginning ends the other's: the curve's wheel rest never cuts a knob's drag.
@@ -118,6 +168,7 @@
     <div class="param-wrap">
       <ParamControl
         device={descriptor}
+        scope={scopeOf(param)}
         {param}
         {named}
         value={automated.device(entry.id, param.key) ?? entry.device.params[param.key] ?? param.default}
@@ -132,7 +183,11 @@
           class="param-automate"
           type="button"
           title={t('automation.automateHint')}
-          aria-label={t('automation.automateParam', { param: deviceText(ui.lang, labelKey(descriptor, param.key)) ?? param.key })}
+          aria-label={t('automation.automateParam', {
+            param: scopeOf(param)
+              ? t('why.scoped', { label: deviceText(ui.lang, labelKey(descriptor, param.key)) ?? param.key, device: name })
+              : (deviceText(ui.lang, labelKey(descriptor, param.key)) ?? param.key),
+          })}
           data-testid="device-param-automate"
           onclick={() => automateParam(param.key)}
         >
@@ -144,11 +199,14 @@
 {/snippet}
 
 <article
+  bind:this={card}
+  tabindex="-1"
   class="card"
   class:bypassed
   oncontextmenu={onContextMenu}
   data-testid="device-card"
   data-kind={entry.kind}
+  data-device={entry.id}
   data-role={entry.section === 'midi' ? 'midi_effect' : entry.section}
   data-bypassed={bypassed}
 >
@@ -210,11 +268,29 @@
   {/if}
   {#if gate}
     <div class="gate">
-      <span class="state" data-testid="gate-state" data-state={gateNow ? (gateNow.open ? 'open' : 'closed') : 'none'}>
-        {gateNow ? t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed') : '–'}
+      <span class="state" data-testid="gate-state" data-state={gateNow ? (gateNow.open ? 'open' : 'closed') : 'none'} data-holding={holding}>
+        {#if gateNow}
+          {holding
+            ? t('devices.gateHolding', { state: t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed') })
+            : t(gateNow.open ? 'devices.gateOpen' : 'devices.gateClosed')}
+        {:else}
+          –
+        {/if}
       </span>
       <ReductionMeter reductionDb={gateNow?.reductionDb ?? 0} label={t('devices.gainReduction')} scaleDb={gateScale} />
     </div>
+    <SourceMeter
+      levelDb={levelNow}
+      peakDb={peakNow}
+      openDb={marks.open}
+      closeDb={marks.close}
+      label={t('why.level')}
+      hint={t('why.levelHint')}
+      openLabel={t(markKeys.open, { value: marks.open.toFixed(1).replace('-', '−') })}
+      closeLabel={t(markKeys.close, { value: marks.close.toFixed(1).replace('-', '−') })}
+      noneLabel={t('why.levelNone')}
+      peakLabel={peakNow === null ? '' : t('why.peak', { value: peakNow.toFixed(1).replace('-', '−') })}
+    />
   {/if}
   {#if keyed}
     <label class="sidechain" title={t('devices.sidechainHint')}>

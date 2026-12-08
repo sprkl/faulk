@@ -1,7 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import type { Note } from '../../lib/generated/protocol'
 import type { Signature } from '../transport/time'
-import { beatsText, entryChanges, fieldText, parseEntry, parseStart, sharedValue, startText, type EntryResult, type NoteField } from './note-inspector'
+import {
+  beatsText,
+  entryChanges,
+  fieldText,
+  inspectorShown,
+  parseEntry,
+  parseStart,
+  sharedValue,
+  startText,
+  type EntryResult,
+  type NoteField,
+} from './note-inspector'
 import { pitchName } from './roll'
 
 // #192: the fields of the selected notes in the piano roll.
@@ -172,5 +183,17 @@ describe('what an entry does', () => {
     expect(apply([note(0, 60, 240, 100), note(0, 60, 240, 90)], 'velocity', '50')).toEqual({ ok: false, why: 'doubled' })
     const low = note(0, 60, 240, 99)
     expect(apply([low], 'velocity', '+1', [low, note(0, 60, 240, 100)])).toEqual({ ok: false, why: 'doubled' })
+  })
+})
+
+describe('when the inspector row shows (#1086)', () => {
+  it('is folded away with no selection, no text being typed and no message', () => {
+    expect(inspectorShown(0, false, false)).toBe(false)
+  })
+  it('shows for a selection, for a text in the making, and for a message to read', () => {
+    expect(inspectorShown(1, false, false)).toBe(true)
+    expect(inspectorShown(32, false, false)).toBe(true)
+    expect(inspectorShown(0, true, false)).toBe(true)
+    expect(inspectorShown(0, false, true)).toBe(true)
   })
 })

@@ -68,7 +68,9 @@ test('add a key change from the key panel: the button follows the playhead, the 
   await expect(changes(page)).toHaveAttribute('data-tick', String(4 * BAR))
   await expect(page.getByTestId('scale-from')).toHaveText('Key from bar 5')
   await page.getByTestId('scale-root').selectOption({ label: 'F' })
-  await expect(changes(page)).toHaveText('F')
+  await expect(changes(page)).toHaveText('F maj')
+  // The mark says the mode in short; the tooltip has the full name (#1084).
+  await expect(changes(page)).toHaveAttribute('title', /^F major\n/)
   await expect(button(page)).toHaveText('F')
   // The playhead leaves the panel's key: the button shows the key at the playhead, the panel keeps editing the one it opened on.
   await seek(page, 0)

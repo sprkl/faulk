@@ -7,6 +7,9 @@ export const keys = defineFeature(
     'keys.title': 'Computer keyboard',
     'keys.help': '{notes} play notes (by key position). {down} / {up} change octave.',
     'keys.octave': 'Octave {n}',
+    'keys.piano': 'On-screen keyboard',
+    'keys.pianoHelp':
+      'Click or drag on the keys to play: a note lasts as long as the button is held. With the keyboard, Tab to the keys, the arrows move between them, Space or Enter plays.',
     'keys.octaveShort': 'Oct {n}',
     'keys.target': 'Playing {name}.',
     'keys.noTarget': 'Select a MIDI track to play.',
@@ -23,6 +26,9 @@ export const keys = defineFeature(
     'keys.title': 'Clavier de l’ordinateur',
     'keys.help': 'Les touches de la rangée du milieu jouent les notes (par position : {notes}). {down} / {up} changent d’octave.',
     'keys.octave': 'Octave {n}',
+    'keys.piano': 'Clavier à l’écran',
+    'keys.pianoHelp':
+      'Clique ou glisse sur les touches pour jouer : la note dure tant que le bouton est enfoncé. Au clavier, Tab mène aux touches, les flèches passent de l’une à l’autre, Espace ou Entrée joue.',
     'keys.target': 'Tu joues sur {name}.',
     'keys.noTarget': 'Sélectionne une piste MIDI pour jouer.',
     'keys.targetArmed': 'Tu joues sur {name} et sur les pistes armées.',

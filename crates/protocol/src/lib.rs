@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 74;
+pub const PROTOCOL_VERSION: u32 = 77;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,15 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 77 (#1157, provisional: the lead reassigns in merge order): `arrangement.paste` takes the copy itself
+// (`placements`: each copied placement with its track and row, `clips`: the copied clips' content) instead of placement
+// identifiers, so what was copied is pasted even when the sources changed or are gone. A helper of version 76 would
+// refuse the new input. No message changes.
+// Version 75 (#1114, provisional: the lead reassigns in merge order): the live commands `view.set_lanes_open`,
+// `view.fold_all_lanes` and `view.reopen_lanes` (the automation lanes open in the arrangement, now session state
+// and no more the page's), the event `lanes_changed`, `project.get`'s `lanes_open` and the
+// session's optional `lanes_open` and `lanes_closed` (not written when empty). A helper of version 74 would not
+// offer the commands. No message changes.
 // Version 74 (#1083, provisional: the lead reassigns in merge order): the live command `view.set_export_range` (the
 // range the export dialog opens on), the event `export_range_changed` and the session's optional `export_range`
 // and `export_name_before` (the second name the dialog offers; `view.set_export_name` keeps the name it replaces), `export_bars_name` (the name of a range of bars) and the field `bars` of `view.set_export_name`.

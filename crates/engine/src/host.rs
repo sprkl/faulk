@@ -1424,8 +1424,9 @@ pub mod testing {
 
     /// The spectrum scenario (#156): a host at 48 kHz with a track playing the synth through
     /// two Contours (the first lifting 2 kHz by 12 dB), rendered for half a second in blocks of
-    /// 128 with the prepare side flushed between blocks, as the hosts do. Returns the bytes of
-    /// the last report, its spectra included. Empty if the channel could not be built.
+    /// 128 with the prepare side flushed between blocks, as the hosts do (and a second track through a
+    /// Sluice, #1104). Returns the bytes of
+    /// the last report, its spectra and readouts included. Empty if the channel could not be built.
     pub fn spectrum_scenario() -> Vec<u8> {
         use crate::devices::contour::{self, BandParam};
         use crate::msg::{ControlMsg as M, DeviceSlot, ParamId, TrackKind, TrackSlot};
@@ -1473,6 +1474,31 @@ pub mod testing {
                     track: t,
                     pitch: 45,
                     velocity: 110,
+                    at: None,
+                },
+                // A second track: the synth through a Sluice, whose three readouts (its state,
+                // its detection level and its peak mark, #1104, #1153) the report carries
+                // beside the spectra.
+                M::TrackCreate {
+                    track: TrackSlot(1),
+                    kind: TrackKind::Midi,
+                },
+                M::DeviceInsert {
+                    track: TrackSlot(1),
+                    device: DeviceSlot(0),
+                    kind: crate::OSC_SYNTH.kind_id,
+                    state: Vec::new(),
+                },
+                M::DeviceInsert {
+                    track: TrackSlot(1),
+                    device: DeviceSlot(1),
+                    kind: crate::devices::sluice::DESCRIPTOR.kind_id,
+                    state: Vec::new(),
+                },
+                M::NoteOn {
+                    track: TrackSlot(1),
+                    pitch: 57,
+                    velocity: 100,
                     at: None,
                 },
             ],

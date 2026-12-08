@@ -50,8 +50,23 @@ export function rowShaded(pitch: number, scale: { classes: ReadonlySet<number> }
 
 /** Under this row height only the Cs are named. */
 const NAME_EVERY_ROW_PX = 11
-const VELOCITY_FLOOR = 0.35
-const alphaOf = (velocity: number): number => VELOCITY_FLOOR + (1 - VELOCITY_FLOOR) * (velocity / MAX_VELOCITY)
+/** Whether a drum kit's sound is named on its row: on short rows (#1102) not when the row above is a sound too, its name would be drawn over it. */
+export const kitNameShown = (pitch: number, rowHeight: number, names: ReadonlyMap<number, string>): boolean =>
+  rowHeight >= NAME_EVERY_ROW_PX || !names.has(pitch + 1)
+/** The opacity of the quietest note: a note stays in sight whatever its velocity. */
+export const VELOCITY_FLOOR = 0.3
+/** How much of the note's top the background covers at velocity 1: the quieter the note, the more of its top is dimmed (#1102). */
+export const CAP_ALPHA = 0.55
+/**
+ * The opacity of a note: its track's colour, brighter as it is louder. Three velocities 20 apart (60, 80, 105) differ by 0.11 or
+ * more, so that they read apart at a glance, with `velocityCap` as the second cue (a shorter bright part, readable in a still image).
+ */
+export const alphaOf = (velocity: number): number => VELOCITY_FLOOR + (1 - VELOCITY_FLOOR) * (Math.min(MAX_VELOCITY, Math.max(0, velocity)) / MAX_VELOCITY)
+/** The most of a note's height its dimmed top takes: the bottom quarter stays bright whatever the velocity. */
+export const MAX_CAP_SHARE = 0.75
+/** The height of the dimmed top of a note on rows `rows` pixels tall: none at the loudest, three quarters of the note at the quietest. */
+export const velocityCap = (velocity: number, rows: number): number =>
+  Math.max(0, Math.round((rows - 1) * MAX_CAP_SHARE * (1 - Math.min(MAX_VELOCITY, Math.max(0, velocity)) / MAX_VELOCITY)))
 
 /** The pitches whose rows meet the body `[RULER_HEIGHT, height]`, highest first. */
 function visiblePitches(layout: Layout, height: number): [number, number] {
@@ -194,6 +209,13 @@ function drawNotes(ctx: CanvasRenderingContext2D, roll: RollFrame, frame: BodyFr
       ctx.globalAlpha = selected ? 0.8 + 0.2 * (n.velocity / MAX_VELOCITY) : alphaOf(n.velocity)
       ctx.fillRect(x, pitchTop(n.pitch, layout) + 1, w, rows - 1)
     }
+    // The top of a quiet note is dimmed (#1102): the loudness is a height too, so that it reads where the opacities are close.
+    ctx.fillStyle = colors.bg
+    ctx.globalAlpha = CAP_ALPHA
+    for (const n of list) {
+      const cap = velocityCap(n.velocity, rows)
+      if (cap > 0) ctx.fillRect(tickToX(n.start, view), pitchTop(n.pitch, layout) + 1, Math.max(MIN_NOTE_PX, n.length * view.pxPerTick - 1), cap)
+    }
   }
   // The dark outline keeps two notes side by side apart and a pale note on its row.
   const outline = (list: readonly Note[]) => {
@@ -317,10 +339,12 @@ export function drawKeys(
     ctx.fillRect(0, y, black ? width * 0.62 : width, layout.rowHeight - 1)
     const name = names?.get(pitch)
     if (name !== undefined) {
-      ctx.fillStyle = active.has(pitch) ? colors.bg : colors.text
-      ctx.textAlign = 'left'
-      ctx.fillText(name, 6, y + layout.rowHeight / 2)
-      ctx.textAlign = 'start'
+      if (kitNameShown(pitch, layout.rowHeight, names!)) {
+        ctx.fillStyle = active.has(pitch) ? colors.bg : colors.text
+        ctx.textAlign = 'left'
+        ctx.fillText(name, 6, y + layout.rowHeight / 2)
+        ctx.textAlign = 'start'
+      }
     } else if (pitch % 12 === 0 || layout.rowHeight >= NAME_EVERY_ROW_PX) {
       // Every row is named (#470) while the rows are tall enough to read; the Cs stand out.
       ctx.fillStyle = active.has(pitch) ? colors.bg : pitch % 12 === 0 ? colors.text : colors.barLine

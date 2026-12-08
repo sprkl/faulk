@@ -912,9 +912,17 @@ fn arrangement_commands_send_the_track_table_once_and_new_clips_before_it() {
     assert_eq!(uploads(&msgs), 1, "{msgs:?}");
     assert!(matches!(msgs.last(), Some(ControlMsg::ClipRemove { .. })));
     // A paste (#1094) syncs as a copy does: the clip, then the table; its undo, the table, then the clip goes.
+    // The board holds the placement and its clip as they were copied (#1157).
+    let placement = s.state.project.tracks[&synth].placements[&first].clone();
+    let clip = s.state.project.tracks[&synth].clips[&placement.clip].clone();
     let (_, msgs) = run(
         &mut s,
-        json!({"type": "arrangement.paste", "placements": [first], "at": 20000}),
+        json!({
+            "type": "arrangement.paste",
+            "placements": [{"track": synth, "row": 0, "placement": placement}],
+            "clips": [{"id": placement.clip, "clip": clip}],
+            "at": 20000
+        }),
     );
     assert!(
         matches!(
