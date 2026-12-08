@@ -655,6 +655,18 @@ export function boardBlocks(board: Board, bpm = 120): Block[] {
 }
 
 /**
+ * The board with its rows taken from the order of the tracks now (#1157), when every copied track still exists: tracks reordered
+ * since the copy carry their copies with them, as #1094's paste did. When a copied track is gone, the board keeps the gaps of rows
+ * it was copied with.
+ */
+export function withRowsNow(board: Board, order: readonly string[]): Board {
+  const rows = board.placements.map((c) => order.indexOf(c.track))
+  if (rows.some((r) => r < 0)) return board
+  const low = Math.min(...rows)
+  return { ...board, placements: board.placements.map((c, i) => ({ ...c, row: rows[i]! - low })) }
+}
+
+/**
  * Whether a clip as it is now can still play a placement as it was copied (#1157), the rule of a linked `arrangement.paste`: the
  * same kind, the copied offset inside the clip, and an audio placement without a loop ending within the clip's frames.
  */

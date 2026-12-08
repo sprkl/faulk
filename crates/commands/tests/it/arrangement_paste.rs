@@ -864,16 +864,116 @@ fn a_board_that_breaks_a_rule_is_refused_and_changes_nothing() {
         offset: Tick(5_000),
     };
     cases.push((b, "placements[0]"));
+    // A start off the timeline (no overflow on the way).
+    let mut b = board.clone();
+    b.placements[0].placement.start = Tick(i64::MIN);
+    cases.push((b, "placements[0]"));
+    // The same placement given twice: the copies would carve each other, in either mode.
+    let mut b = board.clone();
+    b.placements.push(b.placements[0].clone());
+    cases.push((b, "placements"));
+    for (b, field) in cases {
+        for if_occupied in [IfOccupied::Refuse, IfOccupied::Replace] {
+            let error = refused(&f.state, paste_board(&b, 20_000, None, false, if_occupied));
+            let CommandError::Invalid {
+                field: ref got,
+                ref message,
+            } = error
+            else {
+                panic!("{field}: {error:?}")
+            };
+            assert!(got.starts_with(field), "{field}: {error:?}");
+            // An independent paste is never told to paste an independent copy.
+            assert!(!message.contains("independent"), "{message}");
+        }
+    }
+}
+
+#[test]
+fn an_audio_board_is_checked_against_its_clip() {
+    let f = fx();
+    let mut state = f.state.clone();
+    let arrangement::Output::Place { placement, .. } = pasted(
+        &mut state,
+        arrangement::Command::Place {
+            clip: f.audio_clip.clone(),
+            start: Tick(0),
+            length: None,
+            offset: None,
+            if_occupied: IfOccupied::Replace,
+            copy: false,
+        },
+    ) else {
+        panic!()
+    };
+    let board = copy(&state, &[&placement]);
+    let frames_of = |b: &Board| match b.clips[0].clip.content {
+        ClipContent::Audio { frames, .. } => frames.get(),
+        ClipContent::Midi { .. } => panic!("audio"),
+    };
+    let clip_frames = frames_of(&board);
+    let span = |length: u64, offset: u64| Span::Frames {
+        length: ::project::Frame::new(length),
+        offset: ::project::Frame::new(offset),
+    };
+    let mut cases: Vec<(Board, &str)> = Vec::new();
+    // No frame played.
+    let mut b = board.clone();
+    b.placements[0].placement.span = span(0, 0);
+    cases.push((b, "placements[0]"));
+    // Past a clip without a loop.
+    let mut b = board.clone();
+    b.placements[0].placement.span = span(clip_frames, 1);
+    cases.push((b, "placements[0]"));
+    // Content whose range leaves its file.
+    let mut b = board.clone();
+    if let ClipContent::Audio { frames, media, .. } = &mut b.clips[0].clip.content {
+        *frames = ::project::Frame::new(media.frames.get() + 1);
+    }
+    cases.push((b, "clips[0]"));
     for (b, field) in cases {
         let error = refused(
-            &f.state,
-            paste_board(&b, 20_000, None, false, IfOccupied::Refuse),
+            &state,
+            paste_board(&b, 40_000, None, false, IfOccupied::Refuse),
         );
         assert!(
             matches!(error, CommandError::Invalid { field: ref got, .. } if got.starts_with(field)),
             "{field}: {error:?}"
         );
     }
+    // With a loop the copy may play past the clip's end, round the loop.
+    let mut b = board.clone();
+    if let ClipContent::Audio { looping, .. } = &mut b.clips[0].clip.content {
+        *looping = Some(::project::FrameLoop {
+            start: ::project::Frame::new(0),
+            end: ::project::Frame::new(clip_frames),
+        });
+    }
+    b.placements[0].placement.span = span(clip_frames * 2, 1);
+    let mut now = state.clone();
+    pasted(
+        &mut now,
+        paste_board(&b, 40_000, None, false, IfOccupied::Refuse),
+    );
+    // The live clip trimmed after the copy: a linked paste no longer fits, and says so.
+    let mut trimmed = state.clone();
+    let track = track_mut(&mut trimmed, &f.audio_track);
+    if let ClipContent::Audio { frames, .. } =
+        &mut track.clips.get_mut(&f.audio_clip).unwrap().content
+    {
+        *frames = ::project::Frame::new(clip_frames / 2);
+    }
+    track.placements.get_mut(&placement).unwrap().span = span(clip_frames / 2, 0);
+    trimmed.project.validate().unwrap();
+    let error = refused(
+        &trimmed,
+        paste_board(&board, 40_000, None, true, IfOccupied::Refuse),
+    );
+    let CommandError::Invalid { field, message } = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(field, "linked");
+    assert!(message.contains("independent"), "{message}");
 }
 
 #[test]

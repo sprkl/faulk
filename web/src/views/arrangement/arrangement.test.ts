@@ -28,6 +28,7 @@ import {
   boardOf,
   boardBlocks,
   stillPlays,
+  withRowsNow,
   playsAt,
   resizeTo,
   resized,
@@ -735,6 +736,18 @@ describe('moves and copies that never replace a clip (#805)', () => {
     ])
     // A placement the project no longer holds is not copied.
     expect(boardOf([{ ...get('p1'), id: 'gone' }], tracks).placements).toEqual([])
+  })
+
+  it('takes the rows of a paste from the order of the tracks now while every copied track exists (#1157)', () => {
+    const tracks = Object.fromEntries(entries.map((e) => [e.id, e.track]))
+    const board = boardOf([get('p1'), get('q1')], tracks)
+    expect(board.placements.map((c) => c.row)).toEqual([0, 1])
+    // t1 moved above t0, with a track between them: the copies follow their tracks.
+    expect(withRowsNow(board, ['t1', 'x', 't0']).placements.map((c) => c.row)).toEqual([2, 0])
+    // t0 is gone: the gaps of the copy stay.
+    expect(withRowsNow(board, ['t1', 'x']).placements.map((c) => c.row)).toEqual([0, 1])
+    // The board itself is left as it was.
+    expect(board.placements.map((c) => c.row)).toEqual([0, 1])
   })
 
   it('tells whether a clip as it is now still plays a copied placement, for a linked paste (#1157)', () => {

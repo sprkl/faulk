@@ -108,6 +108,7 @@
     pasteFits,
     pasteShift,
     stillPlays,
+    withRowsNow,
     landingOn,
     repeatCovers,
     loops,
@@ -2298,8 +2299,13 @@
    */
   function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }) {
     const view = project.view
-    const board = view ? heldBoard(view.project.id) : null
-    if (!view || !board) return announce(t('arrangement.saidPasteNone'))
+    const held = view ? heldBoard(view.project.id) : null
+    if (!view || !held) return announce(t('arrangement.saidPasteNone'))
+    // Tracks reordered since the copy carry their copies; a copied track that is gone leaves the gaps as they were copied.
+    const board = withRowsNow(
+      held,
+      entries.map((e) => e.id),
+    )
     const copied = boardBlocks(board, view.project.tempo[0]?.bpm ?? 120)
     if (copied.length === 0) return announce(t('arrangement.saidPasteNone'))
     const keyboard = (document.activeElement as HTMLElement | null)?.dataset?.block !== undefined
@@ -2323,14 +2329,15 @@
       return announce(entry && isMidi(entry.track) ? t('audio.saidNotAudioTrack', { track }) : t('arrangement.saidNotMidiTrack', { track }))
     }
     if (linked) {
-      // A linked copy plays the clip itself: it stays on the track it was copied from, and needs the clip as it can still play the copy.
-      if (copied.some((b) => entries[b.row + landing.shift]?.id !== b.track)) return announce(t('arrangement.saidPasteLinked'))
+      // A linked copy plays the clip itself: it needs the clip (its track gone, the clip went with it), as it can still play the
+      // copy, and it stays on the track it was copied from.
       for (const c of board.placements) {
         const clip = view.project.tracks[c.track]?.clips[c.placement.clip]
         const name = board.clips.find((k) => k.id === c.placement.clip)?.clip.name.trim() || t('arrangement.clipDefault')
         if (!clip) return announce(t('arrangement.saidPasteLinkedGone', { clip: name }))
         if (!stillPlays(c.placement, clip)) return announce(t('arrangement.saidPasteLinkedChanged', { clip: name }))
       }
+      if (copied.some((b) => entries[b.row + landing.shift]?.id !== b.track)) return announce(t('arrangement.saidPasteLinked'))
     }
     if (!pasteFits(copied, at.tick)) return announce(t('arrangement.saidPasteEnd'))
     const blocker = pasteBlocker(copied, at.tick, landing.shift, blocks)

@@ -12459,7 +12459,7 @@
                   "description": "The placement as it was: its clip's identifier, its start, its length and offset\n(ticks for a MIDI clip, frames of the file for an audio clip)."
                 },
                 "row": {
-                  "description": "Its row in the copied selection, in the order the tracks had when it was copied: the\nrows of a paste on another track keep these gaps (the smallest goes to `track`).",
+                  "description": "Its row in the copied selection (the page counts it in the order of the tracks now while\nthey all exist, else as copied): the rows of a paste on another track keep these gaps\n(the smallest goes to `track`).",
                   "format": "uint32",
                   "minimum": 0,
                   "type": "integer"
@@ -22957,7 +22957,7 @@
               "description": "The placement as it was: its clip's identifier, its start, its length and offset\n(ticks for a MIDI clip, frames of the file for an audio clip)."
             },
             "row": {
-              "description": "Its row in the copied selection, in the order the tracks had when it was copied: the\nrows of a paste on another track keep these gaps (the smallest goes to `track`).",
+              "description": "Its row in the copied selection (the page counts it in the order of the tracks now while\nthey all exist, else as copied): the rows of a paste on another track keep these gaps\n(the smallest goes to `track`).",
               "format": "uint32",
               "minimum": 0,
               "type": "integer"

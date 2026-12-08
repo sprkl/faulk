@@ -262,8 +262,9 @@ pub struct CopiedPlacement {
     /// The track it was on when it was copied: its copy goes back there when the paste
     /// names no `track`, and a linked copy only goes there.
     pub track: TrackId,
-    /// Its row in the copied selection, in the order the tracks had when it was copied: the
-    /// rows of a paste on another track keep these gaps (the smallest goes to `track`).
+    /// Its row in the copied selection (the page counts it in the order of the tracks now while
+    /// they all exist, else as copied): the rows of a paste on another track keep these gaps
+    /// (the smallest goes to `track`).
     pub row: u32,
     /// The placement as it was: its clip's identifier, its start, its length and offset
     /// (ticks for a MIDI clip, frames of the file for an audio clip).
@@ -3359,6 +3360,15 @@ fn paste(
     }
     let order: Vec<(&TrackId, &Track)> = project.tracks_in_order();
     let row_of = |id: &TrackId| order.iter().position(|(t, _)| *t == id);
+    // A copied placement lay on the timeline: its start too.
+    for (i, c) in copied.iter().enumerate() {
+        if !(0..=MAX_TICK).contains(&c.placement.start.get()) {
+            return Err(invalid(
+                format!("placements[{i}]"),
+                format!("a copied placement starts within [0, {MAX_TICK}]"),
+            ));
+        }
+    }
     // The earliest copied start: where `at` falls. The smallest row: where `to` falls.
     let first = copied
         .iter()
@@ -3415,7 +3425,7 @@ fn paste(
                     ),
                 )
             })?;
-            check_copied_span(&c.placement, clip, &field, "linked")?;
+            check_copied_span(&c.placement, clip, &field, true)?;
         } else {
             let clip = content.get(clip_id).ok_or_else(|| {
                 invalid(
@@ -3432,7 +3442,7 @@ fn paste(
                     ),
                 ));
             }
-            check_copied_span(&c.placement, clip, &field, &field)?;
+            check_copied_span(&c.placement, clip, &field, false)?;
         }
         groups.entry(target_id).or_default().push(i);
     }
@@ -3449,6 +3459,8 @@ fn paste(
             .ok_or_else(|| not_found("track", &target_id))?;
         let mut work = TrackWork::new(project, &target_id)?;
         let mut copies: BTreeMap<ClipId, ClipId> = BTreeMap::new();
+        // The spans the copies take on this track: two copies never carve each other.
+        let mut taken: Vec<(usize, i64, i64)> = Vec::new();
         if !linked {
             for &i in &list {
                 let source_clip = &copied[i].placement.clip;
@@ -3488,6 +3500,15 @@ fn paste(
                 ..TrackWork::shifted(p, by, "at")?
             };
             let (s, e) = work.checked_span(&copy, "at")?;
+            if let Some((j, _, _)) = taken.iter().find(|&&(_, ts, te)| ts < e && s < te) {
+                return Err(invalid(
+                    "placements",
+                    format!(
+                        "copied placements {j} and {i} would overlap on track {target_id} (the same placement given twice, or audio placements whose ticks grew with a tempo change): nothing was changed"
+                    ),
+                ));
+            }
+            taken.push((i, s, e));
             if if_occupied == IfOccupied::Refuse {
                 // Only what the target track held before counts: copies of one selection may touch each other.
                 for other in target.placements.values() {
@@ -3545,22 +3566,31 @@ fn check_copied_clip(clip: &Clip, field: &str) -> Result<(), CommandError> {
 
 /// Refuses a copied placement that its clip cannot play (#1157): a span of the other kind,
 /// an offset outside the clip, an empty or too long audio span, an audio span past a clip
-/// without a loop. `outside` is the field named when the offset or the end left the clip
-/// (`linked` when the live clip changed since the copy).
+/// without a loop. For a `linked` paste the clip is the live one, which may have changed
+/// since the copy: the refusal then names the field `linked` and points to an independent
+/// paste.
 fn check_copied_span(
     p: &Placement,
     clip: &Clip,
     field: &str,
-    outside: &str,
+    linked: bool,
 ) -> Result<(), CommandError> {
     let name = &clip.name;
+    let (outside, hint) = if linked {
+        (
+            "linked",
+            ": the clip changed since the copy; paste an independent copy",
+        )
+    } else {
+        (field, "")
+    };
     match (&p.span, &clip.content) {
         (Span::Ticks { offset, .. }, ClipContent::Midi { length, .. }) => {
             if !(0 <= offset.get() && *offset < *length) {
                 return Err(invalid(
                     outside,
                     format!(
-                        "the copied offset ({} ticks) is not inside the clip \"{name}\" ({} ticks long): paste an independent copy",
+                        "the copied offset ({} ticks) is not inside the clip \"{name}\" ({} ticks long){hint}",
                         offset.get(),
                         length.get()
                     ),
@@ -3583,7 +3613,7 @@ fn check_copied_span(
                 return Err(invalid(
                     outside,
                     format!(
-                        "the copied frames ({} from {}) are not inside the clip \"{name}\" ({} frames): paste an independent copy",
+                        "the copied frames ({} from {}) are not inside the clip \"{name}\" ({} frames){hint}",
                         length.get(),
                         offset.get(),
                         frames.get()

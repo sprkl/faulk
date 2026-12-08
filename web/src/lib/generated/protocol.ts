@@ -4461,8 +4461,9 @@ slot?: (string | null)
 export interface CopiedPlacement {
 placement: Placement1
 /**
- * Its row in the copied selection, in the order the tracks had when it was copied: the
- * rows of a paste on another track keep these gaps (the smallest goes to `track`).
+ * Its row in the copied selection (the page counts it in the order of the tracks now while
+ * they all exist, else as copied): the rows of a paste on another track keep these gaps
+ * (the smallest goes to `track`).
  */
 row: number
 /**

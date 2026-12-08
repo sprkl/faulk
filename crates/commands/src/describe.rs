@@ -297,7 +297,8 @@ fn pasted(
         let target = match base {
             Some(b) => usize::try_from(c.row - low)
                 .ok()
-                .and_then(|gap| order.get(b + gap))
+                .and_then(|gap| b.checked_add(gap))
+                .and_then(|r| order.get(r))
                 .map(|(id, _)| (*id).clone()),
             None => Some(c.track.clone()),
         };
