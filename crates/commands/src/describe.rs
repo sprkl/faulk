@@ -275,6 +275,38 @@ fn placement(p: &Project, id: &PlacementId) -> Option<(String, Label)> {
     Some((name.unwrap_or_default(), track(p, track_id)?))
 }
 
+/// What a paste puts down (#1157): the copied clips' names, from the copied content (or the
+/// live clip of a linked paste), and the tracks the copies land on.
+fn pasted(
+    p: &Project,
+    copied: &[crate::arrangement::CopiedPlacement],
+    clips: &[crate::arrangement::CopiedClip],
+    to: Option<&TrackId>,
+) -> Option<Subject> {
+    let order = p.tracks_in_order();
+    let base = to.and_then(|t| order.iter().position(|(id, _)| *id == t));
+    let low = copied.iter().map(|c| c.row).min().unwrap_or(0);
+    let mut subject = Subject::many();
+    for c in copied {
+        let name = clips
+            .iter()
+            .find(|k| k.id == c.placement.clip)
+            .map(|k| k.clip.name.clone())
+            .or_else(|| clip(p, &c.placement.clip).map(|(n, _)| n))
+            .unwrap_or_default();
+        let target = match base {
+            Some(b) => usize::try_from(c.row - low)
+                .ok()
+                .and_then(|gap| order.get(b + gap))
+                .map(|(id, _)| (*id).clone()),
+            None => Some(c.track.clone()),
+        };
+        subject.count += 1;
+        subject.add(Some(name.into()), target.and_then(|t| track(p, &t)));
+    }
+    Some(subject)
+}
+
 fn placements(p: &Project, ids: &[PlacementId]) -> Option<Subject> {
     let mut subject = Subject::many();
     for id in ids {
@@ -570,10 +602,13 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             | ar::Command::Delete { placements: ids }
             | ar::Command::Duplicate {
                 placements: ids, ..
-            }
-            | ar::Command::Paste {
-                placements: ids, ..
             } => placements(p, ids),
+            ar::Command::Paste {
+                placements: copied,
+                clips,
+                track: to,
+                ..
+            } => pasted(p, copied, clips, to.as_ref()),
             ar::Command::MoveToTrack { moves, .. } => {
                 let ids: Vec<_> = moves.iter().map(|m| m.placement.clone()).collect();
                 placements(p, &ids)

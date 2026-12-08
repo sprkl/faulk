@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { Clip, Track } from '../../lib/generated/protocol'
+import type { Clip, Placement, Track } from '../../lib/generated/protocol'
 import type { TrackEntry } from '../../lib/project/tracks'
 import { MAX_PX_PER_TICK, MIN_PX_PER_TICK, SNAP_SETTINGS, snapIn } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
@@ -25,6 +25,9 @@ import {
   pasteShift,
   pasteBlocker,
   pasteFits,
+  boardOf,
+  boardBlocks,
+  stillPlays,
   playsAt,
   resizeTo,
   resized,
@@ -706,6 +709,48 @@ describe('moves and copies that never replace a clip (#805)', () => {
     // Touching is not landing on.
     expect(pasteBlocker([a], 200, 0, [a, b])).toBeNull()
     expect(pasteBlocker([], 0, 0, [a])).toBeNull()
+  })
+
+  it('copies the placements and their clips as they are, then pastes them from that copy whatever happens to the sources (#1157)', () => {
+    const tracks = Object.fromEntries(entries.map((e) => [e.id, e.track]))
+    const board = boardOf([get('q1'), get('p1'), get('p2')], tracks)
+    // Rows from the highest copied track; one clip per distinct clip.
+    expect(board.placements.map((c) => [c.track, c.row, c.placement.start])).toEqual([
+      ['t1', 1, 960],
+      ['t0', 0, 0],
+      ['t0', 0, 3840],
+    ])
+    expect(board.clips.map((c) => c.id)).toEqual(['c', 'a'])
+    // A deep copy: lengthening the source afterwards leaves the board as it was.
+    const live = tracks.t0!.placements.p1 as { span: { ticks: { length: number } } }
+    const was = live.span.ticks.length
+    live.span.ticks.length = 99_999
+    expect((board.placements[1]!.placement.span as { ticks: { length: number } }).ticks.length).toBe(was)
+    live.span.ticks.length = was
+    // Blocks of the board: copied rows and spans, in the board's order.
+    expect(boardBlocks(board).map((b) => [b.row, b.start, b.end, b.track])).toEqual([
+      [1, 960, 2880, 't1'],
+      [0, 0, 3840, 't0'],
+      [0, 3840, 7680, 't0'],
+    ])
+    // A placement the project no longer holds is not copied.
+    expect(boardOf([{ ...get('p1'), id: 'gone' }], tracks).placements).toEqual([])
+  })
+
+  it('tells whether a clip as it is now still plays a copied placement, for a linked paste (#1157)', () => {
+    const copied = place('a', 0, 960, 500) as Placement
+    expect(stillPlays(copied, midi(3840))).toBe(true)
+    expect(stillPlays(copied, midi(400))).toBe(false)
+    const audio = (frames: number, looping: { start: number; end: number } | null = null) =>
+      ({ name: '', content: { audio: { frames, looping, start: 0, gain_db: 0, media: {} } } }) as unknown as Clip
+    const frames = { clip: 'a', start: 0, span: { frames: { length: 1000, offset: 100 } } } as Placement
+    expect(stillPlays(frames, audio(1100))).toBe(true)
+    expect(stillPlays(frames, audio(1000))).toBe(false)
+    expect(stillPlays(frames, audio(1000, { start: 0, end: 500 }))).toBe(true)
+    expect(stillPlays(frames, audio(100, { start: 0, end: 50 }))).toBe(false)
+    // The other kind never plays it.
+    expect(stillPlays(copied, audio(10_000))).toBe(false)
+    expect(stillPlays(frames, midi())).toBe(false)
   })
 
   it('refuses a paste that would end past the last tick (#1094)', () => {

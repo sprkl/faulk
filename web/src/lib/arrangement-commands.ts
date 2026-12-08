@@ -1,4 +1,4 @@
-import type { Command, IfOccupied, ScaleKind, Tick } from './generated/protocol'
+import type { Command, CopiedClip, CopiedPlacement, IfOccupied, ScaleKind, Tick } from './generated/protocol'
 
 /**
  * The commands of the arrangement view: every gesture of the timeline is one of them, sent once when the
@@ -49,12 +49,20 @@ export const duplicatePlacements = (placements: string[], linked: boolean, by?: 
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
 })
 /**
- * Puts copied placements down at a tick (`arrangement.paste`, #1094): the earliest one at `at`, the others keeping their distance;
- * on their own tracks, or with `track` for the highest source track and the same gap of rows for the others.
+ * Puts copied placements down at a tick (`arrangement.paste`, #1094), as they were copied (#1157): the earliest one at `at`, the
+ * others keeping their distance; on their own tracks, or with `track` for the highest copied row and the same gaps of rows for the
+ * others. An independent paste carries the copied clips' content; a linked one plays the clips themselves, so it carries none.
  */
-export const pastePlacements = (placements: string[], at: Tick, linked: boolean, track?: string, ifOccupied: IfOccupied = 'replace'): Command => ({
+export const pastePlacements = (
+  board: { placements: readonly CopiedPlacement[]; clips: readonly CopiedClip[] },
+  at: Tick,
+  linked: boolean,
+  track?: string,
+  ifOccupied: IfOccupied = 'replace',
+): Command => ({
   type: 'arrangement.paste',
-  placements,
+  placements: [...board.placements],
+  ...(linked ? {} : { clips: [...board.clips] }),
   at,
   linked,
   ...(track === undefined ? {} : { track }),

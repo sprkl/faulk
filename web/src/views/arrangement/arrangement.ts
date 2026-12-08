@@ -5,7 +5,8 @@
  * `crates/commands/src/arrangement.rs` accepts. No DOM.
  */
 
-import type { Note, Placement, Project, TickLoop } from '../../lib/generated/protocol'
+import type { Clip, CopiedClip, CopiedPlacement, Note, Placement, Project, TickLoop, Track } from '../../lib/generated/protocol'
+import type { Board } from './clipboard'
 import type { MediaRef } from '../../lib/audio/import/pipeline'
 import { framesPerTick, framesToTicks } from '../../lib/audio/time'
 import { DEFAULT_TOTAL_BARS, snapBy, tickToX, type Snap, type View } from '../../lib/components/timegrid/grid'
@@ -619,6 +620,51 @@ export function pasteBlocker(sources: readonly Block[], at: number, shift: numbe
     }
   }
   return found
+}
+
+/**
+ * What a copy of `from` puts on the board (#1157): each placement as it is now (deep copies, so nothing that happens later
+ * reaches them), with its track and its row counted from the highest copied track, and the content of each clip once.
+ * Blocks whose placement or clip the project no longer holds are left out.
+ */
+export function boardOf(from: readonly Block[], tracks: Project['tracks']): Board {
+  const low = from.reduce((min, b) => Math.min(min, b.row), Infinity)
+  const placements: CopiedPlacement[] = []
+  const clips: CopiedClip[] = []
+  for (const b of from) {
+    const track = tracks[b.track]
+    const placement = track?.placements[b.id]
+    const clip = placement && track.clips[placement.clip]
+    if (!placement || !clip) continue
+    placements.push({ track: b.track, row: b.row - low, placement: structuredClone(placement) })
+    if (!clips.some((c) => c.id === placement.clip)) clips.push({ id: placement.clip, clip: structuredClone(clip) })
+  }
+  return { placements, clips }
+}
+
+/**
+ * The board's placements as blocks (#1157), in its order, for the checks a paste makes before it is sent (`pasteShift`,
+ * `pasteFits`, `pasteBlocker`): each on its copied row (0 for the highest copied track), from its copied start, its length that
+ * of the copy (an audio one's frames at `bpm`, the tempo now, as the project counts them).
+ */
+export function boardBlocks(board: Board, bpm = 120): Block[] {
+  const clips = Object.fromEntries(board.clips.map((c) => [c.id, c.clip]))
+  return board.placements.flatMap((c, i) =>
+    blocksOfTrack({ id: c.track, index: c.row, track: { color: null, placements: { [`copied-${i}`]: c.placement }, clips } as unknown as Track }, bpm),
+  )
+}
+
+/**
+ * Whether a clip as it is now can still play a placement as it was copied (#1157), the rule of a linked `arrangement.paste`: the
+ * same kind, the copied offset inside the clip, and an audio placement without a loop ending within the clip's frames.
+ */
+export function stillPlays(placement: Placement, clip: Clip): boolean {
+  if ('ticks' in placement.span) return 'midi' in clip.content && placement.span.ticks.offset < clip.content.midi.length
+  if (!('audio' in clip.content)) return false
+  const { offset, length } = placement.span.frames
+  const { frames, looping } = clip.content.audio
+  const looped = !!looping && looping.start < looping.end && looping.end <= frames
+  return offset < frames && (looped || offset + length <= frames)
 }
 
 /** Whether a paste of `sources` at `at` ends within the last tick (the command refuses it past). */
