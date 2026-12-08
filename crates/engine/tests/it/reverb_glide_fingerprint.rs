@@ -2,6 +2,12 @@
 //! the `time_change` setting existed. The fingerprint below was taken on `develop` at
 //! 6b2023c, the build that preceded it (FNV-1a over the bits of every output sample), by this
 //! very test.
+//!
+//! Issue #1089 changed the network on purpose (one comb tank shared by the two channels, a
+//! right all-pass chain of its own), so every sample changed: the fingerprint was taken again
+//! on that build, by this test. It keeps pinning the samples of the
+//! pre-delay's default path against later changes; the behaviour of Glide itself (the pitch
+//! bend, the slew, the onset) is checked by `reverb.rs`, independently of the exact samples.
 
 use engine::device::{AudioIo, BlockCtx, Device, Event, EventBuffer, Transport};
 use engine::devices::reverb::{DAMPING, MIX, PREDELAY, Reverb, SIZE};
@@ -104,5 +110,5 @@ fn the_default_pre_delay_renders_as_before_time_change_existed() {
     // The other rates are covered by the native/WASM parity test, within its tolerance.
     let got = fingerprint(48_000.0);
     println!("fingerprint {got:#018x}");
-    assert_eq!(got, 0x209b_dd7a_30a6_17a8);
+    assert_eq!(got, 0x2593_c0e7_8a7e_4338);
 }

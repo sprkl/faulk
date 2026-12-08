@@ -34711,7 +34711,7 @@
     {
       "kind": "faulk.reverb",
       "kind_id": 4,
-      "memory_bytes": 597912,
+      "memory_bytes": 600128,
       "midi_output": null,
       "name": "Reverb",
       "named_keys": [],
