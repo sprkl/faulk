@@ -2281,9 +2281,18 @@
   function cutToBoard(from: readonly Block[] = selection) {
     const n = copyToBoard(from, false)
     if (n === 0) return
+    const active = document.activeElement as HTMLElement | null
+    const lost = !active || active === document.body || from.some((b) => b.id === active.dataset?.block)
     if (!run(deletePlacements(from.map((b) => b.id)))) return
     picked = new Set()
     announce(n === 1 ? t('arrangement.saidCutOne') : t('arrangement.saidCut', { n }))
+    // The focus was on a clip that went (or nowhere, after the menu): the cursor takes it where the earliest cut clip began, so
+    // the keyboard stays in the grid and Ctrl+V pastes there (or wherever the cursor is moved to).
+    if (lost) {
+      const first = [...from].sort((x, y) => x.row - y.row || x.start - y.start)[0]!
+      cursorAt = { row: first.row, tick: first.start }
+      void focusCursor()
+    }
   }
 
   /** Whether the free cursor has the keyboard on a track's row: a paste then goes where it stands. */

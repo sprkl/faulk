@@ -3556,7 +3556,16 @@ fn check_copied_clip(clip: &Clip, field: &str) -> Result<(), CommandError> {
             let notes: Vec<Note> = notes.iter().copied().collect();
             crate::clip::check_notes(&notes, *length, &format!("{field}.notes"))
         }
-        ClipContent::Audio { .. } => {
+        ClipContent::Audio { gain_db, .. } => {
+            // The gain `clip.audio.set_gain` sets: a copy never brings in one it would refuse.
+            if !(*gain_db == f64::NEG_INFINITY
+                || (project::MIN_GAIN_DB..=project::MAX_GAIN_DB).contains(gain_db))
+            {
+                return Err(invalid(
+                    format!("{field}.gain_db"),
+                    "a gain from -96 to +6 dB, or null for silence",
+                ));
+            }
             let snap =
                 crate::clip::audio_snapshot(clip).ok_or_else(|| invalid(field, "an audio clip"))?;
             crate::clip::check_audio(&snap, field)

@@ -280,6 +280,13 @@ for (const [locale, w] of [
     await expect(said).toHaveText(w.cut)
     await expect.poll(lengths).toBe(`2@0+${BAR}`)
     expect(await done(page)).toBe(before + 1)
+    // The free cursor took the focus where the clip was: Ctrl+V right away puts it back there, Ctrl+Z takes that back.
+    await expect(page.getByTestId('arr-cursor')).toBeFocused()
+    await page.keyboard.press('Control+v')
+    await expect(said).toHaveText(w.pasted)
+    await expect.poll(lengths).toBe(`1@0+${BAR} 2@0+${BAR}`)
+    await page.keyboard.press('Control+z')
+    await expect.poll(lengths).toBe(`2@0+${BAR}`)
     await selectTrack(page, 0)
     await page.keyboard.press('Control+v')
     await expect(said).toHaveText(w.pasted)

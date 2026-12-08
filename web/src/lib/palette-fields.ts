@@ -6,7 +6,7 @@
  * knows (`PaletteContext`), the palette shows the result and `command-palette.ts` builds the command from the texts.
  */
 import type { MessageKey } from './i18n'
-import type { CatalogEntry, CommandField, Note } from './generated/protocol'
+import type { CatalogEntry, CommandField, CopiedClip, CopiedPlacement, Note } from './generated/protocol'
 import { loopTexts, type AudioLoopClip } from './audio/clip-loop'
 import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
 
@@ -23,6 +23,8 @@ export interface PaletteContext {
   lanes: readonly { id: string; name: string }[]
   /** The placements selected in the arrangement. */
   placements: readonly { id: string; clip: string }[]
+  /** Those placements as `arrangement.paste` takes them (#1157): each as it is now with its track and row, and their clips' content. */
+  copy?: { placements: readonly CopiedPlacement[]; clips: readonly CopiedClip[] } | null
   /** The notes selected in the piano roll, of the open clip. */
   notes: readonly Note[]
   /** The devices of the selected track, in chain order, with the name to show. */
@@ -120,6 +122,13 @@ export function resolveField(entry: CatalogEntry, field: CommandField, ctx: Pale
   if (ref === 'PlacementId') {
     const only = ctx.placements.length === 1 ? ctx.placements[0] : undefined
     return only ? { ...base, source: 'placement', text: only.id } : need('placement')
+  }
+  if (entry.name === 'arrangement.paste' && field.kind === 'json') {
+    // A paste takes the copy itself, not identifiers (#1157): the selected placements as they are now, and their clips.
+    const copy = ctx.copy
+    if (!copy || copy.placements.length === 0) return field.name === 'placements' ? need('placements') : { ...base, source: 'none', text: '' }
+    if (field.name === 'placements') return { ...base, source: 'placements', text: JSON.stringify(copy.placements), count: copy.placements.length }
+    if (field.name === 'clips') return { ...base, source: 'none', text: JSON.stringify(copy.clips) }
   }
   if (field.name === 'placements' && field.kind === 'json') {
     if (ctx.placements.length === 0) return need('placements')

@@ -931,6 +931,12 @@ fn an_audio_board_is_checked_against_its_clip() {
         *frames = ::project::Frame::new(media.frames.get() + 1);
     }
     cases.push((b, "clips[0]"));
+    // A gain `clip.audio.set_gain` would refuse.
+    let mut b = board.clone();
+    if let ClipContent::Audio { gain_db, .. } = &mut b.clips[0].clip.content {
+        *gain_db = 200.0;
+    }
+    cases.push((b, "clips[0].gain_db"));
     for (b, field) in cases {
         let error = refused(
             &state,
