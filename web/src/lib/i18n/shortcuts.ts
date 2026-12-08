@@ -58,6 +58,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipOpen': 'Open the clip in the piano roll',
     'shortcut.clipDuplicate': 'Copy the selected clips right after them, as independent clips',
     'shortcut.clipCopy': 'Copy the selected clips to paste them elsewhere',
+    'shortcut.clipCut': 'Cut the selected clips to paste them elsewhere: they leave the timeline, one undo brings them back',
     'shortcut.clipPaste':
       'Paste the copied clips, as independent clips: at the free cursor when it has the keyboard, else at the playhead on the selected track',
     'shortcut.clipPasteLinked': 'Paste the copied clips, linked, on their own track: editing one changes every copy',
@@ -204,6 +205,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
     'shortcut.clipCopy': 'Copier les clips sélectionnés pour les coller ailleurs',
+    'shortcut.clipCut': 'Couper les clips sélectionnés pour les coller ailleurs : ils quittent la timeline, une annulation les rend',
     'shortcut.clipPaste':
       'Coller les clips copiés, en clips indépendants : au curseur libre quand il a le clavier, sinon à la tête de lecture sur la piste sélectionnée',
     'shortcut.clipPasteLinked': 'Coller les clips copiés, en lié, sur leur propre piste : modifier un clip change toutes les copies',

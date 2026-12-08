@@ -102,9 +102,13 @@
     maxScrollY,
     copyBlocked,
     copyShift,
+    boardBlocks,
+    boardOf,
     pasteBlocker,
     pasteFits,
     pasteShift,
+    stillPlays,
+    withRowsNow,
     landingOn,
     repeatCovers,
     loops,
@@ -138,7 +142,7 @@
     MAX_TICK,
     type Block,
   } from './arrangement'
-  import { boardPlacements, setBoardPlacements } from './clipboard'
+  import { heldBoard, setBoard } from './clipboard'
   import { drawArrangement } from './draw'
   import { drawAutomation, type LaneScene } from './automation/draw'
   import {
@@ -2056,6 +2060,7 @@
           run: () => openBlock(block),
         },
         { id: 'copy', label: t('arrangement.copy'), shortcut: mod(['C']), separator: true, run: () => copyToBoard() },
+        { id: 'cut', label: t('arrangement.cut'), shortcut: mod(['X']), run: () => cutToBoard() },
         { id: 'duplicate', label: t('arrangement.duplicate'), shortcut: mod(['D']), run: () => duplicate(false) },
         { id: 'duplicate-linked', label: t('arrangement.duplicateLinked'), shortcut: mod(['Shift', 'D']), run: () => duplicate(true) },
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
@@ -2094,7 +2099,7 @@
       }
       // The copied clips can be pasted on any free part of a track: the highest goes on this row, at this bar (#1094).
       const projectId = project.view?.project.id
-      if (entry && projectId && boardPlacements(projectId).length > 0) {
+      if (entry && projectId && heldBoard(projectId)) {
         const spot = { row: where.track, tick: start }
         items.push(
           { id: 'paste', label: t('arrangement.pasteHere'), shortcut: chordText(['Mod', 'V']), run: () => pasteFromBoard(false, spot) },
@@ -2254,16 +2259,40 @@
     if (copied && keyboard && first) void focusItem(first.id)
   }
 
-  // --- copy and paste (#1094) ---------------------------------------------------------------------------------------
-  /** Ctrl+C: the clips (the selection by default) are put aside on the page's board, to be pasted anywhere. */
-  function copyToBoard(from: readonly Block[] = selection) {
-    const id = project.view?.project.id
-    if (!id || from.length === 0) return announce(t('arrangement.saidCopyNone'))
-    setBoardPlacements(
-      id,
-      from.map((b) => b.id),
-    )
-    announce(from.length === 1 ? t('arrangement.saidBoardOne') : t('arrangement.saidBoard', { n: from.length }))
+  // --- copy, cut and paste (#1094, #1157) --------------------------------------------------------------------------
+  /**
+   * Ctrl+C: the clips (the selection by default) are put aside on the page's board as they are now, placements and clips' content,
+   * to be pasted anywhere, whatever becomes of them afterwards. Returns how many were copied.
+   */
+  function copyToBoard(from: readonly Block[] = selection, said = true): number {
+    const view = project.view
+    const board = view && from.length > 0 ? boardOf(from, view.project.tracks) : null
+    if (!view || !board || board.placements.length === 0) {
+      announce(t('arrangement.saidCopyNone'))
+      return 0
+    }
+    setBoard(view.project.id, board)
+    const n = board.placements.length
+    if (said) announce(n === 1 ? t('arrangement.saidBoardOne') : t('arrangement.saidBoard', { n }))
+    return n
+  }
+
+  /** Ctrl+X: the clips are copied to the board, then removed from the timeline in one step (one Undo brings them back). */
+  function cutToBoard(from: readonly Block[] = selection) {
+    const n = copyToBoard(from, false)
+    if (n === 0) return
+    const active = document.activeElement as HTMLElement | null
+    const lost = !active || active === document.body || from.some((b) => b.id === active.dataset?.block)
+    if (!run(deletePlacements(from.map((b) => b.id)))) return
+    picked = new Set()
+    announce(n === 1 ? t('arrangement.saidCutOne') : t('arrangement.saidCut', { n }))
+    // The focus was on a clip that went (or nowhere, after the menu): the cursor takes it where the earliest cut clip began, so
+    // the keyboard stays in the grid and Ctrl+V pastes there (or wherever the cursor is moved to).
+    if (lost) {
+      const first = [...from].sort((x, y) => x.row - y.row || x.start - y.start)[0]!
+      cursorAt = { row: first.row, tick: first.start }
+      void focusCursor()
+    }
   }
 
   /** Whether the free cursor has the keyboard on a track's row: a paste then goes where it stands. */
@@ -2272,16 +2301,22 @@
   /**
    * Ctrl+V (Ctrl+Shift+V linked): the copied clips at the free cursor when it has the keyboard, else at the playhead on the
    * selected track; `where` says another place (the menu of an empty part). The highest copied track goes there and the others
-   * keep their gap. Everything or nothing: a taken place, a track that does not fit, or a copied clip that is gone is said and
+   * keep the gaps they had when copied. Ctrl+V puts down independent copies of what was copied, even when the sources changed or
+   * are gone; Ctrl+Shift+V new placements of the copied clips themselves, on their own tracks, while they exist (#1157).
+   * Everything or nothing: a taken place, a track that does not fit, or a linked copy whose clip is gone or changed is said and
    * nothing changes (the rule of #805, the clip in the way is named).
    */
   function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }) {
-    const projectId = project.view?.project.id
-    const ids = projectId ? boardPlacements(projectId) : []
-    if (ids.length === 0) return announce(t('arrangement.saidPasteNone'))
-    const sources = ids.map((id) => blocks.find((b) => b.id === id))
-    if (sources.some((b) => !b)) return announce(t('arrangement.saidPasteGone'))
-    const copied = sources as Block[]
+    const view = project.view
+    const held = view ? heldBoard(view.project.id) : null
+    if (!view || !held) return announce(t('arrangement.saidPasteNone'))
+    // Tracks reordered since the copy carry their copies; a copied track that is gone leaves the gaps as they were copied.
+    const board = withRowsNow(
+      held,
+      entries.map((e) => e.id),
+    )
+    const copied = boardBlocks(board, view.project.tempo[0]?.bpm ?? 120)
+    if (copied.length === 0) return announce(t('arrangement.saidPasteNone'))
     const keyboard = (document.activeElement as HTMLElement | null)?.dataset?.block !== undefined
     let at = where
     if (!at) {
@@ -2294,6 +2329,7 @@
     }
     const target = entries[at.row]
     if (!target) return announce(t('arrangement.saidNoTrack'))
+    // The copied rows start at 0: the highest copied track lands on `at.row`, the others keep their gaps.
     const landing = pasteShift(copied, at.row, trackList)
     if ('refused' in landing) {
       if (landing.refused === 'edge') return announce(t('arrangement.saidNoTrack'))
@@ -2301,18 +2337,28 @@
       const track = entry ? trackLabel(entry, t) : ''
       return announce(entry && isMidi(entry.track) ? t('audio.saidNotAudioTrack', { track }) : t('arrangement.saidNotMidiTrack', { track }))
     }
-    if (linked && landing.shift !== 0) return announce(t('arrangement.saidPasteLinked'))
+    if (linked) {
+      // A linked copy plays the clip itself: it needs the clip (its track gone, the clip went with it), as it can still play the
+      // copy, and it stays on the track it was copied from.
+      for (const c of board.placements) {
+        const clip = view.project.tracks[c.track]?.clips[c.placement.clip]
+        const name = board.clips.find((k) => k.id === c.placement.clip)?.clip.name.trim() || t('arrangement.clipDefault')
+        if (!clip) return announce(t('arrangement.saidPasteLinkedGone', { clip: name }))
+        if (!stillPlays(c.placement, clip)) return announce(t('arrangement.saidPasteLinkedChanged', { clip: name }))
+      }
+      if (copied.some((b) => entries[b.row + landing.shift]?.id !== b.track)) return announce(t('arrangement.saidPasteLinked'))
+    }
     if (!pasteFits(copied, at.tick)) return announce(t('arrangement.saidPasteEnd'))
     const blocker = pasteBlocker(copied, at.tick, landing.shift, blocks)
     if (blocker)
       return announce(t('arrangement.saidPasteBlocked', { clip: blocker.name || t('arrangement.clipDefault'), bar: barNumberOf(meter, blocker.start) }))
     const before = new Set(blocks.map((b) => b.id))
-    const top = copied.reduce((low, b) => Math.min(low, b.row), Infinity)
-    if (!run(pastePlacements(ids as string[], at.tick, linked, entries[top + landing.shift]!.id, 'refuse'))) return
+    const top = entries[landing.shift]!.id
+    if (!run(pastePlacements(board, at.tick, linked, top, 'refuse'))) return
     const fresh = blocks.filter((b) => !before.has(b.id))
     if (fresh.length === 0) return
     picked = new Set(fresh.map((b) => b.id))
-    select(entries[top + landing.shift]!.id)
+    select(top)
     const said_ = { n: fresh.length, bar: barNumberOf(meter, at.tick) }
     announce(fresh.length === 1 ? t('arrangement.saidPastedOne', said_) : t('arrangement.saidPasted', said_))
     const first = [...fresh].sort((x, y) => x.start - y.start)[0]
@@ -2733,6 +2779,11 @@
       if (autoSel) return
       const focused = focusedOutsideSelection(event)
       copyToBoard(focused ? [focused] : selection)
+    } else if (mod && !event.shiftKey && event.key.toLowerCase() === 'x') {
+      // As Ctrl+C, then the clips go: one history entry (#1157).
+      if (autoSel || event.repeat) return
+      const focused = focusedOutsideSelection(event)
+      cutToBoard(focused ? [focused] : selection)
     } else if (mod && event.key.toLowerCase() === 'v') {
       if (autoSel || event.repeat) return
       pasteFromBoard(event.shiftKey)

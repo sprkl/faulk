@@ -167,6 +167,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.clipEnds', chords: [['Home'], ['End']] },
       { label: 'shortcut.clipOpen', chords: [['Enter']], covers: ['Enter'] },
       { label: 'shortcut.clipCopy', chords: [['Mod', 'C']] },
+      { label: 'shortcut.clipCut', chords: [['Mod', 'X']] },
       { label: 'shortcut.clipPaste', chords: [['Mod', 'V']] },
       { label: 'shortcut.clipPasteLinked', chords: [['Mod', 'Shift', 'V']] },
       { label: 'shortcut.clipDuplicate', chords: [['Mod', 'D']] },

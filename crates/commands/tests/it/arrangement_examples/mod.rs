@@ -94,6 +94,15 @@ pub fn fx() -> ArFx {
     }
 }
 
+/// A placement of the fixture's MIDI track as the page's board holds it (#1157).
+pub fn copied(f: &ArFx, id: &PlacementId) -> arrangement::CopiedPlacement {
+    arrangement::CopiedPlacement {
+        track: f.track.clone(),
+        row: 0,
+        placement: f.state.project.tracks[&f.track].placements[id].clone(),
+    }
+}
+
 fn track_mut<'a>(state: &'a mut State, id: &TrackId) -> &'a mut ::project::Track {
     state.project.tracks.get_mut(id).unwrap()
 }
@@ -225,16 +234,22 @@ pub fn examples() -> Vec<(Command, State)> {
             by: None,
             if_occupied: arrangement::IfOccupied::Replace,
         }),
-        // Pasted at a tick: independent, then linked and over what is there (#1094).
+        // Pasted at a tick, as copied (#1157): independent, then linked and over what is
+        // there (#1094).
         on(arrangement::Command::Paste {
-            placements: vec![f.a.clone(), f.b.clone()],
+            placements: vec![copied(&f, &f.a), copied(&f, &f.b)],
+            clips: vec![arrangement::CopiedClip {
+                id: f.looped.clone(),
+                clip: f.state.project.tracks[&f.track].clips[&f.looped].clone(),
+            }],
             at: Tick(20_000),
             track: None,
             linked: false,
             if_occupied: arrangement::IfOccupied::Refuse,
         }),
         on(arrangement::Command::Paste {
-            placements: vec![f.a.clone()],
+            placements: vec![copied(&f, &f.a)],
+            clips: Vec::new(),
             at: Tick(4_000),
             track: None,
             linked: true,

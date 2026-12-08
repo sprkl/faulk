@@ -61,10 +61,14 @@ describe('moving to another track', () => {
       if_occupied: 'refuse',
     })
     expect(duplicatePlacements(['p'], true)).toEqual({ type: 'arrangement.duplicate', placements: ['p'], linked: true })
-    expect(pastePlacements(['p'], 960, false)).toEqual({ type: 'arrangement.paste', placements: ['p'], at: 960, linked: false })
-    expect(pastePlacements(['p'], 960, true, 't', 'refuse')).toEqual({
+    // The paste carries the copy (#1157): the clips' content for an independent paste, none for a linked one.
+    const placement = { clip: 'c', start: 0, span: { ticks: { length: 960, offset: 0 } } }
+    const clip = { name: 'A', color: null, slot: null, content: { midi: { length: 960, looping: null, notes: [] } } }
+    const board = { placements: [{ track: 't', row: 0, placement }], clips: [{ id: 'c', clip }] }
+    expect(pastePlacements(board, 960, false)).toEqual({ type: 'arrangement.paste', placements: board.placements, clips: board.clips, at: 960, linked: false })
+    expect(pastePlacements(board, 960, true, 't', 'refuse')).toEqual({
       type: 'arrangement.paste',
-      placements: ['p'],
+      placements: board.placements,
       at: 960,
       linked: true,
       track: 't',
