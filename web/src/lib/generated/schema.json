@@ -35097,10 +35097,10 @@
         },
         {
           "default": 6,
-          "description": "Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.",
+          "description": "Length of one LFO cycle in synced mode: a note value from 1/32 to 1/1 (four quarter notes), counted from the start of the song; or 1, 2, 4 or 8 bars, which follow the time signature in force and start again at each change.",
           "id": 8,
           "key": "lfo_division",
-          "max": 12,
+          "max": 13,
           "min": 0,
           "scale": "linear",
           "smoothing_seconds": 0,
@@ -35119,7 +35119,8 @@
             "whole",
             "two_bars",
             "four_bars",
-            "eight_bars"
+            "eight_bars",
+            "bar"
           ]
         },
         {
@@ -36653,7 +36654,7 @@
     {
       "kind": "faulk.bloom",
       "kind_id": 14,
-      "memory_bytes": 61848,
+      "memory_bytes": 61864,
       "midi_output": null,
       "name": "Bloom",
       "named_keys": [],
@@ -36706,10 +36707,10 @@
         },
         {
           "default": 9,
-          "description": "Length of one cycle in synced mode, as a note value of the project tempo: 1/32 to a whole note, with triplets (T) and dotted values (.).",
+          "description": "Length of one cycle in synced mode: a note value from 1/32 to 1/1 (four quarters; T triplet, . dotted), counted from the song's start; or 1, 2, 4 or 8 bars, which follow the time signature in force and restart at each change.",
           "id": 3,
           "key": "division",
-          "max": 9,
+          "max": 13,
           "min": 0,
           "scale": "linear",
           "smoothing_seconds": 0,
@@ -36725,7 +36726,11 @@
             "quarter",
             "quarter_dotted",
             "half",
-            "whole"
+            "whole",
+            "two_bars",
+            "four_bars",
+            "eight_bars",
+            "bar"
           ]
         },
         {
@@ -37420,10 +37425,10 @@
         },
         {
           "default": 9,
-          "description": "Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.",
+          "description": "Length of one LFO cycle in synced mode: a note value from 1/32 to 1/1 (four quarter notes), counted from the start of the song; or 1, 2, 4 or 8 bars, which follow the time signature in force and start again at each change.",
           "id": 11,
           "key": "lfo_division",
-          "max": 12,
+          "max": 13,
           "min": 0,
           "scale": "linear",
           "smoothing_seconds": 0,
@@ -37442,7 +37447,8 @@
             "whole",
             "two_bars",
             "four_bars",
-            "eight_bars"
+            "eight_bars",
+            "bar"
           ]
         },
         {
@@ -48562,7 +48568,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 77,
+  "protocol_version": 78,
   "scale_intervals": [
     {
       "intervals": [
