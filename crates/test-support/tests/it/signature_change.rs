@@ -287,7 +287,7 @@ fn db(ratio: f32) -> f32 {
 
 /// The Filter after the synth, its LFO a synced square of two bars, 3 octaves deep around
 /// 300 Hz, over a held low saw: two bars bright, two dark... in the signature in force.
-fn filter_sweep(s: &mut Session, track: &project::TrackId) {
+fn filter_sweep(s: &mut Session, track: &project::TrackId) -> project::DeviceId {
     let fx = insert(s, track, "faulk.filter");
     set(s, &fx, "mode", 0.0);
     set(s, &fx, "cutoff", 300.0);
@@ -298,6 +298,7 @@ fn filter_sweep(s: &mut Session, track: &project::TrackId) {
     set(s, &fx, "lfo_shape", square as f64);
     set(s, &fx, "lfo_depth", 3.0);
     clip_of(s, track, 20_000, &[(0, 40, 19_000)]);
+    fx
 }
 
 #[test]
@@ -497,4 +498,147 @@ fn the_example_project_is_written_for_the_ear() {
     r.assert_clean();
     r.assert_audible(0.5..11.0, 0.05);
     r.write_wav("997-example");
+}
+
+// ---------------------------------------------------------------- one bar (#1163)
+
+/// The fixture (its synth, no metronome) with one bar of 2/4 at tick 7680 between 4/4.
+fn two_four_session() -> (Session, project::TrackId) {
+    let f = fixture();
+    let mut s = Session::from_state(f.state.clone(), context());
+    for (tick, numerator, denominator) in [(7680, 2, 4), (9600, 4, 4)] {
+        s.run(Command::Arrangement(
+            arrangement::Command::SetTimeSignatureChange {
+                tick: Tick(tick),
+                numerator,
+                denominator,
+            },
+        ));
+    }
+    (s, f.track)
+}
+
+fn division_index(key: &str) -> f64 {
+    DIVISION_KEYS.iter().position(|k| *k == key).unwrap() as f64
+}
+
+/// [`filter_sweep`] at the division `key`: a synced square, bright on the first half of each
+/// cycle and dark on the second.
+fn filter_at(s: &mut Session, track: &project::TrackId, key: &str) {
+    let fx = filter_sweep(s, track);
+    set(s, &fx, "lfo_division", division_index(key));
+}
+
+/// Asserts each `(from, to)` half bar in ticks is bright (`true`) or dark against the
+/// brightest half: more than 6 dB apart. Each window keeps 100 ticks off its edges.
+fn assert_halves(r: &Render, halves: &[(i64, i64, bool)]) {
+    let rms: Vec<f32> = halves
+        .iter()
+        .map(|&(from, to, _)| rms_ticks(r, from + 100, to - 100))
+        .collect();
+    let bright = halves
+        .iter()
+        .zip(&rms)
+        .filter(|(h, _)| h.2)
+        .map(|(_, v)| *v)
+        .fold(f32::MAX, f32::min);
+    for ((from, to, is_bright), v) in halves.iter().zip(&rms) {
+        if *is_bright {
+            assert!(
+                db(*v / bright) > -3.0,
+                "{from}..{to} bright: {v} (rms {rms:?})"
+            );
+        } else {
+            assert!(
+                db(bright / *v) > 6.0,
+                "{from}..{to} dark: {v} against {bright} (rms {rms:?})"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_filter_lfo_of_one_bar_restarts_on_every_bar_line_through_a_two_four_bar() {
+    // Bars at 0, 3840, 7680 (2/4: 1920 ticks), 9600, 13440: bright on the first half of each.
+    let (mut s, track) = two_four_session();
+    filter_at(&mut s, &track, "bar");
+    play_from_0(&mut s);
+    s.render_secs(9.5);
+    let r = every_block_size(s.scenario());
+    r.write_wav("1163-one-bar");
+    assert_halves(
+        &r,
+        &[
+            (0, 1920, true),
+            (1920, 3840, false),
+            (3840, 5760, true),
+            (5760, 7680, false),
+            (7680, 8640, true),
+            (8640, 9600, false),
+            (9600, 11520, true),
+            (11520, 13440, false),
+            (13440, 15360, true),
+            (15360, 17280, false),
+        ],
+    );
+    // The whole note keeps the grid of tick 0: after the 2/4 bar its bright half is the second
+    // half of each bar (the issue's report).
+    let (mut s, track) = two_four_session();
+    filter_at(&mut s, &track, "whole");
+    play_from_0(&mut s);
+    s.render_secs(9.5);
+    let whole = render_native(s.scenario());
+    assert_halves(
+        &whole,
+        &[
+            (0, 1920, true),
+            (1920, 3840, false),
+            (9600, 11520, false),
+            (11520, 13440, true),
+        ],
+    );
+}
+
+#[test]
+fn a_filter_lfo_of_one_bar_restarts_on_every_bar_line_through_six_eight() {
+    // 4/4 to 7680, 6/8 bars of 2880 ticks at 7680 and 10560, 4/4 again from 13440.
+    let (mut s, track) = effects_session(true);
+    filter_at(&mut s, &track, "bar");
+    play_from_0(&mut s);
+    s.render_secs(9.5);
+    let r = every_block_size(s.scenario());
+    assert_halves(
+        &r,
+        &[
+            (3840, 5760, true),
+            (5760, 7680, false),
+            (7680, 9120, true),
+            (9120, 10560, false),
+            (10560, 12000, true),
+            (12000, 13440, false),
+            (13440, 15360, true),
+            (15360, 17280, false),
+        ],
+    );
+}
+
+#[test]
+fn ripple_and_bloom_at_one_bar_render_the_same_at_every_block_size_and_on_both_targets() {
+    for kind in ["faulk.ripple", "faulk.bloom"] {
+        let (mut s, track) = two_four_session();
+        let fx = insert(&mut s, &track, kind);
+        if kind == "faulk.ripple" {
+            set(&mut s, &fx, "lfo_sync", 1.0);
+            set(&mut s, &fx, "lfo_division", division_index("bar"));
+        } else {
+            set(&mut s, &fx, "sync", 1.0);
+            set(&mut s, &fx, "division", division_index("bar"));
+            set(&mut s, &fx, "depth", 100.0);
+        }
+        clip_of(&mut s, &track, 20_000, &[(0, 40, 19_000)]);
+        play_from_0(&mut s);
+        s.render_secs(6.0);
+        let r = every_block_size(s.scenario());
+        r.assert_audible(0.5..6.0, 0.01);
+    }
 }

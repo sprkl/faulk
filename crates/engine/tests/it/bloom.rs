@@ -21,7 +21,7 @@ use engine::devices::bloom::{
     MAX_SWEEP_SECONDS, MIX, MODE, RATE, SHAPE, STEREO_PHASE, SYNC, TONE, TRIANGLE, VIBRATO,
 };
 use engine::msg::ParamId;
-use engine::time::Tempo;
+use engine::time::{MeterPoint, Tempo, Tick, TimeSignature};
 
 const SR: f32 = 48_000.0;
 /// Ticks per frame at 120 BPM and 48 kHz (960 per quarter note).
@@ -872,12 +872,16 @@ fn the_descriptor_is_a_valid_effect_and_its_defaults_are_the_new_device() {
             "mix"
         ]
     );
-    // The note values are the Echo's.
+    // The divisions are the LFO's (#1163): the Echo's ten note values first, at the indices a
+    // project already holds, then 2, 4, 8 bars and one bar.
     let division = DESCRIPTOR.param(ParamId(DIVISION)).unwrap();
     let echo = engine::devices::echo::DESCRIPTOR
         .param(ParamId(engine::devices::echo::DIVISION))
         .unwrap();
-    assert_eq!(division.values, echo.values);
+    assert_eq!(&division.values[..10], echo.values);
+    assert_eq!(division.values, engine::dsp::lfo::DIVISION_KEYS);
+    assert_eq!(division.max, 13.0);
+    assert_eq!(division.default, 9.0);
     let input = noise(5_000, 8);
     let mut fresh = Bloom::new(SR).unwrap();
     let mut set_to_defaults = Bloom::new(SR).unwrap();
@@ -1268,4 +1272,258 @@ fn above_the_declared_rate_the_delays_stay_within_the_lines() {
     check(&l);
     check(&r);
     assert!(peak(&l) < 20.0);
+}
+
+// ---------------------------------------------------------------- bar divisions (#1163)
+
+#[path = "reference/old_bloom.rs"]
+mod old_bloom;
+
+/// The divisions' indices (`dsp::lfo::DIVISION_KEYS`).
+const WHOLE: f32 = 9.0;
+const FOUR_BARS: f32 = 11.0;
+const ONE_BAR: f32 = 13.0;
+
+/// 4/4, one bar of 2/4 at tick 7680, 4/4 again from 9600; leaked for a `'static` transport.
+fn two_four_bar() -> &'static [MeterPoint] {
+    Box::leak(Box::new([
+        MeterPoint {
+            tick: Tick(7680),
+            signature: TimeSignature::new(2, 4).unwrap(),
+        },
+        MeterPoint {
+            tick: Tick(9600),
+            signature: TimeSignature::COMMON,
+        },
+    ]))
+}
+
+/// Playing at 120 BPM from tick 0 under `changes`.
+fn playing_with(changes: &'static [MeterPoint]) -> impl Fn(usize) -> Transport<'static> {
+    move |start| Transport {
+        signature_changes: changes,
+        ..playing_at(120.0, start as f64 * TPF_120)
+    }
+}
+
+/// Runs `input` (left, and right at -0.5 times it) through any device in blocks of `size`
+/// (as [`run`]), the samples as bits: the whole left channel, then the whole right one.
+fn run_bits(
+    device: &mut dyn Device,
+    input: &[f32],
+    size: usize,
+    transport_of: &dyn Fn(usize) -> Transport<'static>,
+    events: &[(usize, Event)],
+) -> Vec<u32> {
+    let mut unused = EventBuffer::try_with_capacity(1).unwrap();
+    let (mut bits, mut right) = (Vec::new(), Vec::new());
+    let mut start = 0;
+    while start < input.len() {
+        let end = (start + size).min(input.len());
+        let mut l = input[start..end].to_vec();
+        let mut r: Vec<f32> = input[start..end].iter().map(|x| -0.5 * x).collect();
+        let local: Vec<Event> = events
+            .iter()
+            .filter(|(at, _)| (start..end).contains(at))
+            .map(|(at, e)| e.at((at - start) as u32))
+            .collect();
+        let c = BlockCtx {
+            sample_rate: SR,
+            frames: (end - start) as u32,
+            transport: transport_of(start),
+        };
+        assert_no_alloc(|| {
+            let mut io = AudioIo {
+                left: &mut l,
+                right: &mut r,
+                events_out: &mut unused,
+            };
+            device.process(&c, &local, &mut io);
+        });
+        bits.extend(l.iter().map(|s| s.to_bits()));
+        right.extend(r.iter().map(|s| s.to_bits()));
+        start = end;
+    }
+    bits.extend(right);
+    bits
+}
+
+#[test]
+fn every_note_value_a_project_holds_renders_the_same_samples_as_before_1163() {
+    // The Bloom of #1163 against the one frozen before it, bit for bit, at each of the ten note
+    // values: synced, through time-signature changes (which a note value ignores), a stop, a
+    // seek and a tempo change, with the shape, the stereo phase, the mode and the sync moving.
+    let len = 60_000;
+    let input = noise(len, 21);
+    let changes = two_four_bar();
+    let transport = move |start: usize| -> Transport<'static> {
+        let t = if start < 20_000 {
+            playing_at(120.0, start as f64 * TPF_120)
+        } else if start < 26_000 {
+            Transport {
+                tempo: Tempo::new(120.0).unwrap(),
+                position_ticks: 800.0,
+                ..Transport::default()
+            }
+        } else {
+            // A seek into the 2/4 bar, then on at 97 BPM.
+            playing_at(
+                97.0,
+                7_000.0 + (start - 26_000) as f64 * TPF_120 * 97.0 / 120.0,
+            )
+        };
+        Transport {
+            signature_changes: changes,
+            ..t
+        }
+    };
+    let events = [
+        param(9_000, SHAPE, TRIANGLE),
+        param(14_000, STEREO_PHASE, 120.0),
+        param(30_000, MODE, ENSEMBLE),
+        param(41_000, SYNC, 0.0),
+        param(47_000, SYNC, 1.0),
+    ];
+    for division in 0..10 {
+        for size in [128usize, 37] {
+            let params = [
+                (SYNC, 1.0),
+                (DIVISION, division as f32),
+                (DEPTH, 90.0),
+                (FEEDBACK, 40.0),
+            ];
+            let mut now = bloom_with(&params);
+            let mut before = old_bloom::Bloom::new(SR).unwrap();
+            for (id, value) in params {
+                before.set_param(ParamId(id), value);
+            }
+            before.reset();
+            let a = run_bits(&mut now, &input, size, &transport, &events);
+            let b = run_bits(&mut before, &input, size, &transport, &events);
+            assert_eq!(a.len(), b.len());
+            let first = a.iter().zip(&b).position(|(x, y)| x != y);
+            assert_eq!(first, None, "division {division}, blocks of {size}");
+        }
+    }
+}
+
+/// The tick of the longest delay in each of `windows` (ticks, at 120 BPM: 25 frames a tick).
+fn peaks_in(d: &[f64], windows: &[(i64, i64)]) -> Vec<i64> {
+    windows
+        .iter()
+        .map(|&(from, to)| {
+            let (a, b) = (from as usize * 25, (to as usize * 25).min(d.len()));
+            let at = (a..b).max_by(|i, j| d[*i].total_cmp(&d[*j])).unwrap();
+            (at / 25) as i64
+        })
+        .collect()
+}
+
+#[test]
+fn one_bar_peaks_in_the_same_place_of_every_bar_through_a_two_four_bar() {
+    // A sine vibrato of one bar: the longest delay a quarter of a cycle into each bar, 960
+    // ticks into a 4/4 bar and 480 into the 2/4 bar, and again 960 into the bars after it. The
+    // whole note keeps the grid of tick 0: after the 2/4 bar its peak is half a bar late.
+    let bars = [
+        (3_840, 7_680),
+        (7_680, 9_600),
+        (9_600, 13_440),
+        (13_440, 17_280),
+    ];
+    let len = 17_280 * 25;
+    let one_bar = vibrato_delay(
+        &[(SYNC, 1.0), (DIVISION, ONE_BAR), (DEPTH, 60.0)],
+        len,
+        playing_with(two_four_bar()),
+    );
+    let found = peaks_in(&one_bar, &bars);
+    let expected = [3_840 + 960, 7_680 + 480, 9_600 + 960, 13_440 + 960];
+    for (f, e) in found.iter().zip(expected) {
+        assert!(
+            (f - e).abs() <= 40,
+            "one bar: peaks {found:?}, expected {expected:?}"
+        );
+    }
+    let whole = vibrato_delay(
+        &[(SYNC, 1.0), (DIVISION, WHOLE), (DEPTH, 60.0)],
+        len,
+        playing_with(two_four_bar()),
+    );
+    // 1/1 from tick 0: cycles start at 7680 and 11520, so the peak of the bar from 9600 is at
+    // 12480, 2880 into it.
+    let found = peaks_in(&whole, &[(9_600, 13_440)]);
+    assert!((found[0] - 12_480).abs() <= 40, "whole note: {found:?}");
+}
+
+#[test]
+fn a_bar_division_follows_the_position_not_the_block_size_and_never_bends_at_a_change() {
+    // Four bars across the 2/4 bar: the section from 7680 lasts a quarter of a cycle, so the
+    // cycle starts again at 9600 from a quarter on (the sine from +1 to 0): the voices keep
+    // their place there, neither jump nor glide.
+    let len = 12_000 * 25;
+    let input = noise(len, 5);
+    let mut renders = Vec::new();
+    for size in [1usize, 97, 2_048] {
+        let mut b = bloom_with(&[
+            (SYNC, 1.0),
+            (DIVISION, FOUR_BARS),
+            (DEPTH, 100.0),
+            (MODE, ENSEMBLE),
+        ]);
+        renders.push(run_bits(
+            &mut b,
+            &input,
+            size,
+            &playing_with(two_four_bar()),
+            &[],
+        ));
+    }
+    for other in &renders[1..] {
+        let first = renders[0].iter().zip(other).position(|(x, y)| x != y);
+        assert_eq!(
+            first, None,
+            "first difference (the left channel, then the right)"
+        );
+    }
+    let d = vibrato_delay(
+        &[(SYNC, 1.0), (DIVISION, FOUR_BARS), (DEPTH, 100.0)],
+        len,
+        playing_with(two_four_bar()),
+    );
+    // The voices stay where they are at the restart and their centres drift (a seek's rule):
+    // the delay never moves faster than the LFO's own sweep, no bend. Four bars at 120 BPM
+    // sweep 480 frames over 384,000: 0.004 frames per frame; gliding to the new phase would
+    // move at the slew limit, 0.5. The measure adds a few hundredths of its own.
+    let step = d
+        .windows(2)
+        .skip(4_800)
+        .fold(0f64, |m, w| m.max((w[1] - w[0]).abs()));
+    assert!(step < 0.07, "{step}");
+}
+
+#[test]
+fn stopped_on_a_bar_division_the_movement_runs_at_the_bar_of_the_position() {
+    // Stopped in the 2/4 bar, one bar lasts 1920 ticks: the LFO runs on at a cycle a second
+    // at 120 BPM; stopped in 4/4, a cycle every 2 s.
+    let len = 5 * 48_000;
+    let period_at = |tick: f64| {
+        let changes = two_four_bar();
+        let d = vibrato_delay(
+            &[(SYNC, 1.0), (DIVISION, ONE_BAR), (DEPTH, 60.0)],
+            len,
+            move |_| Transport {
+                tempo: Tempo::new(120.0).unwrap(),
+                position_ticks: tick,
+                signature_changes: changes,
+                ..Transport::default()
+            },
+        );
+        let (lo, hi) = min_max(&d[4_800..]);
+        let ups = rising(&d[4_800..], 0.5 * (lo + hi));
+        (ups[ups.len() - 1] - ups[0]) / (ups.len() - 1) as f64
+    };
+    let two_four = period_at(8_000.0);
+    let four_four = period_at(12_000.0);
+    assert!((two_four - 48_000.0).abs() < 50.0, "{two_four}");
+    assert!((four_four - 96_000.0).abs() < 50.0, "{four_four}");
 }

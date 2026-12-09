@@ -148,6 +148,10 @@ pub const fn lfo_rate(id: u32, description: &'static str, default: f64) -> Param
     )
 }
 
+/// The description of `lfo_division` (the Filter's and Ripple's): what tells 1/1 from one bar
+/// (#1163).
+pub const LFO_DIVISION_DESCRIPTION: &str = "Length of one LFO cycle in synced mode: a note value from 1/32 to 1/1 (four quarter notes), counted from the start of the song; or 1, 2, 4 or 8 bars, which follow the time signature in force and start again at each change.";
+
 /// `lfo_division`: an index of [`DIVISION_KEYS`].
 pub const fn lfo_division(id: u32, description: &'static str, default: u32) -> ParamDescriptor {
     choice(
@@ -469,7 +473,9 @@ mod tests {
         }
         assert_eq!(D.params[0].default, 4.0);
         assert_eq!(D.params[0].values, SHAPE_KEYS);
-        assert_eq!(D.params[3].values.len(), 13);
+        // The thirteen divisions of #686 and #997, then one bar (#1163).
+        assert_eq!(D.params[3].values.len(), 14);
+        assert_eq!(D.params[3].max, 13.0);
         assert_eq!(D.params[6].max, DEPTH_MAX);
         assert_eq!(D.params[8].min, -DEPTH_MAX);
     }

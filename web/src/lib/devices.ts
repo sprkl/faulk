@@ -68,6 +68,50 @@ export const choiceParams = <D extends DeviceDescriptor>(d: D): D['params'][numb
 /** The values of a choice parameter: its number and the key of its name. */
 export const choices = (p: ParamDescriptor): { value: number; key: string }[] => p.values.map((key, i) => ({ value: p.min + i * (p.step || 1), key }))
 
+/** The LFOs' divisions in musical order: one bar (#1163) sits after the whole note, although its stored value comes last. */
+const LFO_DIVISION_ORDER = [
+  'thirty_second',
+  'sixteenth',
+  'eighth_triplet',
+  'eighth',
+  'quarter_triplet',
+  'eighth_dotted',
+  'quarter',
+  'quarter_dotted',
+  'half',
+  'whole',
+  'bar',
+  'two_bars',
+  'four_bars',
+  'eight_bars',
+] as const
+
+/**
+ * The order a choice's buttons are shown in, where it is not the order of its values (display only: the stored value is the
+ * index in the descriptor, and a value added later always goes last there so that projects keep their meaning). Per device
+ * kind, per parameter key, the keys of its values. A value missing here is shown after the listed ones.
+ */
+export const CHOICE_ORDER: Readonly<Record<string, Readonly<Record<string, readonly string[]>>>> = {
+  'faulk.filter': { lfo_division: LFO_DIVISION_ORDER },
+  'faulk.ripple': { lfo_division: LFO_DIVISION_ORDER },
+  'faulk.bloom': { division: LFO_DIVISION_ORDER },
+}
+
+/** The values of a choice parameter of `device` in the order its buttons show them ({@link CHOICE_ORDER}). */
+export function orderedChoices(device: DeviceDescriptor, p: ParamDescriptor): { value: number; key: string }[] {
+  const all = choices(p)
+  const order = CHOICE_ORDER[device.kind]?.[p.key]
+  if (!order) return all
+  const rank = (key: string) => {
+    const i = order.indexOf(key)
+    return i < 0 ? order.length : i
+  }
+  return all
+    .map((c, i) => ({ c, i }))
+    .sort((a, b) => rank(a.c.key) - rank(b.c.key) || a.i - b.i)
+    .map(({ c }) => c)
+}
+
 /**
  * The message key of a parameter's label, or of one of its values: `<kind without "faulk.">.<key>`
  * (labels and descriptions are translated, `i18n/`).
