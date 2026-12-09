@@ -1456,10 +1456,10 @@ fn one_bar_peaks_in_the_same_place_of_every_bar_through_a_two_four_bar() {
 }
 
 #[test]
-fn a_bar_division_follows_the_position_not_the_block_size_and_glides_at_a_change() {
+fn a_bar_division_follows_the_position_not_the_block_size_and_never_bends_at_a_change() {
     // Four bars across the 2/4 bar: the section from 7680 lasts a quarter of a cycle, so the
-    // cycle starts again at 9600 from a quarter on (the sine from +1 to 0): the voices glide
-    // there, never jump.
+    // cycle starts again at 9600 from a quarter on (the sine from +1 to 0): the voices keep
+    // their place there, neither jump nor glide.
     let len = 12_000 * 25;
     let input = noise(len, 5);
     let mut renders = Vec::new();
@@ -1490,20 +1490,15 @@ fn a_bar_division_follows_the_position_not_the_block_size_and_glides_at_a_change
         len,
         playing_with(two_four_bar()),
     );
+    // The voices stay where they are at the restart and their centres drift (a seek's rule):
+    // the delay never moves faster than the LFO's own sweep, no bend. Four bars at 120 BPM
+    // sweep 480 frames over 384,000: 0.004 frames per frame; gliding to the new phase would
+    // move at the slew limit, 0.5. The measure adds a few hundredths of its own.
     let step = d
         .windows(2)
         .skip(4_800)
         .fold(0f64, |m, w| m.max((w[1] - w[0]).abs()));
-    // The measure reads the phase of a 440 Hz tone through the interpolator: a few hundredths
-    // of a frame of its own; a jump would be the 240 frames of half the sweep.
-    assert!(step <= bloom::MAX_SLEW + 0.05, "{step}");
-    // The restart is there: the delay glides at the slew limit just after 9600.
-    let around = &d[9_600 * 25..9_600 * 25 + 200];
-    let glide = around
-        .windows(2)
-        .map(|w| (w[1] - w[0]).abs())
-        .fold(0f64, f64::max);
-    assert!(glide > 0.4, "{glide}");
+    assert!(step < 0.07, "{step}");
 }
 
 #[test]

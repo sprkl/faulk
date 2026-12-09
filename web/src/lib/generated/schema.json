@@ -36654,7 +36654,7 @@
     {
       "kind": "faulk.bloom",
       "kind_id": 14,
-      "memory_bytes": 61848,
+      "memory_bytes": 61864,
       "midi_output": null,
       "name": "Bloom",
       "named_keys": [],

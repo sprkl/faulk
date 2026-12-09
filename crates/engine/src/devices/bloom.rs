@@ -88,8 +88,9 @@
 //!   export (a note value that divides the bar starts a cycle on every bar line; a dotted one, or
 //!   a whole note in 3/4, does not; nor does any after a time-signature change whose bar line is
 //!   off the grid of tick 0, which note values keep, #997). A division in bars counts in the
-//!   signature in force and starts a cycle on each change; the voices glide to the new phase
-//!   (at most [`MAX_SLEW`] frames per frame), they never jump. The position of a
+//!   signature in force and starts a cycle on each change; there the LFO's value can jump, and
+//!   the voices keep their place while their centres drift ("Centre"), as at a seek: no bend.
+//!   The position of a
 //!   frame is `anchor + n * ticks_per_frame` from the block where the LFO took the host's
 //!   position, taken again when the host's position strays by more than [`RESYNC_TICKS`] (a
 //!   seek, a loop's wrap) or the tempo changes: no rounding from block to block, so the block
@@ -506,6 +507,24 @@ impl Lfo {
         lfo::division_ticks(division, signature).max(1.0)
     }
 
+    /// Where the time-signature section of the current frame starts, in ticks, when the LFO
+    /// is synced, playing and `division` counts bars; `None` otherwise (a note value ignores
+    /// the changes).
+    #[inline]
+    fn bar_section(&self, synced: bool, division: u32, meter: Meter<'_>) -> Option<i64> {
+        let d = lfo::DIVISIONS[(division as usize).min(lfo::DIVISIONS.len() - 1)];
+        if !(synced && self.playing && matches!(d.length, lfo::Length::Bars(_))) {
+            return None;
+        }
+        let position = self.position();
+        let tick = if position.is_finite() {
+            position.floor() as i64
+        } else {
+            0
+        };
+        Some(meter.span_at(Tick(tick)).0.0)
+    }
+
     /// The phase of the current frame, in cycles: [`lfo::synced_phase`] of `division` when
     /// synced and playing (a note value: the position over its length, as before #1163, to
     /// the bit), the free phase otherwise.
@@ -628,6 +647,10 @@ pub struct Bloom {
     /// The LFO's value jumped (shape, stereo phase, synchronisation, note value, a seek): the
     /// next frame takes the centres again from where the voices are.
     rebase: bool,
+    /// Where the time-signature section of the last synced frame in bars starts, in ticks
+    /// (#1163): a division in bars starts a cycle at each change, so a frame in another section
+    /// rebases like any other jump of the LFO (the voices stay, their centres drift, no bend).
+    section: Option<i64>,
     /// The next frame takes the delays the LFO asks for, without the glide.
     snap: bool,
 }
@@ -682,6 +705,7 @@ impl Bloom {
             centres: [[0.0; VOICES]; 2],
             half: 0.0,
             rebase: false,
+            section: None,
             snap: true,
         };
         Ok(bloom)
@@ -795,6 +819,13 @@ impl Bloom {
             // `shortest + half` (module doc, "Centre").
             let half = 0.5 * sweep;
             let goal = shortest + half;
+            // A division in bars starts a cycle at a time-signature change: the LFO's value
+            // jumps there, so the voices stay and their centres drift, as at a seek (#1163).
+            let section = self.lfo.bar_section(self.synced, division, meter);
+            if section.is_some() && self.section.is_some() && section != self.section {
+                self.rebase = true;
+            }
+            self.section = section;
             let rebase = self.rebase || half != self.half;
             self.rebase = false;
             self.half = half;
@@ -995,6 +1026,7 @@ impl Device for Bloom {
         self.mix_now = self.mix.current();
         self.quiet = self.lines[0].len();
         self.lfo = Lfo::new();
+        self.section = None;
         self.snap = true;
     }
 }

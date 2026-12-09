@@ -139,6 +139,27 @@ for (const lang of ['en', 'fr'] as const) {
     await page.getByTestId('transport-play').click()
     await page.waitForTimeout(500)
     await page.getByTestId('transport-play').click()
+
+    // Ripple and Bloom, synced: the same divisions in the same order on their cards (Bloom gains the four in bars).
+    const trackId = Object.keys((await project(page)).tracks)[0]!
+    for (const [kind, name, sync, param] of [
+      ['faulk.ripple', 'Ripple', 'lfo_sync', 'lfo_division'],
+      ['faulk.bloom', 'Bloom', 'sync', 'division'],
+    ] as const) {
+      const ids = async () => Object.keys((await project(page)).tracks[trackId]!.devices)
+      const before = await ids()
+      await run(page, { type: 'device.insert', track: trackId, kind, index: 0 })
+      await expect.poll(async () => (await ids()).length).toBe(before.length + 1)
+      const device = (await ids()).find((id) => !before.includes(id))!
+      await run(page, { type: 'device.set_param', device, param: sync, value: 1 })
+      const card = page.getByTestId('device-card').filter({ has: page.getByRole('heading', { name, exact: true }) })
+      const choice = card.getByTestId(`param-${param}`)
+      await expect(choice).toBeVisible()
+      const shown = await choice.getByRole('radio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+      expect(shown.slice(9), kind).toEqual(['1/1', oneBar, `2 ${unit}`, `4 ${unit}`, `8 ${unit}`])
+      await choice.getByRole('radio', { name: oneBar, exact: true }).click()
+      await expect(choice.getByRole('radio', { name: oneBar, exact: true })).toHaveAttribute('aria-checked', 'true')
+    }
     expect(errors).toEqual([])
   })
 }
