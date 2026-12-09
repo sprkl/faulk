@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 77;
+pub const PROTOCOL_VERSION: u32 = 78;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,10 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 78 (#1163, provisional: the lead reassigns in merge order): the synced LFO divisions of the Filter and Ripple
+// (`lfo_division`) gain one bar at index 13, and Bloom's `division` gains 2, 4, 8 bars and one bar (indices 10 to 13);
+// the indices a project holds keep their meaning. A helper of version 77 would clamp the new values to its last one
+// (8 bars, or Bloom's 1/1). No message changes.
 // Version 77 (#1157, provisional: the lead reassigns in merge order): `arrangement.paste` takes the copy itself
 // (`placements`: each copied placement with its track and row, `clips`: the copied clips' content) instead of placement
 // identifiers, so what was copied is pasted even when the sources changed or are gone. A helper of version 76 would

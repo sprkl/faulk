@@ -113,7 +113,8 @@ const DENORMAL_FLOOR: f32 = 1e-20;
 const GUARD_FRAMES: usize = 4;
 
 const VALUES_MODE: &[&str] = &["free", "synced"];
-/// The keys of the note values, in the order of [`DIVISION_BEATS`] (shared with Bloom).
+/// The keys of the note values, in the order of [`DIVISION_BEATS`] (the first ten of the
+/// LFO's divisions, `dsp::lfo::DIVISION_KEYS`, which Bloom, the Filter and Ripple use).
 pub const VALUES_DIVISION: &[&str] = &[
     "thirty_second",
     "sixteenth",

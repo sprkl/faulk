@@ -110,4 +110,35 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(depth).not.toHaveAttribute('aria-valuetext', '1.5 oct')
     expect(errors).toEqual([])
   })
+
+  // #1163: one bar is a value of the synced LFO, shown right after 1/1 although it is stored last (13).
+  test(`filter movement, ${lang}: the LFO can be set to one bar`, async ({ page }) => {
+    const oneBar = lang === 'en' ? '1 bar' : '1 mesure'
+    const { errors } = watch(page)
+    await fakeWebMidi(page)
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+    await page.goto('/app')
+    await page.getByTestId('engine-state').getByRole('button').click()
+    await engineUp(page, 'Web')
+    await page.getByTestId('bottom-panel').getByRole('button', { name: TEXTS[lang].add, exact: true }).click()
+    const filter = page.getByTestId('device-card').filter({ has: page.getByRole('heading', { name: 'Filter', exact: true }) })
+    const division = filter.getByTestId('param-lfo_division')
+    await expect(division).toBeVisible()
+    const names = await division.getByRole('radio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+    const unit = lang === 'en' ? 'bars' : 'mesures'
+    expect(names.slice(9)).toEqual(['1/1', oneBar, `2 ${unit}`, `4 ${unit}`, `8 ${unit}`])
+    await division.getByRole('radio', { name: oneBar, exact: true }).click()
+    await expect(division.getByRole('radio', { name: oneBar, exact: true })).toHaveAttribute('aria-checked', 'true')
+    const stored = async () => {
+      // The track's only effect is the Filter.
+      const devices = Object.values((await project(page)).tracks)[0]!.devices as unknown as Record<string, { role: string; params: Record<string, number> }>
+      return Object.values(devices).find((d) => d.role === 'effect')?.params.lfo_division
+    }
+    await expect.poll(stored).toBe(13)
+    await page.getByTestId('transport-play').click()
+    await page.waitForTimeout(500)
+    await page.getByTestId('transport-play').click()
+    expect(errors).toEqual([])
+  })
 }

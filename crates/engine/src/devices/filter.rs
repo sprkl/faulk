@@ -263,11 +263,7 @@ pub const DESCRIPTOR: DeviceDescriptor = DeviceDescriptor {
             "Speed of the LFO in free mode, in cycles per second, from 0.01 to 20 Hz.",
             1.0,
         ),
-        movement::lfo_division(
-            LFO_DIVISION,
-            "Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.",
-            6,
-        ),
+        movement::lfo_division(LFO_DIVISION, movement::LFO_DIVISION_DESCRIPTION, 6),
         movement::lfo_phase(
             LFO_PHASE,
             "Where in its cycle the LFO starts, from 0 to 360 degrees: in synced mode, where in the bar the cutoff peaks.",

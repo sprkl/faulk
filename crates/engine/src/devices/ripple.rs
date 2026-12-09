@@ -323,7 +323,7 @@ pub const DESCRIPTOR: DeviceDescriptor = DeviceDescriptor {
         ),
         movement::lfo_division(
             LFO_DIVISION,
-            "Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.",
+            movement::LFO_DIVISION_DESCRIPTION,
             DEFAULT_DIVISION,
         ),
         movement::lfo_phase(

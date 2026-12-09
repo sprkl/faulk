@@ -937,7 +937,9 @@ fn the_descriptor_lists_the_movement_with_neutral_defaults() {
     assert_eq!(p(ENV_AMOUNT).default, 0.0);
     assert_eq!(p(LFO_SHAPE).values, SHAPE_KEYS);
     assert_eq!(p(LFO_DIVISION).values, DIVISION_KEYS);
-    assert_eq!(p(LFO_DIVISION).values.len(), 13);
+    // The thirteen divisions of #686 and #997 keep their indices; one bar is appended (#1163).
+    assert_eq!(p(LFO_DIVISION).values.len(), 14);
+    assert_eq!(p(LFO_DIVISION).values[13], "bar");
     assert_eq!(p(MODE).values[NOTCH as usize], "notch");
     assert_eq!(p(MODE).values[LOW_PASS as usize], "lowpass");
     for d in DESCRIPTOR.params {
@@ -956,6 +958,11 @@ fn the_descriptor_lists_the_movement_with_neutral_defaults() {
 /// every movement parameter moves, synced and free, and the transport plays, stops, seeks and
 /// changes tempo.
 fn scripted(f: &mut dyn Device, sr: f32, size: usize) -> Vec<u32> {
+    scripted_with(f, sr, size, None)
+}
+
+/// [`scripted`], every synced passage at the division `synced_at` when given (#1163).
+fn scripted_with(f: &mut dyn Device, sr: f32, size: usize, synced_at: Option<f32>) -> Vec<u32> {
     let len = (sr * 3.0) as usize;
     let input_l = noise(len, 7);
     let input_r = noise(len, 11);
@@ -963,13 +970,15 @@ fn scripted(f: &mut dyn Device, sr: f32, size: usize) -> Vec<u32> {
     f.set_param(ParamId(CUTOFF), 900.0);
     f.reset();
     let tpf = 1920.0 / f64::from(sr);
-    let script: Vec<(usize, u32, f32)> = vec![
+    let first = synced_at.unwrap_or(division("eighth"));
+    let second = synced_at.unwrap_or(division("two_bars"));
+    let mut script: Vec<(usize, u32, f32)> = vec![
         (0, LFO_DEPTH, 2.0),
         (0, ENV_AMOUNT, 1.5),
         (0, DRIVE, 0.3),
         (len / 20, LFO_SHAPE, shape("square")),
         (len / 10, LFO_STEREO, 90.0),
-        (len / 8, LFO_DIVISION, division("eighth")),
+        (len / 8, LFO_DIVISION, first),
         (len / 6, LFO_PHASE, 45.0),
         (len / 5, LFO_SYNC, 0.0),
         (len / 5 + 3, LFO_RATE, 7.0),
@@ -979,12 +988,17 @@ fn scripted(f: &mut dyn Device, sr: f32, size: usize) -> Vec<u32> {
         (len / 2, LFO_RESTART, 0.0),
         (len / 2 + 5, MODE, NOTCH as f32),
         (len * 3 / 5, LFO_SYNC, 1.0),
-        (len * 3 / 5, LFO_DIVISION, division("two_bars")),
+        (len * 3 / 5, LFO_DIVISION, second),
         (len * 2 / 3, LFO_SHAPE, shape("saw_down")),
         (len * 3 / 4, ENV_AMOUNT, -3.0),
         (len * 4 / 5, LFO_DEPTH, 5.0),
         (len * 9 / 10, CUTOFF, 4000.0),
     ];
+    if let Some(d) = synced_at {
+        // Synced at that division from the first frame.
+        script.insert(0, (0, LFO_SYNC, 1.0));
+        script.insert(1, (0, LFO_DIVISION, d));
+    }
     let at = |frame: usize| -> Transport<'static> {
         let third = len / 3;
         if frame < third {
@@ -1047,5 +1061,23 @@ fn the_movement_renders_the_same_samples_as_before_the_shared_block() {
         assert_eq!(a.len(), b.len());
         let first = a.iter().zip(&b).position(|(x, y)| x != y);
         assert_eq!(first, None, "{sr} Hz, blocks of {size}: first difference");
+    }
+}
+
+#[test]
+fn every_division_a_project_holds_renders_the_same_samples_after_one_bar_was_appended() {
+    // #1163 appends one bar at index 13: a project, a preset or a lane holding 0 to 12 renders
+    // what the frozen Filter renders at that index, bit for bit, through a stop, a seek and a
+    // tempo change (no time-signature change: the frozen Filter has none).
+    for index in 0..13u32 {
+        for (sr, size) in [(48_000.0, 128), (44_100.0, 37)] {
+            let mut now = Filter::new(sr);
+            let mut before = movement_filter::Filter::new(sr);
+            let a = scripted_with(&mut now, sr, size, Some(index as f32));
+            let b = scripted_with(&mut before, sr, size, Some(index as f32));
+            assert_eq!(a.len(), b.len());
+            let first = a.iter().zip(&b).position(|(x, y)| x != y);
+            assert_eq!(first, None, "division {index}, {sr} Hz, blocks of {size}");
+        }
     }
 }

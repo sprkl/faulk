@@ -1,8 +1,68 @@
 import { describe, expect, it } from 'vitest'
 import { DEVICES, PARAM_IDS } from './generated/protocol'
-import { choiceParams, choices, descriptorOf, formatValue, knobParams, labelKey, positionOf, SHOWN_IN_MODE, shownParams, SYNTH, valueAt } from './devices'
+import {
+  CHOICE_ORDER,
+  choiceParams,
+  choices,
+  descriptorOf,
+  formatValue,
+  knobParams,
+  labelKey,
+  orderedChoices,
+  positionOf,
+  SHOWN_IN_MODE,
+  shownParams,
+  SYNTH,
+  valueAt,
+} from './devices'
 import { messages } from './i18n/app'
 import { DEFAULT_PARAMS } from './params'
+
+describe('the order of a choice’s buttons (#1163)', () => {
+  it('lists every value of each ordered choice once, and names no value its descriptor lacks', () => {
+    for (const [kind, rules] of Object.entries(CHOICE_ORDER)) {
+      const d = descriptorOf(kind)
+      for (const [key, order] of Object.entries(rules)) {
+        const p = d.params.find((q) => q.key === key)
+        expect(p, `${kind}.${key}`).toBeDefined()
+        expect([...order].sort()).toEqual([...p!.values].sort())
+        expect(orderedChoices(d, p!).map((c) => c.key)).toEqual(order)
+      }
+    }
+  })
+
+  it('shows one bar after the whole note while its stored value stays the last index', () => {
+    for (const [kind, key] of [
+      ['faulk.filter', 'lfo_division'],
+      ['faulk.ripple', 'lfo_division'],
+      ['faulk.bloom', 'division'],
+    ] as const) {
+      const d = descriptorOf(kind)
+      const p = d.params.find((q) => q.key === key)!
+      const shown = orderedChoices(d, p)
+      expect(shown.slice(9, 14), kind).toEqual([
+        { value: 9, key: 'whole' },
+        { value: 13, key: 'bar' },
+        { value: 10, key: 'two_bars' },
+        { value: 11, key: 'four_bars' },
+        { value: 12, key: 'eight_bars' },
+      ])
+      expect(p.values[13]).toBe('bar')
+      // Labelled in both languages.
+      expect(messages.en[labelKey(d, 'bar') as keyof typeof messages.en]).toBe('1 bar')
+      expect(messages.fr[labelKey(d, 'bar') as keyof typeof messages.fr]).toBe('1 mesure')
+    }
+  })
+
+  it('keeps the descriptor order of every other choice', () => {
+    for (const d of DEVICES) {
+      for (const p of choiceParams(d)) {
+        if (CHOICE_ORDER[d.kind]?.[p.key]) continue
+        expect(orderedChoices(d, p)).toEqual(choices(p))
+      }
+    }
+  })
+})
 
 describe('device panels from the descriptors', () => {
   it('builds the synth panel from its descriptor', () => {

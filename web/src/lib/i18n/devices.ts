@@ -193,7 +193,8 @@ export const devices = defineFeature(
     'filter.lfo_shape.hint': 'Shape of the LFO that moves the cutoff: sine, triangle, rising saw, falling saw, square, or random (a new value at each cycle).',
     'filter.lfo_sync.hint': 'Whether the LFO runs at its own rate in hertz (free) or follows the tempo (synced), each cycle on the same beat of every bar.',
     'filter.lfo_rate.hint': 'Speed of the LFO in free mode, in cycles per second, from 0.01 to 20 Hz.',
-    'filter.lfo_division.hint': 'Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.',
+    'filter.lfo_division.hint':
+      'Length of one LFO cycle in synced mode: a note value from 1/32 to 1/1 (four quarter notes), counted from the start of the song; or 1, 2, 4 or 8 bars, which follow the time signature in force and start again at each change.',
     'filter.lfo_phase.hint': 'Where in its cycle the LFO starts, from 0 to 360 degrees: in synced mode, where in the bar the cutoff peaks.',
     'filter.lfo_stereo.hint': "Offset of the right channel's LFO, from 0 to 180 degrees: at 180 the two channels open in opposition.",
     'filter.lfo_depth.hint': 'How far the LFO moves the cutoff either side of its centre, in octaves, from 0 (no movement) to 5.',
@@ -287,7 +288,7 @@ export const devices = defineFeature(
       'Whether the movement runs at its own rate in hertz (free) or follows the project tempo (synced), cycles counted from the start of the song.',
     'bloom.rate.hint': 'Speed of the movement in free mode, in cycles per second, from 0.05 to 10 Hz.',
     'bloom.division.hint':
-      'Length of one cycle in synced mode, as a note value of the project tempo: 1/32 to a whole note, with triplets (T) and dotted values (.).',
+      "Length of one cycle in synced mode: a note value from 1/32 to 1/1 (four quarters; T triplet, . dotted), counted from the song's start; or 1, 2, 4 or 8 bars, which follow the time signature in force and restart at each change.",
     'bloom.depth.hint':
       'How far the delay moves, from 0 to 100 %: at 100 % it sweeps 10 ms above the delay setting and back. More depth, more pitch movement; synced cycles faster than 10 Hz sweep less. A change never bends the pitch.',
     'bloom.delay.hint':
@@ -319,7 +320,8 @@ export const devices = defineFeature(
       'Shape of the LFO that sweeps the notches: sine, triangle, rising saw, falling saw, square, or random (a new value at each cycle).',
     'ripple.lfo_sync.hint': 'Whether the LFO runs at its own rate in hertz (free) or follows the tempo (synced), each cycle on the same beat of every bar.',
     'ripple.lfo_rate.hint': 'Speed of the LFO in free mode, in cycles per second, from 0.01 to 20 Hz.',
-    'ripple.lfo_division.hint': 'Length of one LFO cycle in synced mode, a note value from 1/32 to 8 bars.',
+    'ripple.lfo_division.hint':
+      'Length of one LFO cycle in synced mode: a note value from 1/32 to 1/1 (four quarter notes), counted from the start of the song; or 1, 2, 4 or 8 bars, which follow the time signature in force and start again at each change.',
     'ripple.lfo_phase.hint': 'Where in its cycle the LFO starts, from 0 to 360 degrees: in synced mode, where in the bar the notches are highest.',
     'ripple.lfo_stereo.hint': "Offset of the right channel's LFO, from 0 to 180 degrees: at 180 the notches of the two channels move in opposition.",
     'ripple.lfo_depth.hint': 'How far the LFO sweeps the centre (phaser) or the delay (flanger) either side of its value, in octaves, from 0 (no sweep) to 5.',
@@ -522,7 +524,8 @@ export const devices = defineFeature(
       'Forme du LFO qui fait bouger la coupure : sinus, triangle, scie montante, scie descendante, carré, ou aléatoire (une nouvelle valeur à chaque cycle).',
     'filter.lfo_sync.hint': 'Le LFO va à sa propre vitesse en hertz (libre) ou suit le tempo (au tempo), chaque cycle sur le même temps de chaque mesure.',
     'filter.lfo_rate.hint': 'Vitesse du LFO en mode libre, en cycles par seconde, de 0,01 à 20 Hz.',
-    'filter.lfo_division.hint': 'Durée d’un cycle du LFO au tempo, une valeur de note de 1/32 à 8 mesures.',
+    'filter.lfo_division.hint':
+      'Durée d’un cycle du LFO au tempo : une valeur de note de 1/32 à 1/1 (quatre noires), comptée depuis le début du morceau ; ou 1, 2, 4 ou 8 mesures, qui suivent la signature en vigueur et repartent à chaque changement.',
     'filter.lfo_phase.hint': 'Où le LFO commence dans son cycle, de 0 à 360 degrés : au tempo, l’endroit de la mesure où la coupure culmine.',
     'filter.lfo_stereo.hint': 'Décalage du LFO du canal droit, de 0 à 180 degrés : à 180, les deux canaux s’ouvrent en opposition.',
     'filter.lfo_depth.hint': 'De combien le LFO déplace la coupure de part et d’autre de son centre, en octaves, de 0 (aucun mouvement) à 5.',
@@ -618,7 +621,7 @@ export const devices = defineFeature(
     'bloom.sync.hint': 'Si le mouvement suit sa propre vitesse en hertz (libre) ou le tempo du projet (au tempo), cycles comptés depuis le début du morceau.',
     'bloom.rate.hint': 'Vitesse du mouvement en mode libre, en cycles par seconde, de 0,05 à 10 Hz.',
     'bloom.division.hint':
-      'Durée d’un cycle en mode au tempo, en valeur de note du tempo du projet : de la triple croche à la ronde, avec triolets (T) et valeurs pointées (.).',
+      'Durée d’un cycle au tempo : une valeur de note de 1/32 à 1/1 (quatre noires ; T triolet, . pointée), comptée depuis le début du morceau ; ou 1, 2, 4 ou 8 mesures, qui suivent la signature en vigueur et repartent à chaque changement.',
     'bloom.depth.hint':
       'Amplitude du mouvement du retard, de 0 à 100 % : à 100 %, il balaie 10 ms au-dessus du réglage de retard, aller et retour. Plus de profondeur, plus la hauteur bouge ; au tempo, un cycle plus rapide que 10 Hz balaie moins. Un changement ne plie jamais la hauteur.',
     'bloom.delay.hint':
@@ -650,7 +653,8 @@ export const devices = defineFeature(
       'Forme du LFO qui balaie les creux : sinus, triangle, scie montante, scie descendante, carré, ou aléatoire (une nouvelle valeur à chaque cycle).',
     'ripple.lfo_sync.hint': 'Le LFO va à sa propre vitesse en hertz (libre) ou suit le tempo (au tempo), chaque cycle sur le même temps de chaque mesure.',
     'ripple.lfo_rate.hint': 'Vitesse du LFO en mode libre, en cycles par seconde, de 0,01 à 20 Hz.',
-    'ripple.lfo_division.hint': 'Durée d’un cycle du LFO au tempo, une valeur de note de 1/32 à 8 mesures.',
+    'ripple.lfo_division.hint':
+      'Durée d’un cycle du LFO au tempo : une valeur de note de 1/32 à 1/1 (quatre noires), comptée depuis le début du morceau ; ou 1, 2, 4 ou 8 mesures, qui suivent la signature en vigueur et repartent à chaque changement.',
     'ripple.lfo_phase.hint': 'Où le LFO commence dans son cycle, de 0 à 360 degrés : au tempo, l’endroit de la mesure où les creux sont le plus haut.',
     'ripple.lfo_stereo.hint': 'Décalage du LFO du canal droit, de 0 à 180 degrés : à 180, les creux des deux canaux bougent en opposition.',
     'ripple.lfo_depth.hint':

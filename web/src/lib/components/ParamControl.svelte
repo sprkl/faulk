@@ -5,7 +5,7 @@
    * come from the catalogue (`<kind>.<key>`, `<kind>.<key>.hint`), and stand in with the parameter's
    * key and the descriptor's description when the catalogue has none.
    */
-  import { choices, deviceText, formatValue, isChoice, labelKey, positionOf, valueAt, type DeviceDescriptor, type ParamDescriptor } from '../devices'
+  import { deviceText, formatValue, isChoice, labelKey, orderedChoices, positionOf, valueAt, type DeviceDescriptor, type ParamDescriptor } from '../devices'
   import { useStores } from '../stores'
   import { baseUnit, parseParamEntry } from '../value-entry'
   import Knob from './Knob.svelte'
@@ -95,7 +95,7 @@
         >
       {/if}
       <div role="radiogroup" aria-label={accessible} class="segmented">
-        {#each choices(param) as choice (choice.value)}
+        {#each orderedChoices(device, param) as choice (choice.value)}
           <button
             role="radio"
             aria-checked={value === choice.value}

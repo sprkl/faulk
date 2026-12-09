@@ -123,9 +123,12 @@ pub struct Division {
     pub length: Length,
 }
 
-/// The note values, shortest first: the Echo's ten (1/32 to the whole note, with the eighth
-/// and quarter triplets and the dotted eighth), then 2, 4 and 8 bars.
-pub const DIVISIONS: [Division; 13] = [
+/// The divisions, by stored index: the Echo's ten note values (1/32 to the whole note, with
+/// the eighth and quarter triplets and the dotted eighth), then 2, 4 and 8 bars, then one bar
+/// (#1163, appended so that the index a project, a preset or an automation lane holds keeps its
+/// meaning: a new division only ever goes at the end). A note value counts from tick 0, a
+/// division in bars in the signature in force ([`synced_phase`]).
+pub const DIVISIONS: [Division; 14] = [
     Division {
         key: "thirty_second",
         length: Length::Quarters(0.125),
@@ -178,13 +181,20 @@ pub const DIVISIONS: [Division; 13] = [
         key: "eight_bars",
         length: Length::Bars(8),
     },
+    Division {
+        key: "bar",
+        length: Length::Bars(1),
+    },
 ];
 
+/// The index of one bar in [`DIVISIONS`] (#1163).
+pub const BAR: u32 = 13;
+
 /// The keys of [`DIVISIONS`], in order (a device's parameter values).
-pub const DIVISION_KEYS: [&str; 13] = {
-    let mut keys = [""; 13];
+pub const DIVISION_KEYS: [&str; DIVISIONS.len()] = {
+    let mut keys = [""; DIVISIONS.len()];
     let mut i = 0;
-    while i < 13 {
+    while i < DIVISIONS.len() {
         keys[i] = DIVISIONS[i].key;
         i += 1;
     }
@@ -196,7 +206,7 @@ pub fn division_ticks(index: u32, signature: TimeSignature) -> f64 {
     let d = DIVISIONS[(index as usize).min(DIVISIONS.len() - 1)];
     match d.length {
         Length::Quarters(q) => q * PPQ as f64,
-        Length::Bars(n) => f64::from(n) * signature.ticks_per_bar().0 as f64,
+        Length::Bars(n) => f64::from(n) * signature.ticks_per_bar().0.max(1) as f64,
     }
 }
 
@@ -404,8 +414,111 @@ mod tests {
         assert_eq!(division_ticks(0, common), 120.0);
         assert_eq!(division_ticks(10, common), 7680.0);
         assert_eq!(division_ticks(11, three), 4.0 * 2880.0);
-        assert_eq!(division_ticks(99, common), 8.0 * 3840.0);
+        assert_eq!(division_ticks(12, common), 8.0 * 3840.0);
         assert_eq!(DIVISION_KEYS[6], "quarter");
+    }
+
+    #[test]
+    fn one_bar_is_appended_after_the_divisions_a_project_may_hold() {
+        // #1163: the values 0 to 12 keep their keys and lengths (a stored index keeps its
+        // meaning); one bar comes last.
+        assert_eq!(
+            DIVISION_KEYS,
+            [
+                "thirty_second",
+                "sixteenth",
+                "eighth_triplet",
+                "eighth",
+                "quarter_triplet",
+                "eighth_dotted",
+                "quarter",
+                "quarter_dotted",
+                "half",
+                "whole",
+                "two_bars",
+                "four_bars",
+                "eight_bars",
+                "bar",
+            ]
+        );
+        assert_eq!(BAR, 13);
+        assert_eq!(DIVISIONS[BAR as usize].length, Length::Bars(1));
+        let common = TimeSignature::COMMON;
+        let two_four = TimeSignature::new(2, 4).unwrap();
+        let six_eight = TimeSignature::new(6, 8).unwrap();
+        assert_eq!(division_ticks(BAR, common), 3840.0);
+        assert_eq!(division_ticks(BAR, two_four), 1920.0);
+        assert_eq!(division_ticks(BAR, six_eight), 2880.0);
+        // The whole note is four quarters whatever the signature.
+        assert_eq!(division_ticks(9, two_four), 3840.0);
+        // An index beyond the last is still the last entry.
+        assert_eq!(division_ticks(99, common), 3840.0);
+        // The note values a project may hold give the phase they gave before, written out
+        // here rather than through the module's own functions: the position over so many
+        // quarters of 960 ticks, from tick 0, whatever the changes.
+        let quarters = [
+            0.125,
+            0.25,
+            1.0 / 3.0,
+            0.5,
+            2.0 / 3.0,
+            0.75,
+            1.0,
+            1.5,
+            2.0,
+            4.0,
+        ];
+        let changes = [crate::time::MeterPoint {
+            tick: Tick(7680),
+            signature: two_four,
+        }];
+        let meter = Meter::new(common, &changes);
+        for (index, q) in quarters.iter().enumerate() {
+            for p in [0.0, 1.5, 959.25, 7680.0, 9000.5, 123_456.789, -3000.0] {
+                assert_eq!(
+                    synced_phase(index as u32, p, meter).to_bits(),
+                    (p / (q * 960.0)).to_bits(),
+                    "{index} {p}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn one_bar_restarts_on_every_bar_line_through_a_two_four_bar() {
+        use crate::time::MeterPoint;
+        // 4/4 for two bars, one bar of 2/4 at 7680, 4/4 again from 9600.
+        let changes = [
+            MeterPoint {
+                tick: Tick(7680),
+                signature: TimeSignature::new(2, 4).unwrap(),
+            },
+            MeterPoint {
+                tick: Tick(9600),
+                signature: TimeSignature::COMMON,
+            },
+        ];
+        let meter = Meter::new(TimeSignature::COMMON, &changes);
+        let frac = |p: f64| {
+            let c = synced_phase(BAR, p, meter);
+            c - c.floor()
+        };
+        // Every bar line starts a cycle: 0, 3840, 7680 (the 2/4 bar), 9600, 13440.
+        for line in [0.0, 3840.0, 7680.0, 9600.0, 13440.0] {
+            assert_eq!(frac(line), 0.0, "bar line {line}");
+        }
+        // Half a bar in: 1920 in 4/4, 960 in the 2/4 bar, 1920 after it.
+        assert_eq!(frac(1920.0), 0.5);
+        assert_eq!(frac(7680.0 + 960.0), 0.5);
+        assert_eq!(frac(9600.0 + 1920.0), 0.5);
+        // The whole note keeps the grid of tick 0: after the 2/4 bar it is half a cycle off.
+        let whole = |p: f64| {
+            let c = synced_phase(9, p, meter);
+            c - c.floor()
+        };
+        assert_eq!(whole(9600.0), 0.5);
+        // The cycles keep counting up across the sections (the random shape's steps differ).
+        assert!(synced_phase(BAR, 9600.0, meter) > synced_phase(BAR, 9599.0, meter));
     }
 
     #[test]
@@ -433,7 +546,7 @@ mod tests {
         assert!(synced_phase(two_bars, 1e300, meter).is_finite());
         // Without changes, the phase is the position over the division's length, to the bit.
         let three = TimeSignature::new(3, 4).unwrap();
-        for index in 0..13 {
+        for index in 0..DIVISIONS.len() as u32 {
             for p in [0.0, 1.5, 959.25, 7680.0, 123_456.789, -3000.0] {
                 assert_eq!(
                     synced_phase(index, p, Meter::constant(three)),
