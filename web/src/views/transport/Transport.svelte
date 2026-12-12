@@ -76,7 +76,7 @@
   // Follow the project (undo, another author) except while the user is typing in the field.
   let tempoFocus = $state(false)
   let numeratorFocus = $state(false)
-  // True once the user typed in the field since it took the focus (the browser's own undo does not count, #1175).
+  // True while the field's text is the user's own typing since it took the focus or its last commit: the browser's own undo or redo ends it (#1175).
   let tempoTyped = false
   let numeratorTyped = false
   $effect(() => {
@@ -168,6 +168,7 @@
 
   /** Applies the field's text. Refused text: kept and said while the field has the focus (Enter), put back when it loses it. */
   function commitTempo(leaving = false) {
+    tempoTyped = false
     // Only a text the user changed counts: leaving the field untouched must not round a tempo with more than two decimals.
     const unchanged = bpm !== null && tempoDraft === formatTempo(bpm)
     const value = unchanged ? null : parseTempo(tempoDraft)
@@ -265,6 +266,7 @@
   }
 
   function commitNumerator() {
+    numeratorTyped = false
     const value = parseNumerator(numeratorDraft)
     const at = editTick ?? tick
     const shown = signatureOwner(meterList, at).signature
@@ -505,7 +507,7 @@
         tempoTyped = false
       }}
       oninput={(event) => {
-        if (!isHistoryInput(event)) tempoTyped = true
+        tempoTyped = !isHistoryInput(event)
       }}
       onblur={() => {
         // Only text the user typed is applied on leaving: a text the browser's own undo put back is not their edit (#1175).
@@ -563,7 +565,7 @@
         editTick = tick
       }}
       oninput={(event) => {
-        if (!isHistoryInput(event)) numeratorTyped = true
+        numeratorTyped = !isHistoryInput(event)
       }}
       onblur={() => {
         // As for the tempo: a text the browser's own undo put back is not applied on leaving (#1175).

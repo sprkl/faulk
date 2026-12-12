@@ -291,8 +291,6 @@
       return
     }
     event.preventDefault()
-    // A list of an open dialog (the ramp's curve, the engine's) is no way to undo the project behind it (#1175).
-    if ((event.target as Element | null)?.closest?.('select') && document.querySelector('[aria-modal="true"]')) return
     // Undo pressed during a fader drag (a history group is open) does nothing, and says nothing.
     runHistory(dispatcher, ui, action, { quiet: true })
   }
