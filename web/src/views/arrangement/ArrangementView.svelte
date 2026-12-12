@@ -169,7 +169,20 @@
   import { putItem } from '../../lib/browser/put'
   import BarDialog from './BarDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
-  import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './automation/keys'
+  import {
+    CURVE_CODE,
+    POINT_CODE,
+    RAMP_CODE,
+    entryIndex,
+    goIndex,
+    laneKey,
+    nextShape,
+    pointKey,
+    rampPlan,
+    rangeTicks,
+    shapeAt,
+    stepValue,
+  } from './automation/keys'
   import { refusedValue } from './automation/hint'
   import { SHAPE_NAMES } from './automation/shapes'
   import { shiftAmount } from '../../lib/value-entry'
@@ -622,7 +635,7 @@
     [
       t('arrangement.count', { n: blocks.length }),
       ...(selection.length > 0 ? [t('arrangement.selected', { n: selection.length })] : []),
-      ...(autoSel ? [t('automation.selectedPoints', { n: autoSel.points.length })] : []),
+      ...(autoSel ? [t(autoSel.points.length === 1 ? 'automation.selectedPoint' : 'automation.selectedPoints', { n: autoSel.points.length })] : []),
     ].join(' · '),
   )
   const MAX_INSERT_BARS = 9999
@@ -3488,11 +3501,30 @@
     else if (row.top + row.height > y0 + room) scrollY = clampScrollY(row.top + row.height - room, layout.total, stageH)
   }
 
+  /** The point a Shift+arrow grows the selection from (#1138): the last point focused without Shift, or where Ctrl+A was pressed. */
+  let pointAnchor: { lane: string; tick: number } | null = null
+  /** The ticks selected on a lane when the point at `at` is one of several selected, else null (the key then acts on that point alone). */
+  function selectedGroup(lane: string, at: number): number[] | null {
+    const pick = autoPick
+    if (!pick || pick.lane !== lane || pick.ticks.size < 2 || !pick.ticks.has(at)) return null
+    return [...pick.ticks].sort((a, b) => a - b)
+  }
+  /** Says how many points are selected, with the plural (#1138). */
+  const sayPointsSelected = (n: number) => announce(t(n === 1 ? 'automation.selectedPoint' : 'automation.selectedPoints', { n }))
+
   /** Gives the keyboard to a point of a lane (its cell), in sight, and selects it. */
-  async function focusPointCell(lane: string, at: number) {
+  async function focusPointCell(lane: string, at: number, anchor?: number) {
     if (!hasPoint(lane, at)) return
     focusPoint = { lane, tick: at }
-    autoPick = { lane, ticks: new Set([at]) }
+    // With an anchor (Shift+arrow, #1138) the selection is the points from the anchor to this one; else this one alone, and the anchor.
+    const ref = laneRefs.get(lane)
+    if (anchor !== undefined && ref) {
+      autoPick = { lane, ticks: new Set(rangeTicks(pointsOf(ref.info.lane), anchor, at)) }
+      pointAnchor = { lane, tick: anchor }
+    } else {
+      autoPick = { lane, ticks: new Set([at]) }
+      pointAnchor = { lane, tick: at }
+    }
     bringIntoView(at, lane)
     await tick()
     itemsEl?.querySelector<HTMLElement>(`[data-point-lane="${CSS.escape(lane)}"][data-tick="${at}"]`)?.focus()
@@ -3610,17 +3642,44 @@
     if (action.kind === 'ramp') return openRamp(lane, cell)
     if (action.kind === 'leave') return focusLaneHead(lane)
     if (action.kind === 'go') return void focusPointCell(lane, points[goIndex(points.length, index, action.to)]!.tick)
+    if (action.kind === 'all') {
+      // Ctrl+A on a point: every point of its lane, not the clips (#1138); the focus stays where it is.
+      autoPick = { lane, ticks: new Set(points.map((p) => p.tick)) }
+      pointAnchor = { lane, tick: at }
+      return sayPointsSelected(points.length)
+    }
+    if (action.kind === 'extend') {
+      // Shift+arrow: the selection grows (or shrinks) from the anchor to the neighbour, and the focus goes there.
+      const anchor =
+        pointAnchor?.lane === lane && autoPick?.lane === lane && autoPick.ticks.has(pointAnchor.tick) && hasPoint(lane, pointAnchor.tick)
+          ? pointAnchor.tick
+          : at
+      const to = points[goIndex(points.length, index, action.to)]!.tick
+      const n = rangeTicks(points, anchor, to).length
+      void focusPointCell(lane, to, anchor)
+      return sayPointsSelected(n)
+    }
     if (action.kind === 'edit') {
       const row = laneRow(lane)
       if (!row) return
       limitNote = null
-      editing = { lane, tick: at, x: tickToX(at, shown), y: yOfPos(axis.pos(point.value), geoOf(row)), back: cell }
+      // On one of several selected points the field takes the whole selection (#1075, #1138).
+      const group = selectedGroup(lane, at)
+      editing = { lane, tick: at, x: tickToX(at, shown), y: yOfPos(axis.pos(point.value), geoOf(row)), back: cell, ...(group ? { ticks: group } : {}) }
       return
     }
     if (action.kind === 'delete') {
-      const next = points[index + 1] ?? points[index - 1]
-      if (!run(removePoints(lane, [at]))) return
-      announce(t('automation.saidRemoved', { at: atText(at) }))
+      // On one of several selected points Delete removes them all, one history entry (#1138).
+      const group = selectedGroup(lane, at) ?? [at]
+      const gone = new Set(group)
+      const next =
+        points.slice(index + 1).find((p) => !gone.has(p.tick)) ??
+        points
+          .slice(0, index)
+          .reverse()
+          .find((p) => !gone.has(p.tick))
+      if (!run(removePoints(lane, group))) return
+      announce(group.length > 1 ? t('automation.saidRemovedMany', { n: group.length }) : t('automation.saidRemoved', { at: atText(at) }))
       autoPick = null
       if (next) void focusPointCell(lane, next.tick)
       else focusLaneHead(lane)

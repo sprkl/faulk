@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationTarget, Shape, Track } from '../../../lib/generated/protocol'
-import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, shapeAt, stepValue } from './keys'
+import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, rangeTicks, shapeAt, stepValue } from './keys'
 import { PLAYING_KEYS } from '../../../lib/keyboard'
 import { axisOf, type Axis, type Labels, type LanePoint } from './model'
 
@@ -16,6 +16,33 @@ const volume = axis({ mixer: { param: 'gain' } })
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key: k, code: '', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, repeat: false, isComposing: false, ...extra }) as KeyboardEvent
 const pts = (...rows: [number, number, Shape?][]): LanePoint[] => rows.map(([tick, value, shape]) => ({ tick, value, shape: shape ?? 'linear' }))
+
+describe('the selection of points at the keyboard (#1138)', () => {
+  it('extends the selection with Shift+Left and Right, to the first and last with Shift+Home and End', () => {
+    expect(pointKey(key('ArrowLeft', { shiftKey: true }))).toEqual({ kind: 'extend', to: 'prev' })
+    expect(pointKey(key('ArrowRight', { shiftKey: true }))).toEqual({ kind: 'extend', to: 'next' })
+    expect(pointKey(key('Home', { shiftKey: true }))).toEqual({ kind: 'extend', to: 'first' })
+    expect(pointKey(key('End', { shiftKey: true }))).toEqual({ kind: 'extend', to: 'last' })
+    // A held key keeps extending; Alt+Shift+arrows stay free.
+    expect(pointKey(key('ArrowRight', { shiftKey: true, repeat: true }))).toEqual({ kind: 'extend', to: 'next' })
+    expect(pointKey(key('ArrowRight', { altKey: true, shiftKey: true }))).toBeNull()
+  })
+
+  it('selects every point of the lane with Ctrl+A or Cmd+A, and only with them', () => {
+    expect(pointKey(key('a', { ctrlKey: true }))).toEqual({ kind: 'all' })
+    expect(pointKey(key('A', { metaKey: true }))).toEqual({ kind: 'all' })
+    expect(pointKey(key('a'))).toBeNull()
+    expect(pointKey(key('a', { ctrlKey: true, shiftKey: true }))).toBeNull()
+    expect(pointKey(key('a', { ctrlKey: true, altKey: true }))).toBeNull()
+  })
+
+  it('holds the range between the anchor and the focus', () => {
+    const points = pts([0, 0], [10, 0], [20, 0], [30, 0])
+    expect(rangeTicks(points, 20, 10)).toEqual([10, 20])
+    expect(rangeTicks(points, 10, 30)).toEqual([10, 20, 30])
+    expect(rangeTicks(points, 10, 10)).toEqual([10])
+  })
+})
 
 describe('the keys of a lane (#769)', () => {
   it('I (or Insert) adds a point at the playhead and R opens the ramp, by position, on the head and on a point', () => {
@@ -57,9 +84,9 @@ describe('the keys of a lane (#769)', () => {
     expect(pointKey(key('ArrowDown', { altKey: true, shiftKey: true }))).toEqual({ kind: 'value', direction: -1, big: true })
     expect(pointKey(key('ArrowRight', { altKey: true }))).toEqual({ kind: 'move', direction: 1 })
     expect(pointKey(key('ArrowLeft', { altKey: true }))).toEqual({ kind: 'move', direction: -1 })
-    // Ctrl and Cmd are the page's (undo, zoom), Shift+arrows extend nothing here, Shift+Left and Right extend nothing.
+    // Ctrl and Cmd are the page's (undo, zoom), but for Ctrl+A (#1138).
     expect(pointKey(key('ArrowLeft', { ctrlKey: true }))).toBeNull()
-    expect(pointKey(key('ArrowLeft', { shiftKey: true }))).toBeNull()
+    expect(pointKey(key('ArrowLeft', { ctrlKey: true, shiftKey: true }))).toBeNull()
     expect(pointKey(key('ArrowRight', { altKey: true, shiftKey: true }))).toBeNull()
     // Plain Up and Down (Shift: big) shift the value as Alt+Up and Down do (#1088).
     expect(pointKey(key('ArrowUp'))).toEqual({ kind: 'value', direction: 1, big: false })
