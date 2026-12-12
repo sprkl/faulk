@@ -178,6 +178,8 @@ export class UiStore {
   rollSelection = $state.raw<{ clip: string | null; notes: readonly Note[] }>({ clip: null, notes: [] })
   /** The "Go to" field (#554) is open: a bar, or a bar and a beat, to put the playhead on. Page state, not project state. */
   gotoOpen = $state(false)
+  /** The "Loop bars" dialog (#1171) is open: the first and the last bar of the loop region. Page state, not project state. */
+  loopOpen = $state(false)
   /** Where the last "Go to" put the playhead (#852): the arrangement's free cursor follows it. `n` tells two jumps to one tick apart. */
   gotoTarget = $state.raw<{ tick: number; n: number } | null>(null)
   /** The device browser (#190) is open: a column beside the track list. Page state, not project state, not kept. */

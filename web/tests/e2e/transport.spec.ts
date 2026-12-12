@@ -241,10 +241,13 @@ for (const lang of ['en', 'fr'] as const) {
       await expect(quantize).toHaveValue('bar')
 
       // Loop: the first press gives the project a region and turns the loop on, in one undo step; the second turns it off.
-      const loop = control(page, x.loop)
+      // Its name says the region once there is one (#1171), so it is found by its test id.
+      const loop = page.getByTestId('transport-loop')
+      await expect(loop).toHaveAccessibleName(x.loop)
       await expect(loop).toHaveAttribute('aria-pressed', 'false')
       await loop.click()
       await expect(loop).toHaveAttribute('aria-pressed', 'true')
+      await expect(loop).toHaveAccessibleName(lang === 'fr' ? 'Boucle, mesures 1 à 4' : 'Loop, bars 1 to 4')
       await loop.click()
       await expect(loop).toHaveAttribute('aria-pressed', 'false')
       await loop.click()
@@ -321,8 +324,8 @@ test('double clicks and a reload during playback leave the bar consistent', asyn
   await expect(feedback(page)).toHaveAttribute('data-transport', 'playing')
   await control(page, 'Stop').dblclick()
   await expect(feedback(page)).toHaveAttribute('data-transport', 'stopped')
-  await control(page, 'Loop').dblclick()
-  await expect(control(page, 'Loop')).toHaveAttribute('aria-pressed', 'false')
+  await page.getByTestId('transport-loop').dblclick()
+  await expect(page.getByTestId('transport-loop')).toHaveAttribute('aria-pressed', 'false')
   // Reload while playing: the page comes back stopped, with the controls off until audio starts.
   await control(page, 'Play').click()
   await expect(feedback(page)).toHaveAttribute('data-transport', 'playing')

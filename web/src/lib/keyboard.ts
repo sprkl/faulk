@@ -399,6 +399,14 @@ export function gotoShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'met
 }
 
 /**
+ * "Loop bars" asked by the keyboard (#1171): Ctrl or Cmd + Shift + G, in every view, not from a text field. The Shift variant of "Go to":
+ * the browser's find-previous is taken. It carries Ctrl or Cmd, so it never plays a note.
+ */
+export function loopShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && event.shiftKey && !event.repeat && event.key.toLowerCase() === 'g' && !isTextTarget(event.target)
+}
+
+/**
  * The chord of "Repeat until" in the arrangement (#555): Ctrl or Cmd + Shift + R. The browser reloads the page on it, so the
  * arrangement cancels it whenever it is shown, whatever has the focus (a text field and an open dialog included); it opens the
  * field only outside a text field and a dialog. In the piano roll the same chord repeats the selected notes end to end (#710):
@@ -473,16 +481,21 @@ export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
 /**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
  * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
- * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
+ * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt+Shift+G loops the selected clips (#1171), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
 export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
-  if (event.shiftKey) return event.code === mnemonicCode('L') ? 'foldAll' : event.code === mnemonicCode('A') ? 'foldLanes' : null
+  if (event.shiftKey) {
+    if (event.code === mnemonicCode('L')) return 'foldAll'
+    if (event.code === mnemonicCode('A')) return 'foldLanes'
+    return event.code === mnemonicCode('G') ? 'loopSelection' : null
+  }
   return arrangementCodes()[event.code] ?? null
 }
 
-type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter'
+type ArrangementAction =
+  'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter' | 'loopSelection'
 /**
  * Alt+Shift+M (#201): "Measure level", in every view (#1087: the level panel owns it, so the mixer has it too). The key that types M.
  * Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift).

@@ -11,6 +11,7 @@ import type { UiStore } from './stores/ui.svelte'
 
 export const GESTURE_IDS = [
   'goTo',
+  'loopSelection',
   'help',
   'browser',
   'panel',
@@ -41,6 +42,7 @@ export interface GestureDef {
 
 export const GESTURES: readonly GestureDef[] = [
   { id: 'goTo', shortcut: 'shortcut.goTo', owner: 'shell' },
+  { id: 'loopSelection', shortcut: 'shortcut.loopSelection', owner: 'arrangement' },
   { id: 'help', shortcut: 'shortcut.help', owner: 'shell' },
   { id: 'browser', shortcut: 'shortcut.browser', owner: 'shell' },
   { id: 'panel', shortcut: 'shortcut.panel', owner: 'shell' },

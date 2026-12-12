@@ -108,6 +108,10 @@ export const paletteFields = defineFeature(
     'palette.field.track.create.kind': 'Kind of track',
     'palette.field.arrangement.delete_time.to': 'Until (bar.beat, not removed)',
     'palette.hint.arrangement.delete_time.to': 'The position typed here is kept: with a start of 41, 45 removes bars 41 to 44.',
+    'palette.field.transport.set_loop.from': 'From (bar or bar.beat)',
+    'palette.field.transport.set_loop.to': 'To (last bar that loops, or bar.beat)',
+    'palette.hint.transport.set_loop.to':
+      'A bar alone is the last bar that loops: 33 to 40 loops bars 33 to 40. With a beat, such as 41.1, the end is that exact position.',
     'palette.field.device.insert.index': 'Place among the effects (1 is the first)',
     'palette.field.device.move.index': 'Place among the effects (1 is the first)',
     'palette.field.device.insert.kind': 'Device',
@@ -220,6 +224,10 @@ export const paletteFields = defineFeature(
     'palette.field.track.create.kind': 'Type de piste',
     'palette.field.arrangement.delete_time.to': 'Jusqu’à (mesure.temps, non supprimée)',
     'palette.hint.arrangement.delete_time.to': 'La position tapée ici est conservée : si tu pars de 41, 45 supprime les mesures 41 à 44.',
+    'palette.field.transport.set_loop.from': 'De (mesure ou mesure.temps)',
+    'palette.field.transport.set_loop.to': 'À (dernière mesure qui boucle, ou mesure.temps)',
+    'palette.hint.transport.set_loop.to':
+      'Une mesure seule est la dernière mesure qui boucle : de 33 à 40 boucle les mesures 33 à 40. Avec un temps, comme 41.1, la fin est cette position exacte.',
     'palette.field.device.insert.index': 'Place parmi les effets (1 est le premier)',
     'palette.field.device.move.index': 'Place parmi les effets (1 est le premier)',
     'palette.field.device.insert.kind': 'Device',

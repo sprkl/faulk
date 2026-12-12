@@ -12,6 +12,8 @@ import { loopOfTexts, type AudioLoopClip, type LoopProblem, type LoopTexts } fro
 import { LOOP_REF, parseTickText, tickUnit, type TickUnit } from './palette-fields'
 import { signatureBefore, type Meterish } from '../views/transport/time'
 import { HIDDEN_COMMANDS } from './palette-hidden'
+import { parseLoopRegion } from './loop-region'
+import { setLoopRegion } from './transport-commands'
 import { END_OF_LIST, isListIndex, NONE } from './palette-choices'
 
 /** The key of a command's own palette label (`palette.cmd.<name>`), for the live commands the history never shows. */
@@ -228,6 +230,15 @@ export function buildCommand(
   signature: Meterish = { numerator: 4, denominator: 4 },
   loop: LoopForm | null = null,
 ): Built {
+  // "Loop bars" asks two bars, not the region in ticks; the region it sets turns the loop on, like the dialog (#1171).
+  if (entry.name === 'transport.set_loop') {
+    const region = parseLoopRegion(texts['from'] ?? '', texts['to'] ?? '', signature)
+    if (region.ok) return { ok: true, command: setLoopRegion(region.start, region.end, true) }
+    return {
+      ok: false,
+      problems: { [region.reason === 'from' ? 'from' : 'to']: (texts[region.reason === 'from' ? 'from' : 'to'] ?? '').trim() === '' ? 'required' : 'invalid' },
+    }
+  }
   const problems: Record<string, FieldProblem> = {}
   const input: Record<string, unknown> = { type: entry.name }
   for (const field of entry.fields) {
