@@ -1,14 +1,15 @@
 <script lang="ts">
   /**
    * The level panel (#201): the peak and RMS of ranges of bars measured offline by "Measure level" (the arrangement's
-   * "…" menu, Alt+Shift+M, the command palette), newest first. Not modal: the arrangement stays usable, so the user can
-   * mute a track and measure again, then compare the two readings (each says how far its RMS is from the previous
-   * reading of the same bars). Escape inside it closes it; the readings stay until cleared or another project opens.
+   * "…" menu, Alt+Shift+M, the command palette), newest first, all of the session (the list scrolls). Not modal: the
+   * arrangement stays usable. Each reading says how far its RMS is from the reading it names ("vs All tracks, bars 9–16"),
+   * and "Measure without" renders the bars once more with a track left out of that render only (#1139). Escape inside it
+   * closes it; the readings stay until cleared or another project opens.
    */
   import { untrack } from 'svelte'
   import { useStores } from '../../lib/stores'
   import { isTextTarget, measureShortcut } from '../../lib/keyboard'
-  import { formatDb, formatDelta, type LevelReading } from '../../lib/measure/level-readings.svelte'
+  import { formatDb, formatDelta, type LevelReading, type ReadingState } from '../../lib/measure/level-readings.svelte'
 
   const { ui, project, levelReadings: readings } = useStores()
   const t = ui.t
@@ -16,25 +17,35 @@
   // A project opened or started: the readings were of another song.
   $effect(() => {
     void project.openedRev
-    untrack(() => {
-      readings.clear()
-      readings.edited = null
-    })
+    untrack(() => readings.reset())
   })
 
   const bars = (from: number, to: number) => (from === to ? t('measure.bar', { from }) : t('measure.bars', { from, to }))
-  const context = (r: LevelReading) =>
+  const context = (r: ReadingState) =>
     [
       ...(r.soloed.length > 0 ? [t('measure.soloed', { names: r.soloed.join(', ') })] : []),
       ...(r.muted.length > 0 ? [t('measure.muted', { names: r.muted.join(', ') })] : []),
+      ...(r.without.length > 0 ? [t('measure.withoutNames', { names: r.without.join(', ') })] : []),
     ].join(' · ') || t('measure.all')
+  /** What a gap is compared with, named: the reference's state and bars. */
+  const against = (r: LevelReading) => (r.reference ? t('measure.vs', { state: context(r.reference), bars: bars(r.reference.fromBar, r.reference.toBar) }) : '')
 
   /** What the live region says: the measure that runs, its failure, or the newest reading. */
   const said = $derived.by(() => {
     if (readings.running) return t('measure.running', { from: readings.running.fromBar, to: readings.running.toBar })
     if (readings.failure) return t(readings.failure)
     const last = readings.readings[0]
-    return last ? t('measure.said', { from: last.fromBar, to: last.toBar, peak: formatDb(last.peakDb), rms: formatDb(last.rmsDb) }) : ''
+    if (!last) return ''
+    if (last.without.length > 0 && last.rmsDelta !== null) {
+      return t('measure.saidWithout', {
+        from: last.fromBar,
+        to: last.toBar,
+        names: last.without.join(', '),
+        rms: formatDb(last.rmsDb),
+        gap: formatDelta(last.rmsDelta),
+      })
+    }
+    return t('measure.said', { from: last.fromBar, to: last.toBar, peak: formatDb(last.peakDb), rms: formatDb(last.rmsDb) })
   })
 
   /** The bars "Measure again" measures: the newest reading's. */
@@ -110,32 +121,52 @@
         >{t('measure.start')}</button
       >
     </fieldset>
+    {#if readings.tracks.length > 0}
+      <fieldset class="range-fields" disabled={!!readings.running}>
+        <button disabled={readings.chosen === null} onclick={() => void readings.measureChosenWithout()} data-testid="level-without"
+          >{t('measure.without')}</button
+        >
+        <select
+          aria-label={t('measure.withoutTrack')}
+          value={readings.withoutId}
+          onchange={(e) => readings.chooseWithout(e.currentTarget.value)}
+          data-testid="level-without-track"
+        >
+          {#each readings.tracks as track (track.id)}
+            <option value={track.id}>{track.name}</option>
+          {/each}
+        </select>
+      </fieldset>
+    {/if}
     <p class="status" class:warn={readings.failure && !readings.running} role="status" data-testid="level-status">{said}</p>
     {#if readings.readings.length > 0}
-      <table data-testid="level-readings">
-        <thead>
-          <tr>
-            <th scope="col"><span class="sr">{t('measure.title')}</span></th>
-            <th scope="col" class="num">{t('measure.peak')}</th>
-            <th scope="col" class="num">{t('measure.rms')}</th>
-            <th scope="col" class="num" title={t('measure.deltaHint')}>{t('measure.delta')}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each readings.readings as r (r.id)}
-            <tr data-testid="level-reading" data-peak={r.peakDb ?? ''} data-rms={r.rmsDb ?? ''}>
-              <th scope="row">
-                <span class="range">{bars(r.fromBar, r.toBar)}</span>
-                <span class="context">{context(r)}</span>
-                {#if r.limiterDb > 0.05}<span class="context warn">{t('measure.limiter', { db: formatDb(r.limiterDb) })}</span>{/if}
-              </th>
-              <td class="num">{formatDb(r.peakDb)}</td>
-              <td class="num">{formatDb(r.rmsDb)}</td>
-              <td class="num" data-testid="level-delta">{r.rmsDelta === null ? '' : formatDelta(r.rmsDelta)}</td>
+      <div class="readings" data-testid="level-scroll">
+        <table data-testid="level-readings">
+          <thead>
+            <tr>
+              <th scope="col"><span class="sr">{t('measure.title')}</span></th>
+              <th scope="col" class="num">{t('measure.peak')}</th>
+              <th scope="col" class="num">{t('measure.rms')}</th>
+              <th scope="col" class="num" title={t('measure.deltaHint')}>{t('measure.delta')}</th>
             </tr>
-          {/each}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {#each readings.readings as r (r.id)}
+              <tr data-testid="level-reading" data-peak={r.peakDb ?? ''} data-rms={r.rmsDb ?? ''}>
+                <th scope="row">
+                  <span class="range">{bars(r.fromBar, r.toBar)}</span>
+                  <span class="context">{context(r)}</span>
+                  {#if r.reference}<span class="context" data-testid="level-reference">{against(r)}</span>{/if}
+                  {#if r.limiterDb > 0.05}<span class="context warn">{t('measure.limiter', { db: formatDb(r.limiterDb) })}</span>{/if}
+                </th>
+                <td class="num">{formatDb(r.peakDb)}</td>
+                <td class="num">{formatDb(r.rmsDb)}</td>
+                <td class="num" data-testid="level-delta">{r.rmsDelta === null ? '' : formatDelta(r.rmsDelta)}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
       <p class="unit">{t('measure.unit')}</p>
     {:else if !readings.running}
       <p class="hint">{t('measure.empty')}</p>
@@ -230,9 +261,24 @@
   .warn {
     color: var(--fk-accent);
   }
+  .readings {
+    max-height: 240px;
+    overflow: auto;
+    margin-top: var(--fk-space-2);
+  }
+  .range-fields select {
+    height: 28px;
+    max-width: 12em;
+    padding: 0 var(--fk-space-2);
+    border: 1px solid var(--fk-line);
+    border-radius: var(--fk-radius-pill);
+    background: var(--fk-surface);
+    color: var(--fk-text);
+    font: inherit;
+    font-size: 12px;
+  }
   table {
     width: 100%;
-    margin-top: var(--fk-space-2);
     border-collapse: collapse;
   }
   th,
