@@ -26,6 +26,7 @@ import sys
 from dataclasses import dataclass, field
 
 PPQ = 480
+MAX_BAR = 9999  # a bar number beyond this is a typo; the timeline walks bar by bar
 NOTE_PC = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 ACC = {"#": 1, "♯": 1, "b": -1, "♭": -1, "": 0}
 SCALES = {
@@ -199,7 +200,7 @@ def resolve_position(pos, tl: Timeline) -> float | None:
     if pos is None:
         return None
     bar, beat, six, _ = pos
-    if bar < 1:
+    if not 1 <= bar <= MAX_BAR:
         return None
     m = tl.meter(bar)
     if not (1 <= beat <= m.num and 1 <= six <= m.sixteenths):
@@ -469,6 +470,9 @@ def parse_sheet(text: str):
                 sm = re.match(r"^\s*section\s+(.+?)\s+(\d+)\s*-\s*(\d+)(?:\s+meter\s*=\s*(\S+))?\s*:\s*(.*)$", ln)
                 if not sm:
                     errors.append(f"arrangement: cannot parse {ln.strip()!r} (expected: section Name 1-8 [meter=6/8] : Pattern A, Pattern B)")
+                    continue
+                if not 1 <= int(sm.group(2)) <= int(sm.group(3)) <= MAX_BAR:
+                    errors.append(f"arrangement, section {sm.group(1).strip()!r}: bars {sm.group(2)}-{sm.group(3)} must satisfy 1 <= first <= last <= {MAX_BAR}")
                     continue
                 meter = Meter()
                 if sm.group(4):

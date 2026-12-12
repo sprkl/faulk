@@ -4,7 +4,7 @@ The shapes a track can take, each with a bar map, and the rule that keeps two tr
 
 Most habits lead to one shape, here called F0: a layered intro, one part entering at a time, a break, the densest section around two thirds of the way, an exit by subtraction. It works, and because it is the habit it is the one to ration. The others build contrast from silence, register, rhythm, harmony and timbre rather than from the number of parts.
 
-Bar maps assume 4/4 and a 64–96-bar track; scale them to the length the brief sets (the brief's length wins over a map). Sections stay multiples of 4 unless the irregularity is the idea, and then it is named in the sheet.
+Bar maps assume 4/4 (a form that names another meter, such as F8, says so and is written with `meter=`) and a 64–96-bar track; scale them to the length the brief sets (the brief's length wins over a map). Sections stay multiples of 4 unless the irregularity is the idea, and then it is named in the sheet.
 
 ## The forms
 

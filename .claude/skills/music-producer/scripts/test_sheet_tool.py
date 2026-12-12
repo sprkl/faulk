@@ -400,6 +400,51 @@ class MeterTests(Fixture):
         # grid=6: one step per eighth, half a quarter each
         self.assertEqual([n.start for n in bell.notes][:3], [0.0, 1.0, 2.0])
 
+    def test_absurd_bar_numbers_are_errors_not_a_hang(self):
+        for bad in ("section A 1-4000000000 : Pad", "section A 0-4 : Pad"):
+            rc, out = self.check_text(METER_SHEET.replace("section A   1-24  : Beat A, Pad", bad))
+            self.assertEqual(rc, 1, bad)
+            self.assertIn("must satisfy 1 <= first <= last", out)
+        rc, out = self.check_text(METER_SHEET.replace("[from=25.4 mute=30-31]", "[from=99999999]"))
+        self.assertEqual(rc, 1)
+        self.assertIn("bad position '99999999'", out)
+
+    def test_loop_material_in_6_8_without_arrangement(self):
+        text = '''
+```pattern notes "Bell" bars=2 grid=6 octave=5 meter=6/8 key="A minor"
+A - C - E - | A - - - - -
+```
+```automation "Cut" part="Bell" cc=74
+1.1 10 step, 2.6 90 step
+```
+'''
+        out = os.path.join(self.dir.name, "loop.mid")
+        rc, msg = run(["render", self.write(text), "--out", out])
+        self.assertEqual(rc, 0, msg)
+        self.assertEqual(time_signatures(out), [(0, 6, 8, 36)])
+        self.assertEqual([c[1] for c in midi_ccs(out)], [0, int((3 + 2.5) * 480)])
+        late = text.replace("2.6 90", "3.1 90")
+        rc, msg = run(["check", self.write(late)])
+        self.assertEqual(rc, 1)
+        self.assertIn("point at bar 3 beat 1 lies outside pattern 'Bell' (2 bars)", msg)
+
+    def test_mixed_meters_without_arrangement_fall_back_to_4_4(self):
+        text = METER_SHEET.split("```arrangement")[0]
+        out = os.path.join(self.dir.name, "mixed.mid")
+        rc, msg = run(["render", self.write(text), "--out", out])
+        self.assertEqual(rc, 0, msg)
+        self.assertEqual(time_signatures(out), [(0, 4, 4, 24)])
+
+    def test_out_of_key_note_is_located_in_the_patterns_meter(self):
+        text = '''
+```pattern notes "Bell" bars=2 grid=6 octave=5 meter=6/8 key="A minor"
+A - C - E - | A - - D# - -
+```
+'''
+        rc, out = self.check_text(text)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("D#5 at bar 2 beat 4", out)
+
 
 if __name__ == "__main__":
     unittest.main()

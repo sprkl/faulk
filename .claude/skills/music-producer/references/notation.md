@@ -12,8 +12,11 @@ A section or a pattern may declare `meter=<n>/<d>` (`meter=6/8`, `meter=5/4`, `m
 - **Bar numbers are the project's.** Number the sheet's bars as the project does: 24 bars of 4/4, then 24 bars of 6/8, then 24 bars of 4/4 is a 72-bar sheet, with the second section at 25-48 and the third at 49-72. No conversion table. Every position (`bar.beat` of a window or of an automation point), every section range and every length counts in the meter of the bar it names; the tool adds up the bars one by one.
 - **Pattern.** `bars=` counts bars of the pattern's meter, and a lane or token list has `bars × grid` steps, where `grid=` is steps per bar. The default grid is one step per sixteenth: 16 in 4/4, 12 in 6/8, 20 in 5/4. In 6/8, `grid=6` is one step per eighth. A pattern loops over its section from the section's first bar and its length is `bars × bar length`.
 - **Section.** `section <Name> <first>-<last> meter=6/8 : <parts>`, the option between the bar range and the colon. Patterns of the section should be written in the same meter or in one with the same bar length (3/4 and 6/8 both last three quarters); `check` warns when the bar lengths differ, because the pattern's bars would then not line up with the section's.
+- **Limits.** Bar numbers run from 1 to 9999; a section must satisfy `1 <= first <= last <= 9999`. A bar that no section covers counts as 4/4.
 - **One odd bar.** A single bar in another meter inside a section is a section of its own, one bar long (`section Turn 33-33 meter=3/4 : ...`; `check` mentions its length, which is the point).
-- **MIDI.** `render` writes a time-signature event at bar 1 and at every bar where the meter changes. 6/8, 9/8 and 12/8 are marked as compound (the click falls on the dotted quarter). A sheet with no meter declared writes the one 4/4 event it always did.
+- **MIDI.** `render` writes a time-signature event at bar 1 and at every bar where the meter changes. 6/8, 9/8 and 12/8 (and 15/8, 18/8...) are marked as compound (the click falls on the dotted quarter); every other meter is marked with a click per quarter note, so a sequencer's metronome may not follow the written beat of 7/8 or 5/16: the sheet's positions do not depend on it. A sheet with no meter declared writes the one 4/4 event it always did.
+
+An excerpt (the other patterns are not shown):
 
 ````
 ```pattern drums "Pulse B" bars=2 meter=6/8
