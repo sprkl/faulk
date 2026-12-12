@@ -4656,7 +4656,7 @@ ${t('scale.keyChange.hint')}`}
   }
   /* The view fills the main area exactly (#1178): nothing of it may make the area scroll, or its scrollbars flicker in a loop. The narrow
      one-column layout scrolls as a whole and keeps its overflow. */
-  @media (min-width: 761px) {
+  @media not (max-width: 760px) {
     .arr {
       overflow: clip;
     }
@@ -4669,6 +4669,9 @@ ${t('scale.keyChange.hint')}`}
     padding: var(--fk-space-1) var(--fk-space-3);
     border-bottom: 1px solid var(--fk-line);
     font-size: 12px;
+    /* Narrower than its controls (below 1280 px), the bar scrolls by itself: the view around it is clipped (#1178). */
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
   .group {
     display: flex;
