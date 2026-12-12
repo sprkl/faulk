@@ -64,6 +64,13 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(loop).toHaveAttribute('title', x.bars)
     await expect(loop).toHaveAttribute('aria-pressed', 'true')
 
+    // Another modal open: the key does nothing behind it.
+    await page.keyboard.press('Control+g')
+    await expect(page.getByTestId('goto-dialog')).toBeVisible()
+    await page.keyboard.press('Control+Shift+g')
+    await expect(dialog).toBeHidden()
+    await page.keyboard.press('Escape')
+
     // The history says the range.
     await page.getByTestId('panel-history').click()
     await expect(page.getByTestId('history-entry').first()).toHaveText(new RegExp(`^${x.history}`))
@@ -75,6 +82,10 @@ for (const lang of ['en', 'fr'] as const) {
     await page.getByTestId('loop-to').fill('20')
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('loop-error')).toBeVisible()
+    await page.getByTestId('loop-from').fill('x')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('loop-error')).toBeVisible()
+    await expect(page.getByTestId('loop-from')).toHaveAttribute('aria-invalid', 'true')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
     await expect(loop).toHaveAccessibleName(x.bars)

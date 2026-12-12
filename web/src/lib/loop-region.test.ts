@@ -45,6 +45,8 @@ describe('the loop region typed in bars (#1171)', () => {
       ]),
     ).toEqual({ start: 4 * bar, end: 12 * bar })
     expect(selectionRegion([{ start: 4 * bar, end: 4 * bar }])).toBeNull()
+    // An end off the sixteenth grid (an audio clip) is widened outward, so that what is said is exact.
+    expect(selectionRegion([{ start: 4 * bar + 5, end: 6 * bar + 1 }])).toEqual({ start: 4 * bar, end: 6 * bar + 240 })
   })
 })
 

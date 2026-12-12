@@ -5,7 +5,7 @@
  * no store; the dialog, the Loop button and the arrangement's menu share it.
  */
 import type { MessageKey } from './i18n'
-import { DEFAULT_LOOP_BARS, barNumberOf, barStartOf, isBarStart, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
+import { DEFAULT_LOOP_BARS, PPQ, barNumberOf, barStartOf, isBarStart, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
 
 type T = (key: MessageKey, vars?: Record<string, string | number>) => string
 
@@ -37,11 +37,17 @@ export function loopFieldTexts(region: TickRegion | null, m: Meterish, tick: num
   return { from: String(bar), to: String(bar + DEFAULT_LOOP_BARS - 1) }
 }
 
-/** The region the selected clips span, or `null` when none is selected or they span nothing. */
+/** The sixteenth note the positions the page and the history say are counted in: a region keeps to it, so they say it exactly. */
+const SIXTEENTH = PPQ / 4
+
+/**
+ * The region the selected clips span, widened outward to the sixteenth (an audio clip ends where its frames fall, off the grid, and
+ * the loop, the button and the history say a position down to the sixteenth), or `null` when none is selected or they span nothing.
+ */
 export function selectionRegion(blocks: readonly TickRegion[]): TickRegion | null {
   if (blocks.length === 0) return null
-  const start = Math.min(...blocks.map((b) => b.start))
-  const end = Math.max(...blocks.map((b) => b.end))
+  const start = Math.floor(Math.min(...blocks.map((b) => b.start)) / SIXTEENTH) * SIXTEENTH
+  const end = Math.ceil(Math.max(...blocks.map((b) => b.end)) / SIXTEENTH) * SIXTEENTH
   return end > start ? { start, end } : null
 }
 

@@ -26,7 +26,7 @@ export const shell = defineFeature(
     'loop.title': 'Loop bars',
     'loop.from': 'From (bar or bar.beat)',
     'loop.to': 'To (last bar that loops, or bar.beat)',
-    'loop.hint': 'Type 33 and 40 to loop bars 33 to 40. A beat, such as 41.3, is the exact end.',
+    'loop.hint': 'Type 33 and 40 to loop bars 33 to 40. With a beat in the end, such as 41.1, the end is that exact position: where bar 41 starts.',
     'loop.invalidFrom': 'The start is not a position: type a bar such as 33, or a bar and a beat such as 33.3.',
     'loop.invalidTo': 'The end is not a position: type the last bar that loops such as 40, or a bar and a beat such as 41.3.',
     'loop.order': 'The end must come after the start.',
@@ -58,7 +58,8 @@ export const shell = defineFeature(
     'loop.title': 'Boucler des mesures',
     'loop.from': 'De (mesure ou mesure.temps)',
     'loop.to': 'À (dernière mesure qui boucle, ou mesure.temps)',
-    'loop.hint': 'Saisis 33 et 40 pour boucler les mesures 33 à 40. Un temps, comme 41.3, donne la fin exacte.',
+    'loop.hint':
+      'Saisis 33 et 40 pour boucler les mesures 33 à 40. Avec un temps dans la fin, comme 41.1, la fin est cette position exacte : là où la mesure 41 commence.',
     'loop.invalidFrom': 'Le début n’est pas une position : saisis une mesure comme 33, ou une mesure et un temps comme 33.3.',
     'loop.invalidTo': 'La fin n’est pas une position : saisis la dernière mesure qui boucle comme 40, ou une mesure et un temps comme 41.3.',
     'loop.order': 'La fin doit venir après le début.',
