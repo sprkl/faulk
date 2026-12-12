@@ -14,6 +14,7 @@
   import { inGroup } from '../../lib/history-group'
   import { offTimeline } from '../../lib/off-timeline'
   import { backToArrangement } from '../../lib/scene-commands'
+  import { loopLabel } from '../../lib/loop-region'
   import { pause, play, seek, setLaunchQuantize, setLoopRegion, setMetronome, setTempo, stop, toggleLoop } from '../../lib/transport-commands'
   import { allSoundOff } from '../../lib/synth-commands'
   import { withShortcut } from '../../lib/shortcuts'
@@ -59,6 +60,8 @@
   const bpm = $derived(project.view?.project.tempo[0]?.bpm ?? null)
   /** The meter (#990), and the signature the fields edit: the one in force at the playhead (the starting one, or a change). */
   const meterList = $derived(project.view?.project.meter ?? [])
+  /** The Loop button's name and tooltip say the region (#1171): "Loop, bars 33 to 40". */
+  const loopName = $derived(loopLabel(settings?.loop_region ?? null, meterList, t))
   const ready = $derived(engine.started && project.view !== null)
   const playing = $derived(engine.feedback?.transport === 'playing' || engine.feedback?.transport === 'recording')
   const tick = $derived(engine.feedback?.playheadTick ?? 0)
@@ -444,8 +447,8 @@
     data-folds
     disabled={!ready}
     aria-pressed={settings?.loop_enabled ?? false}
-    aria-label={t('transport.loop')}
-    title={t('transport.loop')}
+    aria-label={loopName}
+    title={loopName}
     data-testid="transport-loop"
     onclick={press(onLoop)}
   >

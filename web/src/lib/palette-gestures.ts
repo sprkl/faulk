@@ -11,6 +11,8 @@ import type { UiStore } from './stores/ui.svelte'
 
 export const GESTURE_IDS = [
   'goTo',
+  'loopRegion',
+  'loopSelection',
   'help',
   'browser',
   'panel',
@@ -41,6 +43,8 @@ export interface GestureDef {
 
 export const GESTURES: readonly GestureDef[] = [
   { id: 'goTo', shortcut: 'shortcut.goTo', owner: 'shell' },
+  { id: 'loopRegion', shortcut: 'shortcut.loopRegion', owner: 'shell' },
+  { id: 'loopSelection', shortcut: 'shortcut.loopSelection', owner: 'arrangement' },
   { id: 'help', shortcut: 'shortcut.help', owner: 'shell' },
   { id: 'browser', shortcut: 'shortcut.browser', owner: 'shell' },
   { id: 'panel', shortcut: 'shortcut.panel', owner: 'shell' },
@@ -65,7 +69,7 @@ export const ARRANGEMENT_GESTURES: readonly GestureId[] = GESTURES.filter((g) =>
 export const PIANO_ROLL_GESTURES: readonly GestureId[] = GESTURES.filter((g) => g.owner === 'piano-roll').map((g) => g.id)
 
 /** The page's own state a gesture changes, narrowed to what it needs (a test passes a double). */
-export type GestureUi = Pick<UiStore, 'gotoOpen' | 'helpOpen' | 'showBrowser' | 'toggleMaximized' | 'show' | 'showPanel' | 'requestGesture'>
+export type GestureUi = Pick<UiStore, 'gotoOpen' | 'loopOpen' | 'helpOpen' | 'showBrowser' | 'toggleMaximized' | 'show' | 'showPanel' | 'requestGesture'>
 
 /** Runs a gesture: what its shortcut does, once the palette has closed. */
 export function runGesture(id: GestureId, ui: GestureUi): void {
@@ -73,6 +77,7 @@ export function runGesture(id: GestureId, ui: GestureUi): void {
   if (!def) return
   if (def.owner === 'shell') {
     if (id === 'goTo') ui.gotoOpen = true
+    else if (id === 'loopRegion') ui.loopOpen = true
     else if (id === 'help') ui.helpOpen = true
     else if (id === 'browser') ui.showBrowser()
     else ui.toggleMaximized()

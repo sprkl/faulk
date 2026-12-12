@@ -38815,7 +38815,7 @@
           "description": "What an entry of the history (or of its activity log) acted on.",
           "properties": {
             "at": {
-              "description": "Where a time edit happened (#978), as a position in bars and beats the way the page\ntypes it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the\ncommand: the start of the inserted time or of the deleted range (whose end is `to`).",
+              "description": "Where a time edit happened (#978), as a position in bars and beats the way the page\ntypes it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the\ncommand: the start of the inserted time or of the deleted range (whose end is `to`),\nor of the loop region a `transport.set_loop` set (#1171, its end in `to` as well).",
               "type": [
                 "string",
                 "null"
