@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 78;
+pub const PROTOCOL_VERSION: u32 = 79;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,9 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 79 (#1141, provisional: the lead reassigns in merge order): the live command `view.show_device` (`track`, `device`:
+// selects the track, opens the devices panel on the card; output `previous`). A helper of version 78 would not offer it.
+// No message, event or session field changes.
 // Version 78 (#1163, provisional: the lead reassigns in merge order): the synced LFO divisions of the Filter and Ripple
 // (`lfo_division`) gain one bar at index 13, and Bloom's `division` gains 2, 4, 8 bars and one bar (indices 10 to 13);
 // the indices a project holds keep their meaning. A helper of version 77 would clamp the new values to its last one

@@ -236,6 +236,10 @@ pub(crate) fn examples() -> Vec<(Command, State)> {
             track: Some(f.track.clone()),
         })),
         on(Command::View(view::Command::SelectTrack { track: None })),
+        on(Command::View(view::Command::ShowDevice {
+            track: f.track.clone(),
+            device: f.device.clone(),
+        })),
         on(Command::View(view::Command::SetTheme {
             theme: view::Theme::Light,
         })),
@@ -788,6 +792,59 @@ fn select_track_is_session_only_and_reports_the_previous_selection() {
     );
     assert_eq!(s.session.selected_track, None);
     assert_eq!(second.events, [ProjectEvent::TrackSelected { track: None }]);
+}
+
+/// `view.show_device` (#1141): selects the track like `view.select_track`, session only, and is
+/// refused unless the device is in that track's own chain.
+#[test]
+fn show_device_selects_its_track_and_checks_the_pair() {
+    let f = fixture();
+    let mut s = f.state.clone();
+    let project = s.project.clone();
+    let mut c = context();
+    let show = |track: &::project::TrackId, device: &::project::DeviceId| {
+        Command::View(view::Command::ShowDevice {
+            track: track.clone(),
+            device: device.clone(),
+        })
+    };
+    let first = show(&f.track, &f.device).apply(&mut s, &mut c).unwrap();
+    assert_eq!(s.session.selected_track, Some(f.track.clone()));
+    assert_eq!(s.project, project);
+    assert_eq!(
+        first.output,
+        Output::View(view::Output::ShowDevice { previous: None })
+    );
+    assert_eq!(
+        first.events,
+        [ProjectEvent::TrackSelected {
+            track: Some(f.track.clone())
+        }]
+    );
+    assert!(matches!(first.undo, commands::Undo::None));
+    // Again: still applied, the previous selection is itself.
+    let again = show(&f.track, &f.device).apply(&mut s, &mut c).unwrap();
+    assert_eq!(
+        again.output,
+        Output::View(view::Output::ShowDevice {
+            previous: Some(f.track.clone())
+        })
+    );
+    // A refusal changes nothing.
+    let mut other = f.state.clone();
+    let before = other.session.selected_track.clone();
+    let ghost_device = ::project::DeviceId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAW").unwrap();
+    let ghost_track = ::project::TrackId::parse("01ARZ3NDEKTSV4RRFFQ69G5FAX").unwrap();
+    for (command, entity) in [
+        (show(&f.track, &ghost_device), "device"),
+        (show(&ghost_track, &f.device), "track"),
+    ] {
+        match command.apply(&mut other, &mut c) {
+            Err(commands::CommandError::NotFound { entity: e, .. }) => assert_eq!(e, entity),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(other.session.selected_track, before);
+    }
 }
 
 /// `view.fold_track` (#198): session only, live, one event per track that changes, every
