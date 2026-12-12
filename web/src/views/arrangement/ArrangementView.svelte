@@ -61,7 +61,8 @@
   import { foldTrack, moveTrack, selectTrack, setTrackHeight } from '../../lib/track-commands'
   import { allHeightItems, foldAll } from '../../lib/track-menu'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
-  import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
+  import { seek, setLoopRegion } from '../../lib/transport-commands'
+  import { selectionRegion } from '../../lib/loop-region'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
   import {
@@ -644,6 +645,12 @@
   /** "Measure level" (#201): the bars of the level panel's fields (the time selection, else the loop, else the song, until typed over). */
   function measureLevel() {
     void stores.levelReadings.measureChosen()
+  }
+  /** "Loop the selection" (#1171): the loop over the bars the selected clips span, turned on; nothing selected is said. */
+  function loopSelection() {
+    const region = selectionRegion(selection)
+    if (!region) return announce(t('arrangement.loopNoSelection'))
+    run(setLoopRegion(region.start, region.end, true))
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1391,6 +1398,7 @@
       } else if (action === 'taller') stepHeightOf(1)
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
+      else if (action === 'loopSelection') loopSelection()
       else if (action === 'addMarker') addMarkerHere()
       else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
@@ -1407,6 +1415,7 @@
     untrack(() => {
       if (id === 'fitSong') fitSong()
       else if (id === 'measureLevel') measureLevel()
+      else if (id === 'loopSelection') loopSelection()
       else if (id === 'clipNew') newClipAtHead()
       else if (id === 'clipRepeat') openRepeat()
       else if (id === 'clipLengthen') openLengthen()
@@ -1764,7 +1773,7 @@
       // A region needs the loop on to be heard: setting it and turning the loop on is one step to undo.
       const start = Math.min(g.from, g.to)
       const end = Math.max(g.from, g.to)
-      inGroup(loopOn ? [setLoopRegion(start, end)] : [setLoopRegion(start, end), toggleLoop()])
+      run(setLoopRegion(start, end, true))
       return
     }
     if (g.kind === 'draw') return finishDraw(g)
@@ -2306,7 +2315,7 @@
    * Everything or nothing: a taken place, a track that does not fit, or a linked copy whose clip is gone or changed is said and
    * nothing changes (the rule of #805, the clip in the way is named).
    */
-  function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }) {
+  function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }, takeFocus = false) {
     const view = project.view
     const held = view ? heldBoard(view.project.id) : null
     if (!view || !held) return announce(t('arrangement.saidPasteNone'))
@@ -2362,7 +2371,21 @@
     const said_ = { n: fresh.length, bar: barNumberOf(meter, at.tick) }
     announce(fresh.length === 1 ? t('arrangement.saidPastedOne', said_) : t('arrangement.saidPasted', said_))
     const first = [...fresh].sort((x, y) => x.start - y.start)[0]
-    if (first && keyboard) void focusItem(first.id)
+    if (first && (keyboard || takeFocus)) void focusItem(first.id)
+  }
+
+  /**
+   * Ctrl+V (Ctrl+Shift+V linked) with the keyboard on a track's header (#1137): the same paste as from the timeline, at the playhead
+   * on the selected track, as the shortcut list says. A field of a header (a name, a volume) keeps its own paste.
+   */
+  function onHeadsKey(event: KeyboardEvent) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.key.toLowerCase() !== 'v') return
+    const target = event.target as HTMLElement
+    if (target.closest('input, textarea, select, [contenteditable]')) return
+    event.preventDefault()
+    // Points selected in a lane: the timeline does nothing for Ctrl+V then, nor does a header.
+    if (event.repeat || autoSel) return
+    pasteFromBoard(event.shiftKey, undefined, true)
   }
 
   // --- repeat until (#555) ------------------------------------------------------------------------------------------
@@ -2503,6 +2526,20 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
+        {
+          id: 'more-loop-bars',
+          label: t('arrangement.loopBars'),
+          shortcut: chordText(['Mod', 'Shift', 'G'], undefined, ui.keyLayout),
+          separator: true,
+          run: () => (ui.loopOpen = true),
+        },
+        {
+          id: 'more-loop-selection',
+          label: t('arrangement.loopSelection'),
+          shortcut: chordText(['Alt', 'Shift', 'G'], undefined, ui.keyLayout),
+          disabled: selection.length === 0,
+          run: loopSelection,
+        },
         { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
@@ -4005,6 +4042,7 @@
       bind:this={heads}
       onscroll={onHeadsScroll}
       onfocusin={onHeadsFocus}
+      onkeydown={onHeadsKey}
       data-testid="arr-heads"
       use:dropTarget={{ ui, accepts: createsTrack, drop: (item) => putItem(stores, item, { type: 'new-track' }) }}
     >

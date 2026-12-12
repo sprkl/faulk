@@ -8,6 +8,7 @@
 import type { MessageKey } from './i18n'
 import type { CatalogEntry, CommandField, CopiedClip, CopiedPlacement, Note } from './generated/protocol'
 import { loopTexts, type AudioLoopClip } from './audio/clip-loop'
+import { loopFieldTexts } from './loop-region'
 import { barPositionOf, barTicks, beatTicks, meterOf, parseBarBeat, positionText, type Meterish } from '../views/transport/time'
 
 /** What the page knows that can fill the fields in. */
@@ -42,6 +43,15 @@ export interface PaletteContext {
 export function playheadFields(m: Meterish, tick: number): Record<string, string> {
   const bar = String(Math.max(0, barPositionOf(m, Math.round(tick)).bar) + 1)
   return { 'arrangement.insert_time.at': bar, 'arrangement.delete_time.from': bar }
+}
+
+/**
+ * The two fields of "Loop bars" (#1171) start on the current loop region, else on the bar of the playhead and the default four
+ * bars: as the texts the form shows (`transport.set_loop` is asked in bars, never in ticks).
+ */
+export function loopRegionFields(m: Meterish, region: { start: number; end: number } | null, tick: number): Record<string, string> {
+  const texts = loopFieldTexts(region, m, tick)
+  return { 'transport.set_loop.from': texts.from, 'transport.set_loop.to': texts.to }
 }
 
 /** What a field stands for: what the page fills in, or what the user is asked. */
@@ -177,8 +187,20 @@ function loopFields(clip: AudioLoopClip | null): ResolvedField[] {
   ]
 }
 
+/** The loop region the form asks (#1171): its first and its last bar, in place of the region in ticks the command takes. */
+function loopRegionAsk(ctx: PaletteContext): ResolvedField[] {
+  const ask = (name: string): ResolvedField => ({
+    field: { name, required: true, kind: 'string' },
+    source: 'ask',
+    text: ctx.current[`transport.set_loop.${name}`] ?? '',
+    shown: true,
+  })
+  return [ask('from'), ask('to')]
+}
+
 /** Every field of a command resolved, and the first thing a missing selection asks for (null: the command can run). */
 export function resolveFields(entry: CatalogEntry, ctx: PaletteContext): { fields: ResolvedField[]; missing: Need | null } {
+  if (entry.name === 'transport.set_loop') return { fields: loopRegionAsk(ctx), missing: null }
   const fields = entry.fields.flatMap((f) => (f.ref === LOOP_REF ? loopFields(ctx.audioClip) : [resolveField(entry, f, ctx)]))
   return { fields, missing: fields.find((f) => f.missing)?.missing ?? null }
 }

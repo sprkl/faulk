@@ -7,6 +7,7 @@ import {
   clampOctave,
   defaultOctave,
   historyShortcut,
+  isHistoryInput,
   ignoreKeyEvent,
   noteForKey,
   octaveStep,
@@ -17,6 +18,7 @@ import {
   selectBarShortcut,
   selectChordShortcut,
   gotoShortcut,
+  loopShortcut,
   lengthenShortcut,
   paletteShortcut,
   repeatShortcut,
@@ -366,6 +368,39 @@ describe('history shortcuts', () => {
     const range = document.createElement('input')
     range.type = 'range'
     expect(historyShortcut({ ...base, target: range })).toBe('undo')
+  })
+
+  it("is Faulk's undo and redo with the focus on a select, a button or a checkbox, never the browser's text undo (#1175)", () => {
+    const make = (tag: string, type?: string) => {
+      const el = document.createElement(tag)
+      if (type) (el as HTMLInputElement).type = type
+      document.body.append(el)
+      return el
+    }
+    for (const target of [make('select'), make('button'), make('input', 'checkbox'), make('input', 'radio'), make('input', 'range')]) {
+      expect(historyShortcut({ ...base, target }), target.outerHTML).toBe('undo')
+      expect(historyShortcut({ ...base, key: 'Z', shiftKey: true, target }), target.outerHTML).toBe('redo')
+      expect(historyShortcut({ ...base, key: 'y', target }), target.outerHTML).toBe('redo')
+    }
+    // An option inside a select (the target of some browsers' events) is the select's.
+    const select = make('select')
+    const option = document.createElement('option')
+    select.append(option)
+    expect(historyShortcut({ ...base, target: option })).toBe('undo')
+    // A text field being edited keeps the browser's undo.
+    for (const target of [make('textarea'), make('input', 'text'), make('input', 'number')]) {
+      expect(historyShortcut({ ...base, target }), target.outerHTML).toBeNull()
+    }
+  })
+})
+
+describe("the input event of the browser's own text undo (#1175)", () => {
+  it('is told from a typed one', () => {
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'historyUndo' }))).toBe(true)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'historyRedo' }))).toBe(true)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'insertText' }))).toBe(false)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'deleteContentBackward' }))).toBe(false)
+    expect(isHistoryInput(new Event('input'))).toBe(false)
   })
 })
 
@@ -719,6 +754,9 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyL'))).toBe('fold')
     expect(arrangementShortcut(key('KeyL', { shiftKey: true }))).toBe('foldAll')
     expect(arrangementShortcut(key('KeyA', { shiftKey: true }))).toBe('foldLanes')
+    // Alt+Shift+G loops the selected clips (#1171); Alt+G alone is the piano roll's, so the arrangement does not read it.
+    expect(arrangementShortcut(key('KeyG', { shiftKey: true }))).toBe('loopSelection')
+    expect(arrangementShortcut(key('KeyG'))).toBeNull()
     expect(arrangementShortcut(key('KeyA'))).toBeNull()
     expect(arrangementShortcut(key('KeyA', { shiftKey: true, ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('Period'))).toBe('taller')
@@ -794,6 +832,20 @@ describe('gotoShortcut (#554)', () => {
   })
   it('leaves a text field its own Ctrl+G', () => {
     expect(gotoShortcut(press({ target: { closest: () => ({}) } }))).toBe(false)
+  })
+})
+
+describe('loopShortcut (#1171)', () => {
+  const press = (over: object = {}) => ({ key: 'G', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, repeat: false, target: null, ...over })
+  it('is Ctrl or Cmd + Shift + G, nothing else, and never the "Go to" chord', () => {
+    expect(loopShortcut(press())).toBe(true)
+    expect(loopShortcut(press({ ctrlKey: false, metaKey: true }))).toBe(true)
+    for (const over of [{ ctrlKey: false }, { altKey: true }, { shiftKey: false }, { repeat: true }, { key: 'H' }])
+      expect(loopShortcut(press(over))).toBe(false)
+    expect(gotoShortcut(press())).toBe(false)
+  })
+  it('leaves a text field its own Ctrl+Shift+G', () => {
+    expect(loopShortcut(press({ target: { closest: () => ({}) } }))).toBe(false)
   })
 })
 

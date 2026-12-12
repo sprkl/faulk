@@ -21,7 +21,16 @@
     type PaletteEntry,
   } from '../../lib/command-palette'
   import { runGesture } from '../../lib/palette-gestures'
-  import { LOOP_BOUND_REF, playheadFields, resolveFields, tickUnit, usesKey, type PaletteContext, type ResolvedField } from '../../lib/palette-fields'
+  import {
+    LOOP_BOUND_REF,
+    loopRegionFields,
+    playheadFields,
+    resolveFields,
+    tickUnit,
+    usesKey,
+    type PaletteContext,
+    type ResolvedField,
+  } from '../../lib/palette-fields'
   import { closedChoices, isListIndex, OTHER } from '../../lib/palette-choices'
   import { DEVICES, type Project } from '../../lib/generated/protocol'
   import { sortedTracks } from '../../lib/project/tracks'
@@ -180,7 +189,10 @@
     // The playhead is read here, once, when the form opens: not in `context`, which would be rebuilt at each report of the engine.
     const view = project.view
     const playhead = view ? playheadFields(view.project.meter, engine.started ? (engine.feedback?.playheadTick ?? 0) : 0) : {}
-    const form = resolveFields(item.entry, { ...context, current: { ...context.current, ...playhead } })
+    const loop = view
+      ? loopRegionFields(view.project.meter, view.project.transport.loop_region ?? null, engine.started ? (engine.feedback?.playheadTick ?? 0) : 0)
+      : {}
+    const form = resolveFields(item.entry, { ...context, current: { ...context.current, ...playhead, ...loop } })
     resolved = form.fields
     missing = form.missing
     texts = Object.fromEntries(form.fields.map((f) => [f.field.name, f.text]))

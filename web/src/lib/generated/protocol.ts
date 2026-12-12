@@ -5831,7 +5831,8 @@ export interface Subject {
 /**
  * Where a time edit happened (#978), as a position in bars and beats the way the page
  * types it (`41`, `41.3`, `41.3.2`), counted as the project's meter stood before the
- * command: the start of the inserted time or of the deleted range (whose end is `to`).
+ * command: the start of the inserted time or of the deleted range (whose end is `to`),
+ * or of the loop region a `transport.set_loop` set (#1171, its end in `to` as well).
  */
 at?: (string | null)
 /**

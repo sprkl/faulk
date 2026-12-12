@@ -159,3 +159,19 @@ describe('history labels of inserted and deleted time (#978)', () => {
     expect(label({ name: 'arrangement.delete_time', subject: time({ at: '41', to: '45' }), others: 2 }, en)).toBe('Delete bars 41 to 44, +2 more')
   })
 })
+
+describe('history labels of the loop region (#1171)', () => {
+  const region = (s: Partial<Subject>) => subject({ count: 0, ...s })
+  it('says the bars that loop, the end position being the first bar left out', () => {
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33', to: '41' }) }, en)).toBe('Loop: bars 33 to 40')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33', to: '41' }) }, fr)).toBe('Boucle : mesures 33 à 40')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33', to: '34' }) }, en)).toBe('Loop: bar 33')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33', to: '34' }) }, fr)).toBe('Boucle : mesure 33')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33.3', to: '41' }) }, en)).toBe('Loop: from bar 33, beat 3 up to bar 41')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: '33.3', to: '41' }) }, fr)).toBe('Boucle : de la mesure 33, temps 3 jusqu’à la mesure 41')
+  })
+  it('keeps the generic words when the entry names no region', () => {
+    expect(label({ name: 'transport.set_loop', subject: null }, en)).toBe('Change the loop')
+    expect(label({ name: 'transport.set_loop', subject: region({ at: null, to: null }) }, fr)).toBe('Changer la boucle')
+  })
+})
