@@ -4108,6 +4108,7 @@
     {/if}
     <div
       class="heads"
+      role="presentation"
       bind:this={heads}
       onscroll={onHeadsScroll}
       onfocusin={onHeadsFocus}
