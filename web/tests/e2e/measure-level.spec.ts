@@ -117,7 +117,10 @@ test('measures the selected bars, then again with a track muted: the panel compa
 async function twoTrackSong(page: Page) {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/app')
-  await page.getByTestId('engine-state').getByRole('button', { name: 'Start audio' }).click()
+  await page
+    .getByTestId('engine-state')
+    .getByRole('button', { name: /Start audio|Démarrer l’audio/ })
+    .click()
   await engineUp(page, 'Web')
   await skipWithoutDevHooks(page)
   await page.getByTestId('add-track').click()
@@ -219,3 +222,67 @@ test('an export asked during a measure waits for it, says so, then writes the fi
   expect(phases).not.toContain('failed')
   expect(errors).toEqual([])
 })
+
+// #1139: the panel keeps every reading, names what each gap is compared with, and measures "without a track" without touching the mixer.
+const WORDS = {
+  en: { all: 'All tracks', without: 'Without: ', vs: 'vs All tracks, Bars 2–3', bars: 'Bars 2–3' },
+  fr: { all: 'Toutes les pistes', without: 'Sans : ', vs: 'vs Toutes les pistes, Mesures 2–3', bars: 'Mesures 2–3' },
+} as const
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`keeps all the readings and measures without a track, in ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    if (lang !== 'en') await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+    const words = WORDS[lang]
+    await twoTrackSong(page)
+    const entries = await done(page)
+    await page.keyboard.press('Alt+Shift+KeyM')
+    await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+    await page.getByTestId('level-from').fill('2')
+    await page.getByTestId('level-to').fill('3')
+
+    // Without the first track: its name from the track list, nothing muted, nothing in the history.
+    const lead = (await page.getByTestId('track-name').first().textContent())!.trim()
+    await expect(page.getByTestId('level-without-track')).toContainText(lead)
+    await page.getByTestId('level-without').click()
+    await expect(readings(page)).toHaveCount(3, { timeout: 30_000 })
+    const [without, full] = [readings(page).nth(0), readings(page).nth(1)]
+    await expect(full).toContainText(words.bars)
+    await expect(full).toContainText(words.all)
+    await expect(without).toContainText(`${words.without}${lead}`)
+    await expect(without.getByTestId('level-reference')).toHaveText(words.vs)
+    const gap = Number((await without.getByTestId('level-delta').textContent())!.trim().replace('−', '-'))
+    expect(gap).toBeLessThan(-0.5)
+    // The shown gap is the difference of the two RMS, rounded to a tenth.
+    expect(Math.abs(gap - ((await rmsOf(page, 0)) - (await rmsOf(page, 1))))).toBeLessThan(0.06)
+    for (const mute of await page.getByTestId('arr-mute').all()) await expect(mute).toHaveAttribute('aria-pressed', 'false')
+    expect(await done(page)).toBe(entries)
+
+    // An all-tracks reading of the same bars is compared with the last all-tracks one, not with the "without" reading.
+    await page.getByTestId('level-measure').click()
+    await expect(readings(page)).toHaveCount(4, { timeout: 30_000 })
+    await expect(readings(page).first().getByTestId('level-reference')).toHaveText(words.vs)
+    expect(Number((await readings(page).first().getByTestId('level-delta').textContent())!.trim().replace('−', '-'))).toBeCloseTo(0, 1)
+
+    // Every reading stays: past eight, the list scrolls inside the panel and the fields stay in reach.
+    for (let i = 0; i < 6; i++) {
+      await page.getByTestId('level-measure').click()
+      await expect(readings(page)).toHaveCount(5 + i, { timeout: 30_000 })
+    }
+    await page.getByTestId('level-without').click()
+    await expect(readings(page)).toHaveCount(12, { timeout: 30_000 })
+    await expect(page.getByTestId('level-measure')).toBeInViewport()
+    // A short window: the panel scrolls as a whole, so the fields and both buttons stay reachable.
+    await page.setViewportSize({ width: 1000, height: 420 })
+    for (const id of ['level-from', 'level-measure', 'level-without', 'level-clear']) {
+      await page.getByTestId(id).scrollIntoViewIfNeeded()
+      await expect(page.getByTestId(id)).toBeInViewport()
+    }
+    const panelBox = (await page.getByTestId('level-panel').boundingBox())!
+    expect(panelBox.y).toBeGreaterThanOrEqual(0)
+    expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(420)
+    await page.getByTestId('level-clear').click()
+    await expect(readings(page)).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+}
