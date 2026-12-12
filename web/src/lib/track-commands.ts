@@ -21,6 +21,10 @@ export const setTrackHeight = (track: string, height: number | null): Command =>
 /** Folds a track to one line in the arrangement, or unfolds it; `null` is every track (#198). Session state, never undone. */
 export const foldTrack = (track: string | null, folded: boolean): Command => ({ type: 'view.fold_track', track, folded })
 export const selectTrack = (track: string): Command => ({ type: 'view.select_track', track })
+/** Shows a device to the user (#1141): selects its track, opens the devices panel and gives the card the focus. Session state, never undone. */
+export const showDevice = (track: string, device: string): Command => ({ type: 'view.show_device', track, device })
+/** Whether a command is `view.show_device`: the page opens a panel for it, which needs no engine. */
+export const isShowDevice = (command: Command): boolean => command.type === 'view.show_device'
 export const setVolume = (track: string, gainDb: number | null): Command => ({ type: 'mixer.set_volume', track, gain_db: gainDb })
 export const setPan = (track: string, pan: number): Command => ({ type: 'mixer.set_pan', track, pan })
 export const setMute = (track: string, mute: boolean): Command => ({ type: 'mixer.set_mute', track, mute })

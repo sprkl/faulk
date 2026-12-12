@@ -2,12 +2,12 @@
   /**
    * The chips that say why a track is silent or pumps (#1104), on the mixer strip and on the track header: "plays from the grid"
    * (the launch grid holds the track, its timeline is silent) and "listens to <track>" (a device of its chain is moved by another
-   * track's sound). A listening chip is a button: it opens that device, the way the strip's Devices button opens the chain (it
+   * track's sound). A listening chip is a button: it opens that device through `view.show_device` (it
    * selects the track, shows the devices panel and asks the card to take the focus). Read only: nothing here changes the project.
    */
   import { listenings } from '../why-silent'
   import { trackLabel, type TrackEntry } from '../project/tracks'
-  import { selectTrack } from '../track-commands'
+  import { showDevice } from '../track-commands'
   import { useStores } from '../stores'
 
   let { entry, held = false, compact = false }: { entry: TrackEntry; held?: boolean; compact?: boolean } = $props()
@@ -20,9 +20,7 @@
 
   /** Opens the device the chip names: selects its track, shows the devices panel, asks the card to scroll to itself and take the focus. */
   function open(device: string) {
-    if (project.selected?.id !== entry.id) dispatcher.run(selectTrack(entry.id))
-    ui.requestDevice(device)
-    ui.showDevices(false)
+    dispatcher.run(showDevice(entry.id, device))
   }
 </script>
 

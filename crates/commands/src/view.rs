@@ -12,7 +12,7 @@
 
 use crate::contract::{CommandError, Context, Outcome, ProjectEvent, State, Undo};
 use crate::macros::domain;
-use project::{LaneOwner, SnapSetting, TrackId};
+use project::{DeviceId, LaneOwner, SnapSetting, TrackId};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -51,6 +51,23 @@ domain! {
         #[serde(deserialize_with = "Option::deserialize")]
         #[schemars(required, transform = crate::contract::allow_null)]
         track: Option<TrackId>
+    } => {
+        /// The track selected before the command.
+        previous: Option<TrackId>,
+    };
+
+    /// Show a device to the user: selects its track (as `view.select_track` does, so live MIDI
+    /// follows), opens the Devices panel on that track's chain and gives the focus to the
+    /// device's card, which scrolls into view. `device` must be in the chain of `track`, else
+    /// refused with `not_found` (as for a track that does not exist); a device of the master's chain is
+    /// refused too, since the command names a track. Session state: not
+    /// undoable, not in the history, not saved with the project; it changes nothing to the
+    /// sound. Needs no engine: it opens a panel. The "Listens to"
+    /// chips of the mixer and of the track headers run it.
+    "view.show_device" (kind = "live", undo = "none", destructive = false)
+    ShowDevice {
+        track: TrackId,
+        device: DeviceId,
     } => {
         /// The track selected before the command.
         previous: Option<TrackId>,
@@ -219,6 +236,29 @@ pub fn apply(
                 undo: Undo::None,
                 events: vec![ProjectEvent::TrackSelected {
                     track: track.clone(),
+                }],
+                control: vec![],
+            })
+        }
+        Command::ShowDevice { track, device } => {
+            let Some(found) = state.project.tracks.get(track) else {
+                return Err(CommandError::NotFound {
+                    entity: "track".into(),
+                    id: track.to_string(),
+                });
+            };
+            if !found.devices.contains_key(device) {
+                return Err(CommandError::NotFound {
+                    entity: "device".into(),
+                    id: device.to_string(),
+                });
+            }
+            let previous = state.session.selected_track.replace(track.clone());
+            Ok(Outcome {
+                output: Output::ShowDevice { previous },
+                undo: Undo::None,
+                events: vec![ProjectEvent::TrackSelected {
+                    track: Some(track.clone()),
                 }],
                 control: vec![],
             })

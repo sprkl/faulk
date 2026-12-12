@@ -68,6 +68,7 @@ const AGENT_INPUT = [
   'preset.rename',
   'preset.copy',
   'view.select_track',
+  'view.show_device',
   'view.fold_track',
   'view.set_snap',
   'view.set_export_name',

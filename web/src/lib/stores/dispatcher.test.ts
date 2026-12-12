@@ -2356,6 +2356,24 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.project.params[second]).toBe(DEFAULT_PARAMS[second])
   })
 
+  it('shows a device for an agent, selecting its track and asking the page to open the card, and does nothing for a refused pair (#1141)', async () => {
+    const session = await boosted()
+    const shown: string[] = []
+    session.dispatcher.deviceShown = (device) => shown.push(device)
+    const view = session.project.view!.project
+    const track = Object.keys(view.tracks)[0]!
+    const device = Object.keys(view.tracks[track]!.devices)[0]!
+    expect(await call('a', { type: 'view.show_device', track, device })).toMatchObject({ status: 'applied', output: { type: 'view.show_device' } })
+    expect(shown).toEqual([device])
+    expect(session.project.selected?.id).toBe(track)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await call('a', { type: 'view.show_device', track, device: '00000000000000000000000009' })).toMatchObject({
+      status: 'refused',
+      error: { code: 'not_found' },
+    })
+    expect(shown).toEqual([device])
+  })
+
   it('answers a refusal with the command error, without a toast for the user', async () => {
     const session = await boosted()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
