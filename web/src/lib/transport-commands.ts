@@ -11,7 +11,12 @@ export const setTimeSignature = (numerator: number, denominator: number): Comman
   numerator,
   denominator,
 })
-export const setLoopRegion = (start: number, end: number): Command => ({ type: 'transport.set_loop', loop_region: { start, end } })
+/** The loop region in ticks; `enabled` turns the loop on (or off) with it, in the one undo step (#1171). */
+export const setLoopRegion = (start: number, end: number, enabled?: boolean): Command => ({
+  type: 'transport.set_loop',
+  loop_region: { start, end },
+  ...(enabled === undefined ? {} : { enabled }),
+})
 export const toggleLoop = (): Command => ({ type: 'transport.toggle_loop' })
 export const setMetronome = (enabled: boolean): Command => ({ type: 'transport.set_metronome', enabled })
 export const setLaunchQuantize = (quantize: Quantize): Command => ({ type: 'transport.set_launch_quantize', quantize })

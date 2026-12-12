@@ -192,6 +192,8 @@ const FREE_TEXT: Readonly<Record<string, string>> = {
   bpm: 'a number',
   loop_start: 'a position in the clip',
   loop_end: 'a position in the clip',
+  from: 'a bar, as in Go to (Loop bars, #1171)',
+  to: 'a bar, as in Go to (Loop bars, #1171)',
 }
 
 const QUANTITIES: string[] = [

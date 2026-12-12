@@ -217,6 +217,27 @@ export function isTextTarget(eventTarget: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && TEXT_INPUT_TYPES.has(target.type)
 }
 
+/**
+ * True for the `input` event of the browser's own text undo or redo (`historyUndo`, `historyRedo`). A field that applies its text
+ * when it loses the focus must not count that text as the user's edit (#1175): the browser can restore an old text in a field
+ * that was not being edited, and applying it would be a command nobody asked for.
+ */
+export function isHistoryInput(event: Event): boolean {
+  const type = (event as InputEvent).inputType
+  return typeof type === 'string' && type.startsWith('history')
+}
+
+/**
+ * True when the event's target is a field where the user edits text: `isTextTarget` without the select. A select has no text
+ * to undo, so the browser's undo there would act on the last edited field of the page (#1175).
+ */
+export function isTextEditTarget(eventTarget: EventTarget | null): boolean {
+  const target = eventTarget as HTMLElement | null
+  if (!target || typeof target.closest !== 'function') return false
+  if (target.closest('select')) return false
+  return isTextTarget(eventTarget)
+}
+
 /** The elements that have a Space meaning of their own: Space presses a button or a link, ticks a box, opens a select, types in a field. */
 const SPACE_CONTROLS = 'button, input, select, textarea, [contenteditable], a, [role="slider"]'
 
@@ -378,6 +399,14 @@ export function gotoShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'met
 }
 
 /**
+ * "Loop bars" asked by the keyboard (#1171): Ctrl or Cmd + Shift + G, in every view, not from a text field. The Shift variant of "Go to":
+ * the browser's find-previous is taken. It carries Ctrl or Cmd, so it never plays a note.
+ */
+export function loopShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'repeat' | 'target'>): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && event.shiftKey && !event.repeat && event.key.toLowerCase() === 'g' && !isTextTarget(event.target)
+}
+
+/**
  * The chord of "Repeat until" in the arrangement (#555): Ctrl or Cmd + Shift + R. The browser reloads the page on it, so the
  * arrangement cancels it whenever it is shown, whatever has the focus (a text field and an open dialog included); it opens the
  * field only outside a text field and a dialog. In the piano roll the same chord repeats the selected notes end to end (#710):
@@ -437,9 +466,12 @@ export function rowHeightShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' 
 /** The codes of `rowHeightShortcut`, always with Alt (so not bare shortcuts). */
 const ROW_HEIGHT_CODES: Readonly<Record<string, 1 | -1>> = { Equal: 1, Minus: -1 }
 
-/** Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null; never inside a text field. */
+/**
+ * Undo or redo asked by the keyboard (Ctrl or Cmd + Z, Shift for redo, Ctrl + Y), or null. Never inside a text field being
+ * edited (the browser's own undo stays there); with the focus on any other control, a select included (#1175), it is Faulk's.
+ */
 export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): 'undo' | 'redo' | null {
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || isTextTarget(event.target)) return null
+  if (!(event.ctrlKey || event.metaKey) || event.altKey || isTextEditTarget(event.target)) return null
   const key = event.key.toLowerCase()
   if (key === 'z') return event.shiftKey ? 'redo' : 'undo'
   if (key === 'y' && !event.shiftKey) return 'redo'
@@ -449,16 +481,21 @@ export function historyShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
 /**
  * The arrangement's keys for its sections and its zoom (#473): Alt+K adds a section marker at the playhead's bar,
  * Alt+Page Up and Alt+Page Down jump to the previous and the next marker, Alt+Z shows the whole song, Alt+N creates an empty clip at the playhead on the selected track (#852). Alt+L folds or
- * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
+ * unfolds the selected track, Alt+Shift+L every track, Alt+Shift+A every open automation lane or opens again the ones it folded (#1095), Alt+Shift+G loops the selected clips (#1171), Alt with the Period and Comma keys (by position) makes the selected track taller or shorter (#198), Never bare
  * letters (they play notes in musical typing); nothing from a text field.
  */
 export function arrangementShortcut(event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'metaKey' | 'altKey' | 'shiftKey' | 'target'>): ArrangementAction | null {
   if (!event.altKey || event.ctrlKey || event.metaKey || isTextTarget(event.target)) return null
-  if (event.shiftKey) return event.code === mnemonicCode('L') ? 'foldAll' : event.code === mnemonicCode('A') ? 'foldLanes' : null
+  if (event.shiftKey) {
+    if (event.code === mnemonicCode('L')) return 'foldAll'
+    if (event.code === mnemonicCode('A')) return 'foldLanes'
+    return event.code === mnemonicCode('G') ? 'loopSelection' : null
+  }
   return arrangementCodes()[event.code] ?? null
 }
 
-type ArrangementAction = 'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter'
+type ArrangementAction =
+  'addMarker' | 'prevMarker' | 'nextMarker' | 'fitSong' | 'newClip' | 'fold' | 'foldAll' | 'foldLanes' | 'taller' | 'shorter' | 'loopSelection'
 /**
  * Alt+Shift+M (#201): "Measure level", in every view (#1087: the level panel owns it, so the mixer has it too). The key that types M.
  * Alt+M alone is the bottom panel's size (`layoutShortcut`, which takes no Shift).

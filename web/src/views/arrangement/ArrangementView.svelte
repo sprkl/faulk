@@ -61,7 +61,8 @@
   import { foldTrack, moveTrack, selectTrack, setTrackHeight } from '../../lib/track-commands'
   import { allHeightItems, foldAll } from '../../lib/track-menu'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
-  import { seek, setLoopRegion, toggleLoop } from '../../lib/transport-commands'
+  import { seek, setLoopRegion } from '../../lib/transport-commands'
+  import { selectionRegion } from '../../lib/loop-region'
   import { liveTick, settle } from '../piano-roll/playhead'
   import { parseSnap, setSnap } from '../../lib/snap'
   import {
@@ -644,6 +645,12 @@
   /** "Measure level" (#201): the bars of the level panel's fields (the time selection, else the loop, else the song, until typed over). */
   function measureLevel() {
     void stores.levelReadings.measureChosen()
+  }
+  /** "Loop the selection" (#1171): the loop over the bars the selected clips span, turned on; nothing selected is said. */
+  function loopSelection() {
+    const region = selectionRegion(selection)
+    if (!region) return announce(t('arrangement.loopNoSelection'))
+    run(setLoopRegion(region.start, region.end, true))
   }
   function deleteSelectedTime() {
     const sel = timeSel
@@ -1391,6 +1398,7 @@
       } else if (action === 'taller') stepHeightOf(1)
       else if (action === 'shorter') stepHeightOf(-1)
       else if (action === 'newClip') newClipAtHead()
+      else if (action === 'loopSelection') loopSelection()
       else if (action === 'addMarker') addMarkerHere()
       else if (action === 'prevMarker') jumpMarker(-1)
       else if (action === 'nextMarker') jumpMarker(1)
@@ -1407,6 +1415,7 @@
     untrack(() => {
       if (id === 'fitSong') fitSong()
       else if (id === 'measureLevel') measureLevel()
+      else if (id === 'loopSelection') loopSelection()
       else if (id === 'clipNew') newClipAtHead()
       else if (id === 'clipRepeat') openRepeat()
       else if (id === 'clipLengthen') openLengthen()
@@ -1764,7 +1773,7 @@
       // A region needs the loop on to be heard: setting it and turning the loop on is one step to undo.
       const start = Math.min(g.from, g.to)
       const end = Math.max(g.from, g.to)
-      inGroup(loopOn ? [setLoopRegion(start, end)] : [setLoopRegion(start, end), toggleLoop()])
+      run(setLoopRegion(start, end, true))
       return
     }
     if (g.kind === 'draw') return finishDraw(g)
@@ -2517,6 +2526,20 @@
           },
         },
         { id: 'more-delete-bars', label: t('arrangement.deleteBars'), disabled: !timeSel, run: deleteSelectedTime },
+        {
+          id: 'more-loop-bars',
+          label: t('arrangement.loopBars'),
+          shortcut: chordText(['Mod', 'Shift', 'G'], undefined, ui.keyLayout),
+          separator: true,
+          run: () => (ui.loopOpen = true),
+        },
+        {
+          id: 'more-loop-selection',
+          label: t('arrangement.loopSelection'),
+          shortcut: chordText(['Alt', 'Shift', 'G'], undefined, ui.keyLayout),
+          disabled: selection.length === 0,
+          run: loopSelection,
+        },
         { id: 'more-measure', label: t('measure.menu'), shortcut: chordText(['Alt', 'Shift', 'M'], undefined, ui.keyLayout), run: measureLevel },
         { id: 'more-marker', label: t('arrangement.addMarker'), shortcut: chordText(['Alt', 'K']), separator: true, run: addMarkerHere },
         {
@@ -4669,6 +4692,13 @@ ${t('scale.keyChange.hint')}`}
     height: 100%;
     min-height: 0;
   }
+  /* The view fills the main area exactly (#1178): nothing of it may make the area scroll, or its scrollbars flicker in a loop. The narrow
+     one-column layout scrolls as a whole and keeps its overflow. */
+  @media not (max-width: 760px) {
+    .arr {
+      overflow: clip;
+    }
+  }
   .toolbar {
     display: flex;
     flex-wrap: nowrap;
@@ -4677,6 +4707,9 @@ ${t('scale.keyChange.hint')}`}
     padding: var(--fk-space-1) var(--fk-space-3);
     border-bottom: 1px solid var(--fk-line);
     font-size: 12px;
+    /* Narrower than its controls (below 1280 px), the bar scrolls by itself: the view around it is clipped (#1178). */
+    overflow-x: auto;
+    scrollbar-width: thin;
   }
   .group {
     display: flex;
@@ -4893,6 +4926,9 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    /* A marker near the right edge sticks out of the ruler: clipped sideways (the focus ring still shows above and below). */
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .sig-changes {
@@ -4901,6 +4937,8 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .sig-change {
@@ -4959,6 +4997,8 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .key-change {

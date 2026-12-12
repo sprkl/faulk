@@ -27,6 +27,8 @@ export const shortcuts = defineFeature(
     'shortcut.panel': 'Make the bottom panel bigger or back',
     'shortcut.help': 'Open this list',
     'shortcut.goTo': 'Go to a bar, a bar.beat or a bar.beat.sixteenth: put the playhead there',
+    'shortcut.loopRegion': 'Loop bars: type the first and the last bar to loop (or drag on the ruler); it turns the loop on',
+    'shortcut.loopSelection': 'Loop the bars the selected clips span, and turn the loop on',
     'shortcut.palette': 'Open the command palette: find any command by typing and run it',
     'shortcut.timeInsert': 'Insert time, a gap of bars in the whole song: no key, use the command palette or “Insert bars…” in the arrangement’s “…” menu',
     'shortcut.timeDelete':
@@ -172,6 +174,8 @@ export const shortcuts = defineFeature(
     'shortcut.panel': 'Agrandir le panneau du bas, ou le remettre',
     'shortcut.help': 'Ouvrir cette liste',
     'shortcut.goTo': 'Aller à une mesure, une mesure.temps ou une mesure.temps.double-croche : y placer la tête de lecture',
+    'shortcut.loopRegion': 'Boucler des mesures : saisir la première et la dernière mesure à boucler (ou glisser sur la règle) ; cela active la boucle',
+    'shortcut.loopSelection': 'Boucler les mesures que couvrent les clips sélectionnés, et activer la boucle',
     'shortcut.palette': 'Ouvrir la palette de commandes : trouver une commande en tapant, puis l’exécuter',
     'shortcut.timeInsert':
       'Insérer du temps, un vide de mesures dans tout le morceau : pas de touche, passe par la palette de commandes ou par « Insérer des mesures… » dans le menu « … » de l’arrangement',

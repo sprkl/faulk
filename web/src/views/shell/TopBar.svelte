@@ -4,6 +4,7 @@
    * (`src/views/transport/`), engine state (mode, latency, load; or the start button).
    */
   import { editSignatureAt, signatureOwner } from '../../lib/signature-changes'
+  import { loopLabel } from '../../lib/loop-region'
   import { resolve } from '$app/paths'
   import { flushSync, onMount } from 'svelte'
   import LevelMeter from '../../lib/components/LevelMeter.svelte'
@@ -182,7 +183,7 @@
           ? [
               {
                 id: 'more-loop',
-                label: t('transport.loop'),
+                label: loopLabel(settings?.loop_region ?? null, meterList, t),
                 detail: settings?.loop_enabled ? '✓' : undefined,
                 separator: true,
                 disabled: !ready,

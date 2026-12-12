@@ -103,6 +103,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.browser', chords: [['Alt', 'B']] },
       { label: 'shortcut.help', chords: [['?']] },
       { label: 'shortcut.goTo', chords: [['Mod', 'G']] },
+      { label: 'shortcut.loopRegion', chords: [['Mod', 'Shift', 'G']] },
       { label: 'shortcut.palette', chords: [['Mod', 'K']] },
       { label: 'shortcut.timeInsert', chords: [] },
       { label: 'shortcut.timeDelete', chords: [] },
@@ -131,6 +132,7 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.tlZoom', scope: 'timeline.view', chords: [['+'], ['-']], covers: ['+', '=', '-', '_'] },
       { label: 'shortcut.fitSong', chords: [['Alt', 'Z']] },
       { label: 'shortcut.measureLevel', chords: [['Alt', 'Shift', 'M']] },
+      { label: 'shortcut.loopSelection', chords: [['Alt', 'Shift', 'G']] },
       { label: 'shortcut.clipNew', chords: [['Alt', 'N']] },
       { label: 'shortcut.markerAdd', chords: [['Alt', 'K']] },
       {
