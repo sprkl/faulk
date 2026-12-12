@@ -59,8 +59,14 @@ async function volumeLane(page: Page) {
 }
 
 const TEXT = {
-  en: { one: '1 point selected', three: '3 points selected', all: '4 points selected', setMany: '3 points set to', removed: '3 points removed' },
-  fr: { one: '1 point sélectionné', three: '3 points sélectionnés', all: '4 points sélectionnés', setMany: '3 points mis à', removed: '3 points retirés' },
+  en: { one: '1 point selected', three: '3 points selected', all: '4 points selected', shifted: '3 points moved by one step', removed: '3 points removed' },
+  fr: {
+    one: '1 point sélectionné',
+    three: '3 points sélectionnés',
+    all: '4 points sélectionnés',
+    shifted: '3 points décalés d’un pas',
+    removed: '3 points retirés',
+  },
 } as const
 
 for (const lang of ['en', 'fr'] as const) {
@@ -112,7 +118,7 @@ for (const lang of ['en', 'fr'] as const) {
     const after = await values(page)
     expect(after[0]).toBe(before[0])
     for (const i of [1, 2, 3]) expect(after[i]).toBeGreaterThan(before[i]!)
-    await expect(said).toHaveText(new RegExp(`^${text.setMany}`))
+    await expect(said).toHaveText(text.shifted)
     await page.keyboard.press('Control+z')
     expect(await values(page)).toEqual(before)
 
@@ -132,7 +138,7 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(count).toContainText(text.all)
     await expect(said).toHaveText(text.all)
     // Not the clips: the one selected clip is still the only one.
-    await expect(count).not.toContainText(lang === 'en' ? /(^| · )2 selected/ : /(^| · )2 sélectionnés/)
+    await expect(count).toHaveText(lang === 'en' ? '2 clips · 1 selected · 4 points selected' : '2 clips · 1 sélectionnés · 4 points sélectionnés')
     await page.keyboard.press('Delete')
     await expect(page.getByTestId('arr-lane').first()).toHaveAttribute('data-points', '0')
     await expect(said).toHaveText(lang === 'en' ? '4 points removed' : '4 points retirés')

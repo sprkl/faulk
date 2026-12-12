@@ -3707,7 +3707,9 @@
         moved.length === 1
           ? t('automation.saidSet', { value: axis.format(moved[0]!.value), at: atText(moved[0]!.p.tick) })
           : sel.length > 1
-            ? t('automation.saidSetMany', { n: moved.length || sel.length, value: axis.format(value) })
+            ? moved.length === 0
+              ? t('automation.saidNoneShifted', { n: sel.length })
+              : t('automation.saidShiftedPoints', { n: moved.length })
             : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
       if (moved.length === 0) return announce(said)
       if (
