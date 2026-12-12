@@ -2464,6 +2464,22 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.dispatcher.run({ type: 'arrangement.marker.add', tick: 0 })).toBe(false)
   })
 
+  it('shows a device before audio starts once there is a project, so the chips work without an engine (#1141)', async () => {
+    const session = newSession()
+    const shown: string[] = []
+    session.dispatcher.deviceShown = (device) => shown.push(device)
+    await session.dispatcher.newProject('Song')
+    const view = session.project.view!.project
+    const track = Object.keys(view.tracks)[0]!
+    const device = Object.keys(view.tracks[track]!.devices)[0]!
+    const show = { type: 'view.show_device', track, device } as Command
+    expect(session.dispatcher.run(show)).toBe(true)
+    expect(shown).toEqual([device])
+    expect(session.dispatcher.run({ type: 'view.show_device', track, device: '00000000000000000000000009' } as Command)).toBe(false)
+    expect(shown).toEqual([device])
+    expect(session.dispatcher.run({ type: 'view.select_track', track } as Command)).toBe(false)
+  })
+
   it('sets the export name before audio starts once there is a project, and the dialog proposes it (#1078)', async () => {
     const session = newSession()
     const name = { type: 'view.set_export_name', name: 'Mix 2' } as Command
