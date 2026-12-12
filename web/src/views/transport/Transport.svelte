@@ -8,7 +8,7 @@
    */
   import { editSignatureAt, signatureOwner } from '../../lib/signature-changes'
   import { onMount } from 'svelte'
-  import { ignoreKeyEvent, isTapChord, spaceTogglesTransport, tapShortcut, trackFocusOrigin } from '../../lib/keyboard'
+  import { ignoreKeyEvent, isHistoryInput, isTapChord, spaceTogglesTransport, tapShortcut, trackFocusOrigin } from '../../lib/keyboard'
   import type { MessageKey } from '../../lib/i18n/index'
   import { useStores } from '../../lib/stores'
   import { inGroup } from '../../lib/history-group'
@@ -76,6 +76,9 @@
   // Follow the project (undo, another author) except while the user is typing in the field.
   let tempoFocus = $state(false)
   let numeratorFocus = $state(false)
+  // True once the user typed in the field since it took the focus (the browser's own undo does not count, #1175).
+  let tempoTyped = false
+  let numeratorTyped = false
   $effect(() => {
     if (!tempoFocus) tempoDraft = bpm === null ? '' : formatTempo(bpm)
   })
@@ -497,10 +500,22 @@
       data-testid="transport-tempo"
       use:wheelTempo
       bind:value={tempoDraft}
-      onfocus={() => (tempoFocus = true)}
+      onfocus={() => {
+        tempoFocus = true
+        tempoTyped = false
+      }}
+      oninput={(event) => {
+        if (!isHistoryInput(event)) tempoTyped = true
+      }}
       onblur={() => {
-        commitTempo(true)
+        // Only text the user typed is applied on leaving: a text the browser's own undo put back is not their edit (#1175).
+        if (tempoTyped) commitTempo(true)
+        else {
+          tempoError = false
+          tempoDraft = bpm === null ? '' : formatTempo(bpm)
+        }
         tempoFocus = false
+        tempoTyped = false
       }}
       onkeydown={onTempoKey}
     />
@@ -544,11 +559,21 @@
       bind:value={numeratorDraft}
       onfocus={() => {
         numeratorFocus = true
+        numeratorTyped = false
         editTick = tick
       }}
+      oninput={(event) => {
+        if (!isHistoryInput(event)) numeratorTyped = true
+      }}
       onblur={() => {
-        commitNumerator()
+        // As for the tempo: a text the browser's own undo put back is not applied on leaving (#1175).
+        if (numeratorTyped) commitNumerator()
+        else {
+          editTick = null
+          numeratorDraft = meter === null ? '' : String(meter.numerator)
+        }
         numeratorFocus = false
+        numeratorTyped = false
       }}
       onkeydown={onNumeratorKey}
     />

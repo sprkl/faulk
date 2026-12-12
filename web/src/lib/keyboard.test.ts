@@ -7,6 +7,7 @@ import {
   clampOctave,
   defaultOctave,
   historyShortcut,
+  isHistoryInput,
   ignoreKeyEvent,
   noteForKey,
   octaveStep,
@@ -366,6 +367,39 @@ describe('history shortcuts', () => {
     const range = document.createElement('input')
     range.type = 'range'
     expect(historyShortcut({ ...base, target: range })).toBe('undo')
+  })
+
+  it("is Faulk's undo and redo with the focus on a select, a button or a checkbox, never the browser's text undo (#1175)", () => {
+    const make = (tag: string, type?: string) => {
+      const el = document.createElement(tag)
+      if (type) (el as HTMLInputElement).type = type
+      document.body.append(el)
+      return el
+    }
+    for (const target of [make('select'), make('button'), make('input', 'checkbox'), make('input', 'radio'), make('input', 'range')]) {
+      expect(historyShortcut({ ...base, target }), target.outerHTML).toBe('undo')
+      expect(historyShortcut({ ...base, key: 'Z', shiftKey: true, target }), target.outerHTML).toBe('redo')
+      expect(historyShortcut({ ...base, key: 'y', target }), target.outerHTML).toBe('redo')
+    }
+    // An option inside a select (the target of some browsers' events) is the select's.
+    const select = make('select')
+    const option = document.createElement('option')
+    select.append(option)
+    expect(historyShortcut({ ...base, target: option })).toBe('undo')
+    // A text field being edited keeps the browser's undo.
+    for (const target of [make('textarea'), make('input', 'text'), make('input', 'number')]) {
+      expect(historyShortcut({ ...base, target }), target.outerHTML).toBeNull()
+    }
+  })
+})
+
+describe("the input event of the browser's own text undo (#1175)", () => {
+  it('is told from a typed one', () => {
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'historyUndo' }))).toBe(true)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'historyRedo' }))).toBe(true)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'insertText' }))).toBe(false)
+    expect(isHistoryInput(new InputEvent('input', { inputType: 'deleteContentBackward' }))).toBe(false)
+    expect(isHistoryInput(new Event('input'))).toBe(false)
   })
 })
 

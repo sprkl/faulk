@@ -1,0 +1,87 @@
+import { expect, test } from '@playwright/test'
+import { engineUp, watch } from './support'
+
+// #1175: Ctrl+Z with the focus in a select (or any control that is not a text field) is Faulk's Undo, never the browser's
+// text undo, which used to put an old value back in the Tempo field and commit it silently when the field lost the focus.
+
+test('undo and redo from a select go through the history, and the tempo field stays out of it', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { errors } = watch(page)
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button').click()
+  await engineUp(page)
+  const tempo = page.getByTestId('transport-tempo')
+  const entries = page.getByTestId('history-entry')
+
+  await tempo.fill('90')
+  await tempo.press('Enter')
+  await tempo.fill('116')
+  await tempo.press('Enter')
+  await expect(tempo).toHaveValue('116')
+  await page.getByTestId('panel-history').click()
+  await expect(entries.first()).toHaveAttribute('data-undone', 'false')
+  const total = await entries.count()
+
+  // The snap list of the arrangement takes the focus.
+  await page.getByTestId('nav-arrangement').click()
+  const snap = page.getByTestId('arr-snap')
+  await snap.focus()
+  await page.keyboard.press('Control+z')
+  // Faulk's undo: the newest entry is marked undone, the tempo is back to 90, the field has not taken the focus.
+  await page.getByTestId('panel-history').click()
+  await expect(entries.first()).toHaveAttribute('data-undone', 'true')
+  await expect(entries).toHaveCount(total)
+  await expect(tempo).toHaveValue('90')
+  await expect(tempo).not.toBeFocused()
+
+  await page.getByTestId('nav-arrangement').click()
+  await page.getByTestId('arr-snap').focus()
+  await page.keyboard.press('Control+Shift+z')
+  await page.getByTestId('panel-history').click()
+  await expect(entries.first()).toHaveAttribute('data-undone', 'false')
+  await expect(tempo).toHaveValue('116')
+  await expect(entries).toHaveCount(total)
+
+  // Every list the page shows (the transport's and the arrangement's) does the same.
+  await page.getByTestId('nav-arrangement').click()
+  const lists = page.locator('select:visible')
+  const count = await lists.count()
+  expect(count).toBeGreaterThan(1)
+  for (let i = 0; i < count; i++) {
+    await lists.nth(i).focus()
+    await page.keyboard.press('Control+z')
+    await expect(entries.first()).toHaveAttribute('data-undone', 'true')
+    await expect(tempo).toHaveValue('90')
+    await lists.nth(i).focus()
+    await page.keyboard.press('Control+Shift+z')
+    await expect(entries.first()).toHaveAttribute('data-undone', 'false')
+    await expect(tempo).toHaveValue('116')
+  }
+  await expect(entries).toHaveCount(total)
+  expect(errors).toEqual([])
+})
+
+test('a text undo the browser did in the tempo field is not committed as a new command on blur', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { errors } = watch(page)
+  await page.goto('/app')
+  await page.getByTestId('engine-state').getByRole('button').click()
+  await engineUp(page)
+  const tempo = page.getByTestId('transport-tempo')
+  const entries = page.getByTestId('history-entry')
+  await tempo.fill('90')
+  await tempo.press('Enter')
+  await tempo.fill('116')
+  await tempo.press('Enter')
+  await page.getByTestId('panel-history').click()
+  const total = await entries.count()
+  // The browser's text undo with the page's focus elsewhere: the field takes the old text and the focus.
+  await page.getByTestId('nav-arrangement').click()
+  await page.getByTestId('arr-snap').focus()
+  await page.evaluate(() => document.execCommand('undo'))
+  await page.getByTestId('nav-arrangement').click()
+  await expect(tempo).toHaveValue('116')
+  await page.getByTestId('panel-history').click()
+  await expect(entries).toHaveCount(total)
+  expect(errors).toEqual([])
+})
