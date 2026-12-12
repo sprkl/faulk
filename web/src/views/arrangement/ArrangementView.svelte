@@ -2214,7 +2214,9 @@
       }
       if (changed.length > 0 && run(updatePoints(e.lane, changed))) {
         const value = axis.format(axis.clamp(results[0]!.r.value))
+        // One point changed among several selected (the others already at the value or the bound): said in the singular (#1138).
         if (group.length === 1) announce(t('automation.saidSet', { value, at }))
+        else if (changed.length === 1) announce(t('automation.saidSet', { value: axis.format(changed[0]!.value), at: atText(changed[0]!.tick) }))
         else if (amount !== undefined) announce(t('automation.saidShiftedMany', { n: changed.length, by: text.trim() }))
         else announce(t('automation.saidSetMany', { n: changed.length, value }))
       }
@@ -3702,9 +3704,11 @@
       const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
       const said =
-        sel.length > 1
-          ? t('automation.saidSetMany', { n: moved.length || sel.length, value: axis.format(value) })
-          : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+        moved.length === 1
+          ? t('automation.saidSet', { value: axis.format(moved[0]!.value), at: atText(moved[0]!.p.tick) })
+          : sel.length > 1
+            ? t('automation.saidSetMany', { n: moved.length || sel.length, value: axis.format(value) })
+            : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
       if (moved.length === 0) return announce(said)
       if (
         run(
