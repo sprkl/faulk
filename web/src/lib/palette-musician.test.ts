@@ -284,9 +284,19 @@ describe('running a gesture', () => {
   it('shows the view that owns the others and asks it', () => {
     const { ui, calls } = double()
     runGesture('clipLengthen', ui)
+    runGesture('loopSelection', ui)
     runGesture('stepEntry', ui)
     runGesture('clipPlacement', ui)
-    expect(calls).toEqual(['show:arrangement', 'ask:clipLengthen', 'panel:piano-roll', 'ask:stepEntry', 'panel:piano-roll', 'ask:clipPlacement'])
+    expect(calls).toEqual([
+      'show:arrangement',
+      'ask:clipLengthen',
+      'show:arrangement',
+      'ask:loopSelection',
+      'panel:piano-roll',
+      'ask:stepEntry',
+      'panel:piano-roll',
+      'ask:clipPlacement',
+    ])
   })
 })
 

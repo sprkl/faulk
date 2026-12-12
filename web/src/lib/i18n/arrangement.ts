@@ -51,6 +51,9 @@ export const arrangement = defineFeature(
     'arrangement.moreHint':
       'More actions: linked duplicate, repeat, lengthen, insert and delete bars, marker, folding and height of all tracks, curve of the selected points',
     'arrangement.insertBars': 'Insert bars…',
+    'arrangement.loopBars': 'Loop bars…',
+    'arrangement.loopSelection': 'Loop the selection',
+    'arrangement.loopNoSelection': 'Select a clip first: the loop takes its bars.',
     'arrangement.insertTitle': 'Insert bars',
     'arrangement.insertLabel': 'Number of bars, opened at the playhead or at the selected time',
     'arrangement.insertInvalid': 'Type a whole number of bars from 1 to {max}.',
@@ -221,6 +224,9 @@ export const arrangement = defineFeature(
     'arrangement.moreHint':
       'Plus d’actions : duplication liée, répétition, allongement, insérer et supprimer des mesures, marqueur, repli et hauteur de toutes les pistes, courbe des points sélectionnés',
     'arrangement.insertBars': 'Insérer des mesures…',
+    'arrangement.loopBars': 'Boucler des mesures…',
+    'arrangement.loopSelection': 'Boucler la sélection',
+    'arrangement.loopNoSelection': 'Sélectionne d’abord un clip : la boucle prend ses mesures.',
     'arrangement.insertTitle': 'Insérer des mesures',
     'arrangement.insertLabel': 'Nombre de mesures, ouvertes à la tête de lecture ou au temps sélectionné',
     'arrangement.insertInvalid': 'Saisis un nombre entier de mesures de 1 à {max}.',

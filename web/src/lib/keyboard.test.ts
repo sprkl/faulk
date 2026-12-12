@@ -17,6 +17,7 @@ import {
   selectBarShortcut,
   selectChordShortcut,
   gotoShortcut,
+  loopShortcut,
   lengthenShortcut,
   paletteShortcut,
   repeatShortcut,
@@ -719,6 +720,9 @@ describe('arrangementShortcut (#473)', () => {
     expect(arrangementShortcut(key('KeyL'))).toBe('fold')
     expect(arrangementShortcut(key('KeyL', { shiftKey: true }))).toBe('foldAll')
     expect(arrangementShortcut(key('KeyA', { shiftKey: true }))).toBe('foldLanes')
+    // Alt+Shift+G loops the selected clips (#1171); Alt+G alone is the piano roll's, so the arrangement does not read it.
+    expect(arrangementShortcut(key('KeyG', { shiftKey: true }))).toBe('loopSelection')
+    expect(arrangementShortcut(key('KeyG'))).toBeNull()
     expect(arrangementShortcut(key('KeyA'))).toBeNull()
     expect(arrangementShortcut(key('KeyA', { shiftKey: true, ctrlKey: true }))).toBeNull()
     expect(arrangementShortcut(key('Period'))).toBe('taller')
@@ -794,6 +798,20 @@ describe('gotoShortcut (#554)', () => {
   })
   it('leaves a text field its own Ctrl+G', () => {
     expect(gotoShortcut(press({ target: { closest: () => ({}) } }))).toBe(false)
+  })
+})
+
+describe('loopShortcut (#1171)', () => {
+  const press = (over: object = {}) => ({ key: 'G', ctrlKey: true, metaKey: false, altKey: false, shiftKey: true, repeat: false, target: null, ...over })
+  it('is Ctrl or Cmd + Shift + G, nothing else, and never the "Go to" chord', () => {
+    expect(loopShortcut(press())).toBe(true)
+    expect(loopShortcut(press({ ctrlKey: false, metaKey: true }))).toBe(true)
+    for (const over of [{ ctrlKey: false }, { altKey: true }, { shiftKey: false }, { repeat: true }, { key: 'H' }])
+      expect(loopShortcut(press(over))).toBe(false)
+    expect(gotoShortcut(press())).toBe(false)
+  })
+  it('leaves a text field its own Ctrl+Shift+G', () => {
+    expect(loopShortcut(press({ target: { closest: () => ({}) } }))).toBe(false)
   })
 })
 

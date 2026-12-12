@@ -789,3 +789,41 @@ fn several_time_edits_of_one_group_do_not_state_the_amount_of_one() {
         "two bars went: the entry must not say one"
     );
 }
+
+#[test]
+fn a_loop_region_says_its_bounds_in_bars() {
+    use ::project::TickLoop;
+    use commands::transport;
+    let f = fixture();
+    let mut s = f.state.clone();
+    let mut ctx = context();
+    let bar = 3840;
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Transport(transport::Command::SetLoop {
+            loop_region: Some(TickLoop {
+                start: Tick(32 * bar),
+                end: Tick(40 * bar),
+            }),
+            enabled: Some(true),
+        }),
+    );
+    let (name, subject, _) = top(&s);
+    assert_eq!(name, "transport.set_loop");
+    assert_eq!(subject.at.as_deref(), Some("33"));
+    assert_eq!(subject.to.as_deref(), Some("41"));
+    // Off the sixteenth grid the words stay generic.
+    go(
+        &mut s,
+        &mut ctx,
+        Command::Transport(transport::Command::SetLoop {
+            loop_region: Some(TickLoop {
+                start: Tick(32 * bar + 1),
+                end: Tick(40 * bar),
+            }),
+            enabled: None,
+        }),
+    );
+    assert_eq!(s.history.undo.last().unwrap().subject, None);
+}

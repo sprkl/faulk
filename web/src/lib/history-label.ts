@@ -111,7 +111,9 @@ export function label(row: { name: string; subject?: Subject | null; others?: nu
   // A time edit's phrase has no object to name: when the entry does not say where, only the generic words are left.
   const base = TIME_EDITS.has(row.name)
     ? (timePhrase(row.name, row.subject, t) ?? generic(row.name, t))
-    : (phrase(row.name, row.subject, t) ?? generic(row.name, t))
+    : row.name === 'transport.set_loop'
+      ? (loopPhrase(row.subject, t) ?? generic(row.name, t))
+      : (phrase(row.name, row.subject, t) ?? generic(row.name, t))
   const others = row.others ?? 0
   return others > 0 ? t('history.others', { text: base, count: others }) : base
 }
@@ -153,6 +155,24 @@ function timePhrase(name: string, subject: Subject | null | undefined, t: T): st
     return last === first ? t('history.time.deleteBar', { from: first }) : t('history.say.arrangement.delete_time', { from: first, last })
   }
   return t('history.time.deleteSpan', { from: at, to })
+}
+
+/**
+ * The words of a loop region set (#1171): "Loop: bars 33 to 40" (the core says the region as positions, `to` being the first bar
+ * left out), a single bar alone, anything off the bar lines as "from bar 33, beat 3 up to bar 41". `null` when the entry does not say.
+ */
+function loopPhrase(subject: Subject | null | undefined, t: T): string | null {
+  if (!subject?.at || !subject.to) return null
+  const from = placeText(subject.at, t)
+  const to = placeText(subject.to, t)
+  if (!from || !to) return null
+  if (/^\d+$/.test(subject.at) && /^\d+$/.test(subject.to)) {
+    const first = Number(subject.at)
+    const last = Number(subject.to) - 1
+    if (last < first) return null
+    return last === first ? t('history.loop.bar', { from: first }) : t('history.loop.bars', { from: first, last })
+  }
+  return t('history.loop.span', { from, to })
 }
 
 function phrase(name: string, subject: Subject | null | undefined, t: T): string | null {

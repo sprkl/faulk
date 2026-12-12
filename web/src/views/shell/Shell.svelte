@@ -15,6 +15,7 @@
     bindMnemonicKeys,
     browserShortcut,
     gotoShortcut,
+    loopShortcut,
     historyShortcut,
     isTextTarget,
     layoutShortcut,
@@ -36,6 +37,7 @@
   import EngineDialog from './EngineDialog.svelte'
   import ExportDialog from './ExportDialog.svelte'
   import GoToDialog from './GoToDialog.svelte'
+  import LoopDialog from './LoopDialog.svelte'
   import LevelPanel from './LevelPanel.svelte'
   import SaveAsDialog from './SaveAsDialog.svelte'
   import { tabTitle } from '../../lib/project/tab-title'
@@ -282,6 +284,17 @@
       ui.gotoOpen = true
       return
     }
+    // Ctrl+Shift+G opens the "Loop bars" dialog (#1171), under the same conditions.
+    if (
+      loopShortcut(event) &&
+      !ui.helpOpen &&
+      !document.querySelector('[aria-modal="true"]') &&
+      !(event.target as Element | null)?.closest?.('[role="menu"]')
+    ) {
+      event.preventDefault()
+      ui.loopOpen = true
+      return
+    }
     // The open list holds the keyboard: no undo, redo or note behind it (the dialog keeps Escape and Tab itself).
     if (ui.helpOpen) return
     const action = historyShortcut(event)
@@ -369,6 +382,7 @@
   <EngineDialog />
   <ShortcutsDialog />
   <GoToDialog />
+  <LoopDialog />
   <CommandPalette />
   <SaveAsDialog />
   <LevelPanel />
