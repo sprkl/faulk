@@ -182,6 +182,33 @@ test('Alt+Shift+M measures from the mixer, with the bars typed before and the tr
   await expect(readings(page)).toHaveCount(2, { timeout: 30_000 })
   await expect(readings(page).first()).toContainText('Bars 2–3')
   await expect(page.getByTestId('level-from')).toHaveValue('2')
+  // #1186: the panel floats over the right of the page, and the mixer leaves that width free: the master strip is not under it.
+  const panelBox = (await page.getByTestId('level-panel').boundingBox())!
+  const masterBox = (await page.getByTestId('mixer-master').boundingBox())!
+  expect(masterBox.x + masterBox.width).toBeLessThanOrEqual(panelBox.x)
+  await page.getByTestId('level-close').click()
+  const freed = (await page.getByTestId('mixer-master').boundingBox())!
+  expect(freed.x).toBeGreaterThan(masterBox.x)
+  expect(errors).toEqual([])
+})
+
+// #1186: the readings copy as plain text, one line each.
+test('copies the readings as text', async ({ page, context }) => {
+  const { errors } = watch(page)
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await twoTrackSong(page)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  await page.getByTestId('level-without').click()
+  await expect(readings(page)).toHaveCount(3, { timeout: 30_000 })
+  await page.getByTestId('level-copy').click()
+  await expect(page.getByTestId('level-status')).toContainText('Copied 3 readings')
+  const text = await page.evaluate(() => navigator.clipboard.readText())
+  const lines = text.replaceAll(String.fromCharCode(13), '').split(String.fromCharCode(10))
+  expect(lines).toHaveLength(3)
+  expect(lines[0]).toMatch(/^Bars? .* · Without: .* · peak .* dBFS · RMS .* dBFS · Δ RMS .* dB vs All tracks, Bars? /)
+  expect(lines[1]).toMatch(/^Bars? .* · All tracks · peak .* dBFS · RMS .* dBFS/)
+  expect(lines[2]).toMatch(/^Bars? .* · All tracks · peak .* dBFS · RMS .* dBFS$/)
   expect(errors).toEqual([])
 })
 
@@ -214,7 +241,7 @@ test('an export asked during a measure waits for it, says so, then writes the fi
   await expect(exportDialog).toHaveAttribute('data-phase', 'waiting')
   await expect(page.getByTestId('export-status')).toContainText('is rendering')
   // The measure ends, the export goes on by itself.
-  await expect(readings(page)).toHaveCount(2, { timeout: 60_000 })
+  await expect(readings(page)).toHaveCount(3, { timeout: 60_000 })
   await expect(exportDialog).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
   expect((await download).suggestedFilename()).toMatch(/\.wav$/)
   const phases = await page.evaluate(() => (window as unknown as { __phases: string[] }).__phases)
