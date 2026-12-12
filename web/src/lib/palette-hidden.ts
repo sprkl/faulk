@@ -52,7 +52,6 @@ const AGENT_INPUT = [
   'clip.set_content',
   'clip.create',
   'clip.set_loop',
-  'transport.set_loop',
   'automation.lane.create',
   'clip.notes.add',
   'clip.notes.remove',

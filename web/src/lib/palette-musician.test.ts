@@ -260,7 +260,6 @@ describe('running a gesture', () => {
     const calls: string[] = []
     const ui: GestureUi = {
       gotoOpen: false,
-      loopOpen: false,
       helpOpen: false,
       showBrowser: () => calls.push('browser'),
       toggleMaximized: () => calls.push('panel'),
@@ -275,8 +274,6 @@ describe('running a gesture', () => {
     const { ui, calls } = double()
     runGesture('goTo', ui)
     expect(ui.gotoOpen).toBe(true)
-    runGesture('loopRegion', ui)
-    expect(ui.loopOpen).toBe(true)
     runGesture('help', ui)
     expect(ui.helpOpen).toBe(true)
     runGesture('browser', ui)

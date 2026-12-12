@@ -14,4 +14,5 @@ export const SHORTCUT_COMMANDS: Readonly<Record<string, MessageKey>> = {
   'transport.play': 'shortcut.play',
   'project.save': 'shortcut.save',
   'project.save_as': 'shortcut.saveAs',
+  'transport.set_loop': 'shortcut.loopRegion',
 }

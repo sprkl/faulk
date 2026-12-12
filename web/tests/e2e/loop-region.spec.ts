@@ -21,7 +21,8 @@ const TEXTS = {
     clips: 'Loop, bars 3 to 6',
     last: 'Loop, bar 6',
     history: 'Loop: bars 33 to 40',
-    palette: 'Loop bars…',
+    palette: 'Loop bars',
+    span: 'Loop, from 20.3 to 22.1',
   },
   fr: {
     bare: 'Boucle',
@@ -30,7 +31,8 @@ const TEXTS = {
     clips: 'Boucle, mesures 3 à 6',
     last: 'Boucle, mesure 6',
     history: 'Boucle : mesures 33 à 40',
-    palette: 'Boucler des mesures…',
+    palette: 'Boucler des mesures',
+    span: 'Boucle, de 20.3 à 22.1',
   },
 } as const
 
@@ -97,7 +99,7 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 
-  test(`the arrangement's "…" menu and the command palette open the same dialog (${lang})`, async ({ page }) => {
+  test(`the arrangement's "…" menu opens the dialog and the command palette asks the same two bars (${lang})`, async ({ page }) => {
     const { errors } = watch(page)
     const x = TEXTS[lang]
     await start(page, lang)
@@ -112,13 +114,20 @@ for (const lang of ['en', 'fr'] as const) {
     await page.getByTestId('loop-submit').click()
     await expect(page.getByTestId('transport-loop')).toHaveAccessibleName(x.bar)
 
+    // The palette asks the same two bars itself, starting on the region in force, and the keys of the dialog are listed beside it.
     await page.keyboard.press('Control+k')
     await page.keyboard.type(x.palette)
+    await expect(page.getByTestId('palette-list').getByRole('option').first()).toContainText(x.palette)
+    await expect(page.getByTestId('palette-keys').first()).toHaveText(/Ctrl\+Shift\+G|Ctrl\+Maj\+G/)
     await page.keyboard.press('Enter')
-    await expect(dialog).toBeVisible()
-    await expect(page.getByTestId('loop-from')).toHaveValue('12')
-    await page.keyboard.press('Escape')
-    await expect(dialog).toBeHidden()
+    await expect(page.getByTestId('palette-form')).toBeVisible()
+    await expect(page.locator('#palette-field-from')).toHaveValue('12')
+    await expect(page.locator('#palette-field-to')).toHaveValue('12')
+    await page.locator('#palette-field-from').fill('20.3')
+    await page.locator('#palette-field-to').fill('22.1')
+    await page.getByTestId('palette-run').click()
+    await expect(page.getByTestId('palette-dialog')).toBeHidden()
+    await expect(page.getByTestId('transport-loop')).toHaveAccessibleName(x.span)
     expect(errors).toEqual([])
   })
 }

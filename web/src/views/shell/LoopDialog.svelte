@@ -41,8 +41,8 @@
       fromField?.focus()
       return
     }
-    dispatcher.run(setLoopRegion(region.start, region.end, true))
-    ui.loopOpen = false
+    // A refusal of the project is told by its own toast and keeps the dialog open, with what was typed.
+    if (dispatcher.run(setLoopRegion(region.start, region.end, true))) ui.loopOpen = false
   }
 
   /** A click on the backdrop (the dialog element itself, outside its box) closes it. */
