@@ -1,16 +1,14 @@
 /**
  * "Measure level" (#201, first slice): the level of a range of bars read in the page, without exporting a file. The page
  * sends `project.measure_audio` (#1005) through the dispatcher, like an agent's call: the range is rendered offline with
- * the mutes and solos as they are, and the command answers its peak and RMS. The readings stay listed, newest first, so
- * that two of the same range can be compared (the lead muted, then not): each says how far its RMS is from the reading of
- * the same bars just before it.
+ * the mutes and solos as they are, and the command answers its peak and RMS. The readings stay listed, newest first, all
+ * the session long (#1139). Each says how far its RMS is from a reference it names: the last reading of the same bars with
+ * every track open, else the previous reading of the same bars. "Measure without a track" renders the range once more with
+ * that track left out, for that render only (`without` of the command): the mixer is not touched.
  */
 import type { AgentResult } from '../generated/protocol'
 import type { MessageKey } from '../i18n'
 import { barNumberOf, type Meterish } from '../../views/transport/time'
-
-/** The readings kept: enough for a few rounds of "with" and "without", short enough to read at a glance. */
-export const MAX_READINGS = 8
 
 /** One measure of a range, as the panel shows it. */
 export interface LevelReading {
@@ -26,20 +24,38 @@ export interface LevelReading {
   /** The tracks muted and soloed when it was measured, by name: what the reading was "with" or "without". */
   muted: string[]
   soloed: string[]
-  /** `rmsDb` minus the RMS of the previous reading of the same bars, in dB; `null` when there is none or either is silence. */
+  /** The tracks left out of this render only, by name ("Measure without a track"); none for a plain measure. */
+  without: string[]
+  /** `rmsDb` minus the RMS of its `reference`, in dB; `null` when there is none or either is silence. */
   rmsDelta: number | null
+  /** What `rmsDelta` is compared with: the bars and the state of that reading; `null` with `rmsDelta`. */
+  reference: ReadingState | null
 }
+
+/** The bars and the state of a reading, as the panel names what an RMS gap is compared with. */
+export interface ReadingState {
+  fromBar: number
+  toBar: number
+  muted: string[]
+  soloed: string[]
+  without: string[]
+}
+
+/** A reading made with every track open: no mute, no solo, no track left out. */
+const allTracks = (state: ReadingState) => state.muted.length === 0 && state.soloed.length === 0 && state.without.length === 0
 
 /** What the readings need of the page (a test passes a double). */
 export interface LevelReadingsDeps {
   /** Runs `project.measure_audio` over the bars, as the dispatcher answers an agent. */
-  measure(fromBar: number, toBar: number, signal: AbortSignal): Promise<AgentResult>
+  measure(fromBar: number, toBar: number, signal: AbortSignal, without?: string[]): Promise<AgentResult>
   /** Whether another offline render runs (an export, an agent's analysis): the page measures one at a time. */
   busy(): boolean
   /** Whether the page has a project and a running engine: the render needs both. */
   ready(): boolean
   /** The names of the tracks muted and soloed now. */
   mixState(): { muted: string[]; soloed: string[] }
+  /** The tracks "Measure without" can leave out, in display order, named as the track list names them. */
+  tracks?(): { id: string; name: string }[]
   /** What the default range is made of: the meter, the loop region and the song's end (ticks); `null` without a project. */
   context?(): { meter: Meterish; loop: TickRange | null; songEnd: number } | null
 }
@@ -63,8 +79,14 @@ export function measureRange(meter: Meterish, selection: TickRange | null, loop:
 }
 
 /** The part of `project.measure_audio`'s output the panel reads. */
+interface MeasuredMix {
+  peak_db: number | null
+  rms_db: number | null
+  limiter_reduction_db: number
+}
 interface MeasureOutput {
-  mix: { peak_db: number | null; rms_db: number | null; limiter_reduction_db: number }
+  mix: MeasuredMix
+  without_mix?: MeasuredMix | null
 }
 
 function isMeasureOutput(value: unknown): value is MeasureOutput {
@@ -89,7 +111,7 @@ export function failureOf(result: Exclude<AgentResult, { status: 'applied' }>, r
 }
 
 export class LevelReadings {
-  /** Newest first, at most `MAX_READINGS`. */
+  /** Newest first, every reading of the session (no cap), until cleared or another project opens. */
   readings = $state<LevelReading[]>([])
   /** The panel is shown. Closing it keeps the readings. */
   open = $state(false)
@@ -102,6 +124,8 @@ export class LevelReadings {
   selection = $state.raw<TickRange | null>(null)
   /** What the user typed in the two fields (text, as typed); `null` while they follow the selection, the loop or the song. */
   edited = $state<{ from: string; to: string } | null>(null)
+  /** The track "Measure without" leaves out, as chosen; the first track while it is none (or gone). */
+  private withoutChoice = $state<string | null>(null)
 
   private nextId = 1
   private controller: AbortController | null = null
@@ -112,6 +136,21 @@ export class LevelReadings {
   get suggested(): { fromBar: number; toBar: number } {
     const context = this.deps.context?.()
     return context ? measureRange(context.meter, this.selection, context.loop, context.songEnd) : { fromBar: 1, toBar: 1 }
+  }
+
+  /** The tracks "Measure without" offers. */
+  get tracks(): { id: string; name: string }[] {
+    return this.deps.tracks?.() ?? []
+  }
+
+  /** The track "Measure without" leaves out: the chosen one while it exists, else the first; `null` without a track. */
+  get withoutId(): string | null {
+    const tracks = this.tracks
+    return tracks.find((track) => track.id === this.withoutChoice)?.id ?? tracks[0]?.id ?? null
+  }
+
+  chooseWithout(id: string) {
+    this.withoutChoice = id
   }
 
   /** The text of the "from bar" field: what was typed, else the suggestion. */
@@ -155,19 +194,41 @@ export class LevelReadings {
   /** "Measure level" (the key, the menu, the palette, the panel's button): the bars of the fields, or what is wrong with them. */
   measureChosen(): Promise<void> {
     const chosen = this.chosen
-    if (!chosen) {
-      this.open = true
-      this.failure = 'measure.badBars'
-      return Promise.resolve()
-    }
+    if (!chosen) return this.badBars()
     return this.measure(chosen.fromBar, chosen.toBar)
+  }
+
+  /** The panel's "Measure without": the bars of the fields, leaving out the chosen track for this render only. */
+  measureChosenWithout(): Promise<void> {
+    const chosen = this.chosen
+    if (!chosen) return this.badBars()
+    const id = this.withoutId
+    return id === null ? Promise.resolve() : this.measureWithout(chosen.fromBar, chosen.toBar, id)
+  }
+
+  private badBars(): Promise<void> {
+    this.open = true
+    this.failure = 'measure.badBars'
+    return Promise.resolve()
   }
 
   /**
    * Measures bars `fromBar` to `toBar` (both counted from 1, the last one included) and shows the panel. Ignored while a
    * measure runs; a busy page (an export, an agent's analysis) is said, nothing is started. Resolves once it is done.
    */
-  async measure(fromBar: number, toBar: number): Promise<void> {
+  measure(fromBar: number, toBar: number): Promise<void> {
+    return this.run(fromBar, toBar, null)
+  }
+
+  /**
+   * Measures the bars as they play, then again with track `trackId` left out of that render only (nothing is muted, nothing
+   * enters the history). Lists both readings, the second compared with the first.
+   */
+  measureWithout(fromBar: number, toBar: number, trackId: string): Promise<void> {
+    return this.run(fromBar, toBar, trackId)
+  }
+
+  private async run(fromBar: number, toBar: number, trackId: string | null): Promise<void> {
     this.open = true
     if (this.running) return
     if (!this.deps.ready()) {
@@ -180,12 +241,17 @@ export class LevelReadings {
     }
     this.failure = null
     const { muted, soloed } = this.deps.mixState()
+    const left = trackId === null ? null : (this.tracks.find((track) => track.id === trackId) ?? null)
+    if (trackId !== null && !left) {
+      this.failure = 'measure.changed'
+      return
+    }
     const controller = new AbortController()
     this.controller = controller
     this.running = { fromBar, toBar }
     let result: AgentResult
     try {
-      result = await this.deps.measure(fromBar, toBar, controller.signal)
+      result = await this.deps.measure(fromBar, toBar, controller.signal, left ? [left.id] : undefined)
     } catch (error) {
       console.error(error)
       result = { status: 'unavailable', reason: String(error) }
@@ -198,26 +264,52 @@ export class LevelReadings {
       this.failure = result.status === 'applied' ? 'measure.failed' : failureOf(result, this.deps.ready())
       return
     }
-    const mix = result.output.mix
-    const previous = this.readings.find((r) => r.fromBar === fromBar && r.toBar === toBar)
-    const rmsDelta = previous && previous.rmsDb !== null && mix.rms_db !== null ? mix.rms_db - previous.rmsDb : null
+    const { mix, without_mix: withoutMix } = result.output
+    // Asked without a track, the command must answer both renders: half an answer is not listed.
+    if (left && !withoutMix) {
+      this.failure = 'measure.failed'
+      return
+    }
+    const full = this.add({ fromBar, toBar, muted, soloed, without: [] }, mix, null)
+    if (left && withoutMix) this.add({ fromBar, toBar, muted, soloed, without: [left.name] }, withoutMix, full)
+  }
+
+  /** Lists a reading, newest first, with its gap to `given` (the full reading of a pair), else to what `referenceFor` finds. */
+  private add(state: ReadingState, mix: MeasuredMix, given: LevelReading | null): LevelReading {
+    const reference = given ?? this.referenceFor(state)
+    const rmsDelta = reference && reference.rmsDb !== null && mix.rms_db !== null ? mix.rms_db - reference.rmsDb : null
     const reading: LevelReading = {
       id: this.nextId++,
-      fromBar,
-      toBar,
+      ...state,
       peakDb: mix.peak_db,
       rmsDb: mix.rms_db,
       limiterDb: mix.limiter_reduction_db,
-      muted,
-      soloed,
       rmsDelta,
+      reference:
+        rmsDelta === null || !reference
+          ? null
+          : { fromBar: reference.fromBar, toBar: reference.toBar, muted: reference.muted, soloed: reference.soloed, without: reference.without },
     }
-    this.readings = [reading, ...this.readings].slice(0, MAX_READINGS)
+    this.readings = [reading, ...this.readings]
+    return reading
+  }
+
+  /** The reading a new one of the same bars is compared with: the last with every track open, else the previous one. */
+  private referenceFor(state: ReadingState): LevelReading | null {
+    const same = this.readings.filter((r) => r.fromBar === state.fromBar && r.toBar === state.toBar)
+    return same.find(allTracks) ?? same[0] ?? null
   }
 
   /** Stops the measure that runs: nothing is listed. */
   cancel() {
     this.controller?.abort()
+  }
+
+  /** Another project opened: stops a measure of the old song, forgets its readings and the bars typed for it. */
+  reset() {
+    this.cancel()
+    this.clear()
+    this.edited = null
   }
 
   /** Forgets every reading. */

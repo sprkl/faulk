@@ -1162,10 +1162,11 @@ export class Dispatcher {
   /**
    * The user's "Measure level" (#201): `project.measure_audio` over bars `fromBar` to `toBar`, by the same path as an
    * agent's call (the page renders the range offline, the mutes and solos as they are, then the command answers). A
-   * query: nothing enters the history. `signal` stops the render.
+   * query: nothing enters the history. `signal` stops the render. With `without` (#1139), the range is rendered a second time
+   * with those tracks left out, for that render only: the project and the mixer are not touched.
    */
-  measureLevel(fromBar: number, toBar: number, signal?: AbortSignal): Promise<AgentResult> {
-    return this.runForAgent(measureAudioCommand(fromBar, toBar), 'user', signal)
+  measureLevel(fromBar: number, toBar: number, signal?: AbortSignal, without?: string[]): Promise<AgentResult> {
+    return this.runForAgent(measureAudioCommand(fromBar, toBar, without), 'user', signal)
   }
 
   /** Whether an offline render runs (an export, an agent's analysis or measure): the page renders one at a time. */

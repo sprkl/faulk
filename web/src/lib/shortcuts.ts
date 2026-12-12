@@ -214,6 +214,17 @@ export const SHORTCUT_GROUPS: readonly ShortcutGroup[] = [
       { label: 'shortcut.laneRamp', scope: 'timeline.lane', chords: [['KeyR']] },
       { label: 'shortcut.lanePoints', scope: 'timeline.lane', chords: [['→']] },
       { label: 'shortcut.pointStep', scope: 'timeline.point', chords: [['←'], ['→'], ['Home'], ['End']] },
+      {
+        label: 'shortcut.pointSelect',
+        scope: 'timeline.point',
+        chords: [
+          ['Shift', '←'],
+          ['Shift', '→'],
+          ['Shift', 'Home'],
+          ['Shift', 'End'],
+          ['Mod', 'A'],
+        ],
+      },
       { label: 'shortcut.pointEdit', scope: 'timeline.point', chords: [['Enter']] },
       {
         label: 'shortcut.pointNudge',

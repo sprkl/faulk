@@ -3229,6 +3229,20 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
       expect(analyzer.runAll).toHaveBeenCalledTimes(2)
     })
 
+    it('"Measure without" of the user (#1139) leaves a track out of a second render only, the mixer and the history untouched', async () => {
+      const { session, analyzer } = await withSong(async (jobs) => ({
+        status: 'done',
+        levels: jobs.map((_, i) => (i === 0 ? level(0.5, 0.2) : level(0.25, 0.1))),
+      }))
+      const before = JSON.stringify(coreOf(session)?.project())
+      const history = session.dispatcher.history().undo.length
+      const result = await session.dispatcher.measureLevel(1, 2, undefined, [SINGLE_SYNTH.track])
+      expect(result).toMatchObject({ status: 'applied', output: { without: [SINGLE_SYNTH.track] } })
+      expect((analyzer.runAll.mock.calls[0][0] as Job[]).length).toBe(2)
+      expect(JSON.stringify(coreOf(session)?.project())).toBe(before)
+      expect(session.dispatcher.history().undo).toHaveLength(history)
+    })
+
     it('says a render is busy while an analysis or an export runs (#201)', async () => {
       const { session, analyzer } = await withSong(async () => ({ status: 'done', levels: [] }))
       expect(session.dispatcher.renderBusy()).toBe(false)
