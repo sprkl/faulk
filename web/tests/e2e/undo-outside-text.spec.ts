@@ -151,7 +151,15 @@ test('a text undo the browser did in the time signature numerator is not committ
   const total = await entries.count()
   await page.getByTestId('nav-arrangement').click()
   await page.getByTestId('arr-snap').focus()
-  await page.evaluate(() => document.execCommand('undo'))
+  await page.evaluate(() => {
+    ;(window as unknown as { __inputTypes: string[] }).__inputTypes = []
+    document
+      .querySelector('[data-testid=transport-numerator]')!
+      .addEventListener('input', (e) => (window as unknown as { __inputTypes: string[] }).__inputTypes.push((e as InputEvent).inputType))
+    document.execCommand('undo')
+  })
+  // The undo did happen, in that field, and the page told it from typing.
+  expect(await page.evaluate(() => (window as unknown as { __inputTypes: string[] }).__inputTypes)).toEqual(['historyUndo'])
   await page.getByTestId('nav-arrangement').click()
   await expect(numerator).toHaveValue('3')
   await page.getByTestId('panel-history').click()

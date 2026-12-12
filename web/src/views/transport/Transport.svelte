@@ -168,7 +168,6 @@
 
   /** Applies the field's text. Refused text: kept and said while the field has the focus (Enter), put back when it loses it. */
   function commitTempo(leaving = false) {
-    tempoTyped = false
     // Only a text the user changed counts: leaving the field untouched must not round a tempo with more than two decimals.
     const unchanged = bpm !== null && tempoDraft === formatTempo(bpm)
     const value = unchanged ? null : parseTempo(tempoDraft)
@@ -176,6 +175,8 @@
       showTempoError()
       if (!leaving) return
     } else tempoError = false
+    // A refused text stays the user's typing (Enter keeps it in the field), so leaving says the refusal again.
+    tempoTyped = false
     if (value !== null && value !== bpm) run(setTempo(value))
     // A refused text on leaving, or an applied one, shows what the project holds.
     tempoDraft = bpm === null ? '' : formatTempo(bpm)
