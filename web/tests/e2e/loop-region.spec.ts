@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { watch } from './support'
+import { engineUp, watch } from './support'
 
 // #1171: the loop region set from the keyboard (Ctrl+Shift+G), from the command palette and from the arrangement's "…" menu,
 // said on the Loop button, undone in one step. Both page languages.
@@ -7,9 +7,31 @@ import { watch } from './support'
 test.describe.configure({ timeout: 120_000 })
 test.use({ storageState: { cookies: [], origins: [] } })
 
+const RULER = 28
+const LANE = 44
+const BAR = 3840
+type Block = { id: string; row: number; start: number; length: number; clip: string }
+const blocks = async (page: Page): Promise<Block[]> => JSON.parse((await page.getByTestId('arrangement').getAttribute('data-blocks')) ?? '[]')
+
 const TEXTS = {
-  en: { bare: 'Loop', bars: 'Loop, bars 33 to 40', bar: 'Loop, bar 12', history: 'Loop: bars 33 to 40', palette: 'Loop bars…' },
-  fr: { bare: 'Boucle', bars: 'Boucle, mesures 33 à 40', bar: 'Boucle, mesure 12', history: 'Boucle : mesures 33 à 40', palette: 'Boucler des mesures…' },
+  en: {
+    bare: 'Loop',
+    bars: 'Loop, bars 33 to 40',
+    bar: 'Loop, bar 12',
+    clips: 'Loop, bars 3 to 6',
+    last: 'Loop, bar 6',
+    history: 'Loop: bars 33 to 40',
+    palette: 'Loop bars…',
+  },
+  fr: {
+    bare: 'Boucle',
+    bars: 'Boucle, mesures 33 à 40',
+    bar: 'Boucle, mesure 12',
+    clips: 'Boucle, mesures 3 à 6',
+    last: 'Boucle, mesure 6',
+    history: 'Boucle : mesures 33 à 40',
+    palette: 'Boucler des mesures…',
+  },
 } as const
 
 async function start(page: Page, lang: 'en' | 'fr') {
@@ -86,6 +108,57 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(page.getByTestId('loop-from')).toHaveValue('12')
     await page.keyboard.press('Escape')
     await expect(dialog).toBeHidden()
+    expect(errors).toEqual([])
+  })
+}
+
+for (const lang of ['en', 'fr'] as const) {
+  test(`"Loop the selection" loops the bars the selected clips span, from the key and from the menu (${lang})`, async ({ page }) => {
+    const { errors } = watch(page)
+    const x = TEXTS[lang]
+    await page.addInitScript((l) => localStorage.setItem('faulk.lang', l), lang)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await page.getByTestId('engine-state').getByRole('button').click()
+    await engineUp(page, 'Web')
+    await expect.poll(async () => Number(await page.getByTestId('arr-stage').getByTestId('timegrid').getAttribute('data-px-per-tick'))).toBeGreaterThan(0)
+    await page.getByTestId('arr-zoom-out').click()
+    const stage = page.getByTestId('arr-stage')
+    const box = (await stage.boundingBox())!
+    const ppt = Number(await stage.getByTestId('timegrid').getAttribute('data-px-per-tick'))
+    // Two one-bar clips, in bars 3 and 6.
+    for (const [n, barIndex] of [
+      [1, 2],
+      [2, 5],
+    ] as const) {
+      await page.mouse.dblclick(box.x + (barIndex * BAR + BAR / 2) * ppt, box.y + RULER + LANE / 2)
+      await expect.poll(async () => (await blocks(page)).length).toBe(n)
+    }
+    const loop = page.getByTestId('transport-loop')
+
+    // The clip just drawn is the selection: the key loops its bar.
+    await page.keyboard.press('Alt+Shift+G')
+    await expect(loop).toHaveAccessibleName(x.last)
+    await page.getByTestId('panel-history').click()
+    await page.getByTestId('history-undo').click()
+    await expect(loop).toHaveAccessibleName(x.bare)
+
+    // Both clips selected (Shift+click adds): the key loops bars 3 to 6 and turns the loop on.
+    const at = (barIndex: number) => ({ x: box.x + (barIndex * BAR + BAR / 2) * ppt, y: box.y + RULER + LANE / 2 })
+    await page.mouse.click(at(2).x, at(2).y)
+    await page.keyboard.down('Shift')
+    await page.mouse.click(at(5).x, at(5).y)
+    await page.keyboard.up('Shift')
+    await page.keyboard.press('Alt+Shift+G')
+    await expect(loop).toHaveAccessibleName(x.clips)
+    await expect(loop).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('history-undo').click()
+    await expect(loop).toHaveAccessibleName(x.bare)
+
+    // The menu does the same.
+    await page.getByTestId('arr-more').click()
+    await page.getByTestId('ctx-more-loop-selection').click()
+    await expect(loop).toHaveAccessibleName(x.clips)
     expect(errors).toEqual([])
   })
 }
