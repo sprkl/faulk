@@ -2306,7 +2306,7 @@
    * Everything or nothing: a taken place, a track that does not fit, or a linked copy whose clip is gone or changed is said and
    * nothing changes (the rule of #805, the clip in the way is named).
    */
-  function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }) {
+  function pasteFromBoard(linked: boolean, where?: { row: number; tick: number }, takeFocus = false) {
     const view = project.view
     const held = view ? heldBoard(view.project.id) : null
     if (!view || !held) return announce(t('arrangement.saidPasteNone'))
@@ -2362,7 +2362,21 @@
     const said_ = { n: fresh.length, bar: barNumberOf(meter, at.tick) }
     announce(fresh.length === 1 ? t('arrangement.saidPastedOne', said_) : t('arrangement.saidPasted', said_))
     const first = [...fresh].sort((x, y) => x.start - y.start)[0]
-    if (first && keyboard) void focusItem(first.id)
+    if (first && (keyboard || takeFocus)) void focusItem(first.id)
+  }
+
+  /**
+   * Ctrl+V (Ctrl+Shift+V linked) with the keyboard on a track's header (#1137): the same paste as from the timeline, at the playhead
+   * on the selected track, as the shortcut list says. A field of a header (a name, a volume) keeps its own paste.
+   */
+  function onHeadsKey(event: KeyboardEvent) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.isComposing || event.key.toLowerCase() !== 'v') return
+    const target = event.target as HTMLElement
+    if (target.closest('input, textarea, select, [contenteditable]')) return
+    event.preventDefault()
+    // Points selected in a lane: the timeline does nothing for Ctrl+V then, nor does a header.
+    if (event.repeat || autoSel) return
+    pasteFromBoard(event.shiftKey, undefined, true)
   }
 
   // --- repeat until (#555) ------------------------------------------------------------------------------------------
@@ -4005,6 +4019,7 @@
       bind:this={heads}
       onscroll={onHeadsScroll}
       onfocusin={onHeadsFocus}
+      onkeydown={onHeadsKey}
       data-testid="arr-heads"
       use:dropTarget={{ ui, accepts: createsTrack, drop: (item) => putItem(stores, item, { type: 'new-track' }) }}
     >
