@@ -34,6 +34,7 @@ import { browserCanAsk, importCommand, type AudioImport, type ImportPlacer } fro
 import { audioNameOf } from '../audio/import/from-url'
 import { sortedTracks } from '../project/tracks'
 import { isLanesCommand } from '../lanes-view'
+import { isShowDevice } from '../track-commands'
 import { isSetSnap } from '../snap'
 import { importAudioFileOutput, importAudioUrlOutput, isImportAudioFile, isImportAudioUrl, type ImportAudioFile, type ImportAudioUrl } from '../clip-commands'
 import { audioMediaOf } from '../audio/import/media'
@@ -1161,10 +1162,11 @@ export class Dispatcher {
   /**
    * The user's "Measure level" (#201): `project.measure_audio` over bars `fromBar` to `toBar`, by the same path as an
    * agent's call (the page renders the range offline, the mutes and solos as they are, then the command answers). A
-   * query: nothing enters the history. `signal` stops the render.
+   * query: nothing enters the history. `signal` stops the render. With `without` (#1139), the range is rendered a second time
+   * with those tracks left out, for that render only: the project and the mixer are not touched.
    */
-  measureLevel(fromBar: number, toBar: number, signal?: AbortSignal): Promise<AgentResult> {
-    return this.runForAgent(measureAudioCommand(fromBar, toBar), 'user', signal)
+  measureLevel(fromBar: number, toBar: number, signal?: AbortSignal, without?: string[]): Promise<AgentResult> {
+    return this.runForAgent(measureAudioCommand(fromBar, toBar, without), 'user', signal)
   }
 
   /** Whether an offline render runs (an export, an agent's analysis or measure): the page renders one at a time. */
@@ -1177,6 +1179,9 @@ export class Dispatcher {
 
   /** The files imported from links lately (#664), by link: a retry of the same call answers the clip already made. */
   private linkImports = new Map<string, { project: string; track: string; clip: string; media: string; at: number }>()
+
+  /** What `view.show_device` does in the page (`createStores` sets it): the devices panel on the card; `null` in a bare dispatcher. */
+  deviceShown: ((device: string) => void) | null = null
 
   /** Where `view.set_theme` goes: the page's theme (`createStores` sets it); `null` in a bare dispatcher. */
   theme: { set(choice: ThemeChoice): void } | null = null
@@ -1250,7 +1255,13 @@ export class Dispatcher {
     // Saving needs none: it is about the folder. The snapping neither: the pointer's grid, which no engine hears (#194); the export's name neither (#1078).
     if (
       !core ||
-      (!this.engine && !isSaveCommand(command) && !isSetSnap(command) && !isSetExportName(command) && !isSetExportRange(command) && !isLanesCommand(command))
+      (!this.engine &&
+        !isSaveCommand(command) &&
+        !isSetSnap(command) &&
+        !isSetExportName(command) &&
+        !isSetExportRange(command) &&
+        !isLanesCommand(command) &&
+        !isShowDevice(command))
     ) {
       return {
         status: 'unavailable',
@@ -1322,6 +1333,7 @@ export class Dispatcher {
       chooseAudio: (track) => this.audioImport?.choose(track),
       cancelAudioImport: () => this.audioImport?.cancel(),
       cued: () => this.project.cued?.(),
+      showDevice: (device) => this.deviceShown?.(device),
     })
     // Whatever the command did, the folder may now lack changes: the storage writes them soon.
     this.storage?.changed()

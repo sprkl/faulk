@@ -2356,6 +2356,24 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.project.params[second]).toBe(DEFAULT_PARAMS[second])
   })
 
+  it('shows a device for an agent, selecting its track and asking the page to open the card, and does nothing for a refused pair (#1141)', async () => {
+    const session = await boosted()
+    const shown: string[] = []
+    session.dispatcher.deviceShown = (device) => shown.push(device)
+    const view = session.project.view!.project
+    const track = Object.keys(view.tracks)[0]!
+    const device = Object.keys(view.tracks[track]!.devices)[0]!
+    expect(await call('a', { type: 'view.show_device', track, device })).toMatchObject({ status: 'applied', output: { type: 'view.show_device' } })
+    expect(shown).toEqual([device])
+    expect(session.project.selected?.id).toBe(track)
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    expect(await call('a', { type: 'view.show_device', track, device: '00000000000000000000000009' })).toMatchObject({
+      status: 'refused',
+      error: { code: 'not_found' },
+    })
+    expect(shown).toEqual([device])
+  })
+
   it('answers a refusal with the command error, without a toast for the user', async () => {
     const session = await boosted()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -2444,6 +2462,22 @@ describe("an agent's calls in Boost (AG-1)", () => {
     expect(session.project.snap.piano_roll).toBe('off')
     expect(session.dispatcher.history().undo).toEqual([])
     expect(session.dispatcher.run({ type: 'arrangement.marker.add', tick: 0 })).toBe(false)
+  })
+
+  it('shows a device before audio starts once there is a project, so the chips work without an engine (#1141)', async () => {
+    const session = newSession()
+    const shown: string[] = []
+    session.dispatcher.deviceShown = (device) => shown.push(device)
+    await session.dispatcher.newProject('Song')
+    const view = session.project.view!.project
+    const track = Object.keys(view.tracks)[0]!
+    const device = Object.keys(view.tracks[track]!.devices)[0]!
+    const show = { type: 'view.show_device', track, device } as Command
+    expect(session.dispatcher.run(show)).toBe(true)
+    expect(shown).toEqual([device])
+    expect(session.dispatcher.run({ type: 'view.show_device', track, device: '00000000000000000000000009' } as Command)).toBe(false)
+    expect(shown).toEqual([device])
+    expect(session.dispatcher.run({ type: 'view.select_track', track } as Command)).toBe(false)
   })
 
   it('sets the export name before audio starts once there is a project, and the dialog proposes it (#1078)', async () => {
@@ -3193,6 +3227,20 @@ describe("an agent's destructive calls wait for the user's answer in the page (A
       // A range past the song is the command's refusal, before any render.
       expect(await session.dispatcher.measureLevel(90, 91)).toMatchObject({ status: 'refused' })
       expect(analyzer.runAll).toHaveBeenCalledTimes(2)
+    })
+
+    it('"Measure without" of the user (#1139) leaves a track out of a second render only, the mixer and the history untouched', async () => {
+      const { session, analyzer } = await withSong(async (jobs) => ({
+        status: 'done',
+        levels: jobs.map((_, i) => (i === 0 ? level(0.5, 0.2) : level(0.25, 0.1))),
+      }))
+      const before = JSON.stringify(coreOf(session)?.project())
+      const history = session.dispatcher.history().undo.length
+      const result = await session.dispatcher.measureLevel(1, 2, undefined, [SINGLE_SYNTH.track])
+      expect(result).toMatchObject({ status: 'applied', output: { without: [SINGLE_SYNTH.track] } })
+      expect((analyzer.runAll.mock.calls[0][0] as Job[]).length).toBe(2)
+      expect(JSON.stringify(coreOf(session)?.project())).toBe(before)
+      expect(session.dispatcher.history().undo).toHaveLength(history)
     })
 
     it('says a render is busy while an analysis or an export runs (#201)', async () => {

@@ -57,6 +57,8 @@ export interface EffectPorts {
   cancelAudioImport(): void
   /** `transport.stop`, `transport.seek`, `transport.pause`: the playhead is cued, even to where it already stands (the engine frees every held gesture of a lane, #394). */
   cued(): void
+  /** `view.show_device`: the devices panel shows the selected track's chain, and the card of `device` scrolls into view and takes the focus (#1141). */
+  showDevice(device: string): void
 }
 
 export function applyEffects(command: Command, ports: EffectPorts) {
@@ -85,6 +87,9 @@ export function applyEffects(command: Command, ports: EffectPorts) {
     case 'transport.seek':
     case 'transport.pause':
       ports.cued()
+      return
+    case 'view.show_device':
+      ports.showDevice(command.device)
       return
     case 'project.save':
       ports.save()

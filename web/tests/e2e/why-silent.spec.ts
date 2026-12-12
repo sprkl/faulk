@@ -30,6 +30,8 @@ type Hooks = {
 
 type DeviceHooks = { __faulkView: () => { project: { tracks: Record<string, { devices: Record<string, { source: unknown }> }> } } }
 
+type AgentHooks = { __faulkAgent: (c: unknown) => Promise<unknown> }
+
 const run = (page: Page, command: unknown) => page.evaluate((c) => (window as unknown as Hooks).__faulkRun(c), command)
 
 async function trackIds(page: Page) {
@@ -97,6 +99,33 @@ for (const lang of ['en', 'fr'] as const) {
     await opened.getByTestId('device-sidechain').selectOption({ index: 0 })
     await expect(strip.getByTestId('why-chips')).toHaveCount(0)
     expect(errors).toEqual([])
+  })
+
+  test(`an agent shows a device through view.show_device and the page follows, ${lang}`, async ({ page }) => {
+    const { errors } = watch(page)
+    const { pad, kick } = await start(page, lang)
+    await page.getByTestId('nav-mixer').click()
+    await page.getByTestId('mixer-devices').first().click()
+    const panel = page.getByTestId('bottom-panel')
+    await panel.getByRole('button', { name: x.addComp, exact: true }).click()
+    const device = await page.evaluate((id) => Object.keys((window as unknown as DeviceHooks).__faulkView().project.tracks[id]!.devices).pop()!, pad)
+    // Another track is selected, the arrangement is shown: the call brings the page to the card.
+    await run(page, { type: 'view.select_track', track: kick })
+    await page.getByTestId('nav-arrangement').click()
+    const answer = await page.evaluate(
+      ([track, d]) => (window as unknown as AgentHooks).__faulkAgent({ type: 'view.show_device', track, device: d }),
+      [pad, device],
+    )
+    expect(answer).toMatchObject({ status: 'applied' })
+    const card = page.getByTestId('bottom-panel').getByTestId('device-card').filter({ hasText: 'Compressor' })
+    await expect(card).toBeFocused()
+    // A device that is not on that track is refused, and the page stays where it is.
+    const refused = await page.evaluate(
+      ([track, d]) => (window as unknown as AgentHooks).__faulkAgent({ type: 'view.show_device', track, device: d }),
+      [kick, device],
+    )
+    expect(refused).toMatchObject({ status: 'refused', error: { code: 'not_found' } })
+    expect(errors.filter((e) => !e.includes('refused a command'))).toEqual([])
   })
 
   test(`the track name keeps its room beside the chip and the volume, and the chip still opens the device, ${lang}`, async ({ page }) => {

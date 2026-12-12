@@ -1,24 +1,40 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { AgentResult } from '../generated/protocol'
-import { failureOf, formatDb, formatDelta, LevelReadings, MAX_READINGS, measureRange } from './level-readings.svelte'
+import { failureOf, formatDb, formatDelta, LevelReadings, measureRange } from './level-readings.svelte'
 import { COMMON } from '../../views/transport/time'
 
 const applied = (peak: number | null, rms: number | null, limiter = 0): AgentResult => ({
   status: 'applied',
   output: { mix: { peak_db: peak, rms_db: rms, limiter_reduction_db: limiter, silenced_frames: 0 }, without: [], without_mix: null, rms_gap_db: null },
 })
+/** An answer of `project.measure_audio` with a second render, the tracks of `without` left out. */
+const appliedWithout = (full: [number | null, number | null], without: [number | null, number | null], ids = ['t-lead']): AgentResult => ({
+  status: 'applied',
+  output: {
+    mix: { peak_db: full[0], rms_db: full[1], limiter_reduction_db: 0, silenced_frames: 0 },
+    without: ids,
+    without_mix: { peak_db: without[0], rms_db: without[1], limiter_reduction_db: 0.5, silenced_frames: 0 },
+    rms_gap_db: full[1] !== null && without[1] !== null ? full[1] - without[1] : null,
+  },
+})
+
+const TRACKS = [
+  { id: 't-lead', name: 'Lead' },
+  { id: 't-drums', name: 'Drums' },
+]
 
 function rig(answers: AgentResult[] = [], over: { busy?: boolean; ready?: boolean; muted?: string[]; soloed?: string[] } = {}) {
-  const calls: { from: number; to: number; signal: AbortSignal }[] = []
+  const calls: { from: number; to: number; signal: AbortSignal; without: string[] | undefined }[] = []
   let mix = { muted: over.muted ?? [], soloed: over.soloed ?? [] }
   const readings = new LevelReadings({
-    measure: (from, to, signal) => {
-      calls.push({ from, to, signal })
+    measure: (from, to, signal, without) => {
+      calls.push({ from, to, signal, without })
       return Promise.resolve(answers.shift() ?? applied(-6, -18))
     },
     busy: () => over.busy ?? false,
     ready: () => over.ready ?? true,
     mixState: () => mix,
+    tracks: () => TRACKS,
   })
   return { readings, calls, setMix: (next: typeof mix) => (mix = next) }
 }
@@ -35,20 +51,44 @@ describe('LevelReadings (#201)', () => {
     expect(readings.readings[0]).toMatchObject({ fromBar: 9, toBar: 16, peakDb: -3.2, rmsDb: -14.1, muted: ['Lead'], soloed: [], rmsDelta: null })
   })
 
-  it('gives each reading its RMS gap to the previous reading of the same bars, and none to another range', async () => {
+  it('compares a reading with the last all-tracks reading of the same bars, and says which one', async () => {
     const { readings, setMix } = rig([applied(-3, -12), applied(-4, -15.5), applied(-1, -10), applied(-3, -12)])
     await readings.measure(9, 16)
     setMix({ muted: ['Lead'], soloed: [] })
     await readings.measure(9, 16)
     await readings.measure(1, 4)
+    setMix({ muted: [], soloed: [] })
     await readings.measure(9, 16)
     const [last, other, without, first] = readings.readings
     expect(first.rmsDelta).toBeNull()
+    expect(first.reference).toBeNull()
+    // Muted lead against the all-tracks reading before it.
     expect(without.rmsDelta).toBeCloseTo(-3.5, 9)
-    expect(without.muted).toEqual(['Lead'])
+    expect(without.reference).toMatchObject({ fromBar: 9, toBar: 16, muted: [], soloed: [], without: [] })
     expect(other.rmsDelta).toBeNull()
-    // Compared with the newest reading of the same bars (the one without the lead).
-    expect(last.rmsDelta).toBeCloseTo(3.5, 9)
+    // All tracks again: against the previous all-tracks reading (the effect of what changed), not the muted one.
+    expect(last.rmsDelta).toBeCloseTo(0, 9)
+    expect(last.reference).toMatchObject({ fromBar: 9, toBar: 16, muted: [], soloed: [] })
+  })
+
+  it('falls back on the previous reading of the same bars when none has all the tracks open', async () => {
+    const { readings, setMix } = rig([applied(-3, -12), applied(-3, -14)], { muted: ['Lead'] })
+    await readings.measure(9, 16)
+    setMix({ muted: ['Lead', 'Drums'], soloed: [] })
+    await readings.measure(9, 16)
+    const [second] = readings.readings
+    expect(second.rmsDelta).toBeCloseTo(-2, 9)
+    expect(second.reference).toMatchObject({ muted: ['Lead'] })
+  })
+
+  it('a reading made without a track is never the all-tracks reference', async () => {
+    const { readings } = rig([appliedWithout([-3, -12], [-3, -15]), applied(-3, -11)])
+    await readings.measureWithout(9, 16, 't-lead')
+    await readings.measure(9, 16)
+    const [again] = readings.readings
+    // Against the full reading of the pair (-12), not the one without the lead (-15).
+    expect(again.rmsDelta).toBeCloseTo(1, 9)
+    expect(again.reference?.without).toEqual([])
   })
 
   it('has no gap when either side is silence', async () => {
@@ -60,12 +100,81 @@ describe('LevelReadings (#201)', () => {
     expect(readings.readings[0].rmsDelta).toBe(0)
   })
 
-  it(`keeps the ${MAX_READINGS} newest readings`, async () => {
+  it('keeps every reading of the session, until they are cleared', async () => {
     const { readings } = rig()
-    for (let bar = 1; bar <= MAX_READINGS + 2; bar++) await readings.measure(bar, bar)
-    expect(readings.readings).toHaveLength(MAX_READINGS)
-    expect(readings.readings[0].fromBar).toBe(MAX_READINGS + 2)
-    expect(readings.readings.at(-1)?.fromBar).toBe(3)
+    for (let bar = 1; bar <= 30; bar++) await readings.measure(bar, bar)
+    expect(readings.readings).toHaveLength(30)
+    expect(readings.readings[0].fromBar).toBe(30)
+    expect(readings.readings.at(-1)?.fromBar).toBe(1)
+    readings.clear()
+    expect(readings.readings).toEqual([])
+  })
+
+  describe('measure without a track', () => {
+    it('asks the command for the track left out, lists the full and the without readings, and compares the second with the first', async () => {
+      const { readings, calls } = rig([appliedWithout([-3, -12], [-6, -15])])
+      await readings.measureWithout(9, 16, 't-lead')
+      expect(calls).toHaveLength(1)
+      expect([calls[0].from, calls[0].to, calls[0].without]).toEqual([9, 16, ['t-lead']])
+      const [without, full] = readings.readings
+      expect(full).toMatchObject({ fromBar: 9, toBar: 16, peakDb: -3, rmsDb: -12, without: [], rmsDelta: null })
+      expect(without).toMatchObject({ fromBar: 9, toBar: 16, peakDb: -6, rmsDb: -15, without: ['Lead'], limiterDb: 0.5 })
+      expect(without.rmsDelta).toBeCloseTo(-3, 9)
+      expect(without.reference).toMatchObject({ fromBar: 9, toBar: 16, without: [] })
+      expect(readings.failure).toBeNull()
+    })
+
+    it('has no gap when the range is silent with or without the track', async () => {
+      const { readings } = rig([appliedWithout([null, null], [null, null])])
+      await readings.measureWithout(1, 2, 't-lead')
+      expect(readings.readings.map((r) => r.rmsDelta)).toEqual([null, null])
+    })
+
+    it('keeps the mutes and solos of the moment on both readings', async () => {
+      const { readings } = rig([appliedWithout([-3, -12], [-6, -15])], { muted: ['Drums'] })
+      await readings.measureWithout(1, 2, 't-lead')
+      expect(readings.readings.map((r) => r.muted)).toEqual([['Drums'], ['Drums']])
+    })
+
+    it('says a failed or an incomplete answer, lists nothing, and starts nothing while busy', async () => {
+      const failed = rig([{ status: 'refused', error: { code: 'limit', entity: 'analyze seconds', max: 600 } }])
+      await failed.readings.measureWithout(1, 400, 't-lead')
+      expect(failed.readings.failure).toBe('measure.tooLong')
+      expect(failed.readings.readings).toEqual([])
+      // An answer with no second render (a stale command) is a failure, not a half reading.
+      const half = rig([applied(-3, -12)])
+      await half.readings.measureWithout(1, 2, 't-lead')
+      expect(half.readings.failure).toBe('measure.failed')
+      expect(half.readings.readings).toEqual([])
+      const busy = rig([], { busy: true })
+      await busy.readings.measureWithout(1, 2, 't-lead')
+      expect(busy.calls).toEqual([])
+      expect(busy.readings.failure).toBe('measure.busy')
+    })
+
+    it('measures the typed bars without the chosen track, which defaults to the first and follows the track list', async () => {
+      const { readings, calls } = rig([appliedWithout([-3, -12], [-6, -15], ['t-drums'])])
+      expect(readings.withoutId).toBe('t-lead')
+      readings.chooseWithout('t-drums')
+      expect(readings.withoutId).toBe('t-drums')
+      readings.chooseWithout('t-gone')
+      expect(readings.withoutId).toBe('t-lead')
+      readings.chooseWithout('t-drums')
+      readings.setFrom('3')
+      readings.setTo('4')
+      await readings.measureChosenWithout()
+      expect(calls.map((c) => [c.from, c.to, c.without])).toEqual([[3, 4, ['t-drums']]])
+      expect(readings.readings[0].without).toEqual(['Drums'])
+    })
+
+    it('says bad bars as the plain measure does', async () => {
+      const { readings, calls } = rig()
+      readings.setFrom('5')
+      readings.setTo('2')
+      await readings.measureChosenWithout()
+      expect(calls).toEqual([])
+      expect(readings.failure).toBe('measure.badBars')
+    })
   })
 
   it('starts nothing while another render runs, and says so', async () => {
@@ -118,6 +227,34 @@ describe('LevelReadings (#201)', () => {
     expect(readings.running).toBeNull()
     expect(readings.readings).toEqual([])
     expect(readings.failure).toBeNull()
+  })
+
+  it('stops a measure of the old song when another project opens, lists none of it, and forgets the readings and the typed bars', async () => {
+    let resolve: (result: AgentResult) => void = () => {}
+    let aborted = false
+    let calls = 0
+    const readings = new LevelReadings({
+      measure: (_from, _to, signal) => {
+        calls++
+        signal.addEventListener('abort', () => (aborted = true))
+        return calls === 1 ? Promise.resolve(applied(-3, -12)) : new Promise((r) => (resolve = r))
+      },
+      busy: () => false,
+      ready: () => true,
+      mixState: () => ({ muted: [], soloed: [] }),
+      tracks: () => TRACKS,
+    })
+    await readings.measure(1, 2)
+    readings.setFrom('5')
+    const running = readings.measureWithout(1, 2, 't-lead')
+    readings.reset()
+    expect(aborted).toBe(true)
+    // Even an answer that comes late is not listed.
+    resolve(appliedWithout([-3, -12], [-6, -15]))
+    await running
+    expect(readings.readings).toEqual([])
+    expect(readings.running).toBeNull()
+    expect(readings.edited).toBeNull()
   })
 
   it('says why a measure gave nothing, and a thrown error is a failure, not a crash', async () => {

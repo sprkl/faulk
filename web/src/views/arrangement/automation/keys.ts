@@ -42,6 +42,8 @@ export function laneKey(event: Keys): LaneAction | null {
 /** What a key does on a focused point. */
 export type PointAction =
   | { kind: 'go'; to: 'prev' | 'next' | 'first' | 'last' }
+  | { kind: 'extend'; to: 'prev' | 'next' | 'first' | 'last' }
+  | { kind: 'all' }
   | { kind: 'edit' }
   | { kind: 'delete' }
   | { kind: 'value'; direction: 1 | -1; big: boolean }
@@ -55,12 +57,15 @@ export type PointAction =
  * The key on a point: Left and Right go to the previous and the next point, Home and End to the first and the last, Enter types
  * its value, Delete or Backspace removes it, Up and Down change its value by a step (a big one with Shift; Alt+Up and Down do the same, #1088), Alt+Left and Right
  * move it by the snap step, C gives it the next curve and Shift+C the previous one (#881), I (Insert) and R as on the lane's
- * head, Escape goes back to the head. Ctrl or Cmd belongs to the page.
+ * head, Escape goes back to the head. Shift+Left and Right extend the selection to the neighbour, Shift+Home and End to the first and
+ * the last point, Ctrl or Cmd+A selects the lane's points (#1138). Ctrl or Cmd belongs to the page otherwise.
  */
 export function pointKey(event: Keys): PointAction | null {
   const shared = sharedKey(event)
   if (shared) return { kind: shared }
-  if (event.ctrlKey || event.metaKey || event.isComposing) return null
+  if (event.isComposing) return null
+  if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'a') return { kind: 'all' }
+  if (event.ctrlKey || event.metaKey) return null
   if (event.code === CURVE_CODE && !event.altKey && !event.repeat) return { kind: 'curve', direction: event.shiftKey ? -1 : 1 }
   if (event.altKey) {
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return { kind: 'value', direction: event.key === 'ArrowUp' ? 1 : -1, big: event.shiftKey }
@@ -68,7 +73,19 @@ export function pointKey(event: Keys): PointAction | null {
     return null
   }
   if (event.key === 'ArrowUp' || event.key === 'ArrowDown') return { kind: 'value', direction: event.key === 'ArrowUp' ? 1 : -1, big: event.shiftKey }
-  if (event.shiftKey) return null
+  if (event.shiftKey) {
+    switch (event.key) {
+      case 'ArrowLeft':
+        return { kind: 'extend', to: 'prev' }
+      case 'ArrowRight':
+        return { kind: 'extend', to: 'next' }
+      case 'Home':
+        return { kind: 'extend', to: 'first' }
+      case 'End':
+        return { kind: 'extend', to: 'last' }
+    }
+    return null
+  }
   switch (event.key) {
     case 'ArrowLeft':
       return { kind: 'go', to: 'prev' }
@@ -101,6 +118,12 @@ export function goIndex(length: number, index: number, to: 'prev' | 'next' | 'fi
   if (to === 'first') return 0
   if (to === 'last') return length - 1
   return Math.max(0, Math.min(length - 1, index + (to === 'next' ? 1 : -1)))
+}
+
+/** The ticks of the points from `a` to `b` (either order), ends included: the selection a Shift+arrow grows from its anchor. */
+export function rangeTicks(points: readonly LanePoint[], a: number, b: number): number[] {
+  const [lo, hi] = a <= b ? [a, b] : [b, a]
+  return points.filter((p) => p.tick >= lo && p.tick <= hi).map((p) => p.tick)
 }
 
 /** One step along the axis: 1 % of its travel, 10 % for a big one. */

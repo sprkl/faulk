@@ -176,11 +176,16 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
   }
   const ui = new UiStore(view, panel)
   dispatcher.theme = ui.theme
+  // `view.show_device` (#1141): the devices panel on the selected track's chain, the card taking the focus.
+  dispatcher.deviceShown = (device) => {
+    ui.requestDevice(device)
+    ui.showDevices(false)
+  }
   // A new project is named in the page's language, when it starts (#473).
   dispatcher.nameNew = () => draftName(ui.lang, new Date())
   dispatcher.onIdentityCopied = (id) => ui.carryLayout(id)
   const levelReadings = new LevelReadings({
-    measure: (fromBar, toBar, signal) => dispatcher.measureLevel(fromBar, toBar, signal),
+    measure: (fromBar, toBar, signal, without) => dispatcher.measureLevel(fromBar, toBar, signal, without),
     busy: () => dispatcher.renderBusy(),
     ready: () => engine.started && project.view !== null,
     context: () => {
@@ -189,6 +194,10 @@ export function createStores(view: MainViewId, panel: PanelViewId, deps: Storage
     },
     // Named as the track list names them (a track with no name of its own is "Track 2").
     mixState,
+    tracks: () => {
+      const view = project.view
+      return view ? sortedTracks(view.project).map((entry) => ({ id: entry.id, name: trackLabel(entry, ui.t) })) : []
+    },
   })
   return {
     project,
