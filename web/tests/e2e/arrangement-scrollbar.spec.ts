@@ -48,6 +48,12 @@ test('the arrangement never overflows the main area while the window is resized,
   await run(page, { type: 'arrangement.marker.add', tick: BAR * 15 + 3000, name: 'A marker with a long name' })
   await run(page, { type: 'arrangement.marker.add', tick: BAR * 4, name: 'Verse' })
   await expect(page.getByTestId('arr-marker').first()).toBeVisible()
+  // The setup holds: the long marker's button reaches past the ruler's right edge, so only the clip keeps it out of main's overflow.
+  const sticksOut = await page
+    .getByTestId('arr-marker')
+    .filter({ hasText: 'A marker with a long name' })
+    .evaluate((el) => el.getBoundingClientRect().right > el.parentElement!.getBoundingClientRect().right)
+  expect(sticksOut).toBe(true)
   const bad: string[] = []
   for (const height of [520, 600, 720, 900]) {
     for (let width = 1500; width >= 761; width -= 61) {

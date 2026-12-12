@@ -4899,6 +4899,8 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .sig-change {
@@ -4957,6 +4959,8 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .key-change {
