@@ -13,6 +13,11 @@ test('undo and redo from a select go through the history, and the tempo field st
   const tempo = page.getByTestId('transport-tempo')
   const entries = page.getByTestId('history-entry')
 
+  // A clip in the piano roll, so that its lists are on the page.
+  await page.getByTestId('panel-piano-roll').click()
+  await page.getByTestId('roll-create-clip').click()
+  await expect(page.getByTestId('piano-roll')).toHaveAttribute('data-note-count', '0')
+
   await tempo.fill('90')
   await tempo.press('Enter')
   await tempo.fill('116')
@@ -58,6 +63,22 @@ test('undo and redo from a select go through the history, and the tempo field st
     await expect(tempo).toHaveValue('116')
   }
   await expect(entries).toHaveCount(total)
+
+  // The piano roll's lists too (snap, draw length, quantize grid).
+  await page.getByTestId('panel-piano-roll').click()
+  const rollLists = page.locator('[data-testid=piano-roll] select:visible, [data-testid=roll-snap]:visible, [data-testid=roll-draw-length]:visible')
+  const rollCount = await rollLists.count()
+  expect(rollCount).toBeGreaterThan(0)
+  for (let i = 0; i < rollCount; i++) {
+    await rollLists.nth(i).focus()
+    await page.keyboard.press('Control+z')
+    await expect(tempo).toHaveValue('90')
+    await rollLists.nth(i).focus()
+    await page.keyboard.press('Control+Shift+z')
+    await expect(tempo).toHaveValue('116')
+  }
+  await page.getByTestId('panel-history').click()
+  await expect(entries).toHaveCount(total)
   expect(errors).toEqual([])
 })
 
@@ -78,7 +99,15 @@ test('a text undo the browser did in the tempo field is not committed as a new c
   // The browser's text undo with the page's focus elsewhere: the field takes the old text and the focus.
   await page.getByTestId('nav-arrangement').click()
   await page.getByTestId('arr-snap').focus()
-  await page.evaluate(() => document.execCommand('undo'))
+  await page.evaluate(() => {
+    ;(window as unknown as { __inputTypes: string[] }).__inputTypes = []
+    document
+      .querySelector('[data-testid=transport-tempo]')!
+      .addEventListener('input', (e) => (window as unknown as { __inputTypes: string[] }).__inputTypes.push((e as InputEvent).inputType))
+    document.execCommand('undo')
+  })
+  // The page told this undo from a typed edit by its input type.
+  expect(await page.evaluate(() => (window as unknown as { __inputTypes: string[] }).__inputTypes)).toEqual(['historyUndo'])
   await page.getByTestId('nav-arrangement').click()
   await expect(tempo).toHaveValue('116')
   await page.getByTestId('panel-history').click()
