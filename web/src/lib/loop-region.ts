@@ -51,9 +51,12 @@ export function selectionRegion(blocks: readonly TickRegion[]): TickRegion | nul
   return end > start ? { start, end } : null
 }
 
-/** "Loop, bars 33 to 40": the Loop button's name and tooltip. The bare name when there is no region. */
+/**
+ * "Loop, bars 33 to 40": the Loop button's name and tooltip. The bare name when there is no region, and when a bound is off the
+ * sixteenth grid (a region an agent set in raw ticks): the positions are said down to the sixteenth, never rounded.
+ */
 export function loopLabel(region: TickRegion | null, m: Meterish, t: T): string {
-  if (!region) return t('transport.loop')
+  if (!region || region.start % SIXTEENTH !== 0 || region.end % SIXTEENTH !== 0) return t('transport.loop')
   if (isBarStart(m, region.start) && isBarStart(m, region.end)) {
     const from = barNumberOf(m, region.start)
     const last = barNumberOf(m, region.end) - 1

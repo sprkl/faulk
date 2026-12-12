@@ -60,6 +60,8 @@ describe('the loop region said (#1171)', () => {
     expect(loopLabel({ start: 32 * bar + 2 * PPQ, end: 40 * bar }, sig, en)).toBe('Loop, from 33.3 to 41.1')
     expect(loopLabel({ start: 32 * bar + 2 * PPQ, end: 40 * bar }, sig, fr)).toBe('Boucle, de 33.3 à 41.1')
     expect(loopLabel(null, sig, en)).toBe('Loop')
+    // A bound off the sixteenth grid is not said rounded: the bare name.
+    expect(loopLabel({ start: 32 * bar + 5, end: 40 * bar }, sig, en)).toBe('Loop')
     expect(loopLabel(null, sig, fr)).toBe('Boucle')
   })
 })
