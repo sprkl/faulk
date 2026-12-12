@@ -8,6 +8,7 @@
    */
   import { onDestroy, onMount } from 'svelte'
   import type { Note } from '../../lib/generated/protocol'
+  import { isHistoryInput } from '../../lib/keyboard'
   import { useStores } from '../../lib/stores'
   import type { Signature } from '../transport/time'
   import { MIXED, NOTE_FIELDS, inspectorShown, fieldText, parseEntry, sharedValue, type Entry, type EntryRefusal, type NoteField } from './note-inspector'
@@ -176,7 +177,11 @@
           readonly={notes.length === 0 && !typing}
           tabindex={notes.length === 0 && !typing ? -1 : 0}
           data-testid="roll-inspector-{field}"
-          oninput={(event) => onInput(field, event.currentTarget.value)}
+          oninput={(event) => {
+            // The browser's own text undo is no entry: it would apply an old text to the notes when the field loses the focus (#1175).
+            if (isHistoryInput(event) && !typing) event.currentTarget.value = texts[field]
+            else onInput(field, event.currentTarget.value)
+          }}
           onfocus={(event) => event.currentTarget.select()}
           onkeydown={onKeyDown}
           onblur={onBlur}
