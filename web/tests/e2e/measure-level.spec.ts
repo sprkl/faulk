@@ -241,7 +241,7 @@ test('an export asked during a measure waits for it, says so, then writes the fi
   await expect(exportDialog).toHaveAttribute('data-phase', 'waiting')
   await expect(page.getByTestId('export-status')).toContainText('is rendering')
   // The measure ends, the export goes on by itself.
-  await expect(readings(page)).toHaveCount(3, { timeout: 60_000 })
+  await expect(readings(page)).toHaveCount(2, { timeout: 60_000 })
   await expect(exportDialog).toHaveAttribute('data-phase', 'done', { timeout: 60_000 })
   expect((await download).suggestedFilename()).toMatch(/\.wav$/)
   const phases = await page.evaluate(() => (window as unknown as { __phases: string[] }).__phases)

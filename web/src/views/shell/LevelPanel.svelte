@@ -29,11 +29,12 @@
   /** What the copy button last did, said in the live region until the next measure or copy. */
   let copyNote = $state<MessageKey | { key: MessageKey; n: number } | null>(null)
   async function copyReadings() {
+    const n = readings.readings.length
     const text = readingsText(readings.readings, t)
     if (!text) return
     try {
       await navigator.clipboard.writeText(text)
-      copyNote = { key: 'measure.copied', n: readings.readings.length }
+      copyNote = { key: 'measure.copied', n }
     } catch {
       copyNote = 'measure.copyFailed'
     }
