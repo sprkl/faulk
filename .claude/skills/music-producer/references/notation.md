@@ -2,7 +2,32 @@
 
 The production sheet is a Markdown document. Prose goes anywhere; musical material lives in fenced blocks that `scripts/sheet_tool.py` can check and render to a Standard MIDI File. Write the blocks exactly as below: the tool is strict on purpose, because a pattern whose step count is off by one is a pattern nobody can play.
 
-Time is always 4/4. One bar = 4 beats = 16 sixteenths. Bars and beats are numbered from 1 in prose; the tool reports them the same way.
+Time is 4/4 unless a section or a pattern says otherwise (see "Meters" below). In 4/4, one bar = 4 beats = 16 sixteenths. Bars and beats are numbered from 1 in prose; the tool reports them the same way.
+
+## Meters
+
+A section or a pattern may declare `meter=<n>/<d>` (`meter=6/8`, `meter=5/4`, `meter=7/8`; the denominator is 2, 4, 8 or 16). Without it, both are 4/4 and the sheet reads exactly as before.
+
+- **Beat and sixteenth.** A beat is the denominator's note value: a 6/8 bar has six beats (eighths), 5/4 has five (quarters). A beat holds `16 / denominator` sixteenths (2 in 6/8, 4 in 4/4). In a position, the beat runs from 1 to the numerator, and the sixteenth from 1 to the beat's sixteenths.
+- **Bar numbers are the project's.** Number the sheet's bars as the project does: 24 bars of 4/4, then 24 bars of 6/8, then 24 bars of 4/4 is a 72-bar sheet, with the second section at 25-48 and the third at 49-72. No conversion table. Every position (`bar.beat` of a window or of an automation point), every section range and every length counts in the meter of the bar it names; the tool adds up the bars one by one.
+- **Pattern.** `bars=` counts bars of the pattern's meter, and a lane or token list has `bars × grid` steps, where `grid=` is steps per bar. The default grid is one step per sixteenth: 16 in 4/4, 12 in 6/8, 20 in 5/4. In 6/8, `grid=6` is one step per eighth. A pattern loops over its section from the section's first bar and its length is `bars × bar length`.
+- **Section.** `section <Name> <first>-<last> meter=6/8 : <parts>`, the option between the bar range and the colon. Patterns of the section should be written in the same meter or in one with the same bar length (3/4 and 6/8 both last three quarters); `check` warns when the bar lengths differ, because the pattern's bars would then not line up with the section's.
+- **One odd bar.** A single bar in another meter inside a section is a section of its own, one bar long (`section Turn 33-33 meter=3/4 : ...`; `check` mentions its length, which is the point).
+- **MIDI.** `render` writes a time-signature event at bar 1 and at every bar where the meter changes. 6/8, 9/8 and 12/8 are marked as compound (the click falls on the dotted quarter). A sheet with no meter declared writes the one 4/4 event it always did.
+
+````
+```pattern drums "Pulse B" bars=2 meter=6/8
+Kick  |x.....x.....|x.....x.....|
+```
+
+```arrangement tempo=88
+section A   1-24             : Beat A, Pad
+section B  25-48 meter=6/8   : Pulse B [to=48.4], Bell B [from=25.4 mute=30-31]
+section A2 49-72             : Beat A, Pad
+```
+````
+
+`[to=48.4]` is bar 48 beat 4 of the 6/8 section (the fourth eighth, so the pulse stops half way through the bar). An automation point at `49.1` is the first beat of the third section, 168 quarter notes in.
 
 ## Drum pattern
 
@@ -56,7 +81,7 @@ section Outro     97-112  : Beat A [mute=105-112], Pad
   - Several options go in one bracket, separated by spaces or commas: `Bass A [from=25 mute=31.4]`.
   - A position is `bar`, `bar.beat` or `bar.beat.sixteenth`, counted from 1 (`65.2` is bar 65 beat 2; `64.4.4` is the last sixteenth of bar 64). A position may lie outside the section (a part entering two bars before its section starts in the previous section's line, `Bass A [from=15.3]` in a section that starts at bar 17, is simply clipped to the section).
 - Windows are how seams are blurred without multiplying patterns: a part that carries over, enters on beat 2, drops a bar early or skips one bar is the same pattern with a window, not a new pattern. Make a new pattern only when the notes differ (`Beat A`, `Beat A fill`). A sheet with more than about twenty patterns is usually encoding arrangement edits as patterns.
-- Every pattern listed must exist in the sheet. The check flags section lengths that are not multiples of 4 bars and gaps between sections, as information: an irregular length is fine when it is a decision. Processing (filter sweeps, sends, effects switched on once) is not notation: it goes in prose, by bar and beat.
+- Every pattern listed must exist in the sheet. The check flags section lengths that are not multiples of 4 bars (counted in the section's own bars) and gaps between sections, as information: an irregular length is fine when it is a decision. Processing (filter sweeps, sends, effects switched on once) is not notation: it goes in prose, by bar and beat.
 
 ## Automation
 
@@ -83,6 +108,6 @@ python scripts/sheet_tool.py check  sheet.md
 python scripts/sheet_tool.py render sheet.md --out song.mid [--tempo 124]
 ```
 
-`check` prints, per pattern, the errors (wrong counts, bad tokens: exit code 1), the in-key verdict, and contour statistics (range, how many times the top note occurs, steps versus leaps, up versus down, notes per bar). `render` refuses to write a file while errors remain; without an arrangement block it lays every pattern once from bar 1, which is enough to audition loop material. The MIDI file has one track per pattern (its automation lanes are control changes on that track), drums on channel 10, so any sequencer or sampler can open it.
+`check` prints, per pattern (with its meter when it is not 4/4), the errors (wrong counts, bad tokens: exit code 1), the in-key verdict, and contour statistics (range, how many times the top note occurs, steps versus leaps, up versus down, notes per bar). `render` refuses to write a file while errors remain; without an arrangement block it lays every pattern once from bar 1, which is enough to audition loop material. The MIDI file has one track per pattern (its automation lanes are control changes on that track), drums on channel 10, so any sequencer or sampler can open it.
 
 Read the warnings as questions, not verdicts: an out-of-key note or a six-bar section is often the best idea in the sheet. Each one must simply be a choice you can name.

@@ -9,6 +9,9 @@ Usage:
   python sheet_tool.py check  SHEET.md
   python sheet_tool.py render SHEET.md --out SONG.mid [--tempo 120]
 
+Meters: a section (`section B 25-48 meter=6/8 : ...`) or a pattern (`meter=6/8`) may declare a
+meter other than 4/4; bars, grids and bar.beat positions then count in that meter.
+
 `check` exits 1 on structural errors (wrong step counts, unknown pattern in a
 section, unparsable token, an automation out of range, out of order, past the end of
 the arrangement or aimed at a missing part). Out-of-key notes and contour remarks are reported
@@ -56,6 +59,72 @@ CURVES = ("step", "linear", "ease-in", "ease-out", "smooth")
 TOKEN_RE = re.compile(r"^([A-G])([#♯b♭]?)(-?\d)?$")
 
 
+@dataclass(frozen=True)
+class Meter:
+    num: int = 4
+    den: int = 4
+
+    @property
+    def unit(self) -> float:
+        """Length of one beat (the denominator's note value), in quarter notes."""
+        return 4.0 / self.den
+
+    @property
+    def bar_beats(self) -> float:
+        """Length of one bar, in quarter notes."""
+        return self.num * self.unit
+
+    @property
+    def sixteenths(self) -> int:
+        """Sixteenths per beat."""
+        return 16 // self.den
+
+    @property
+    def grid(self) -> int:
+        """Default number of steps per bar: one per sixteenth."""
+        return self.num * self.sixteenths
+
+    def __str__(self) -> str:
+        return f"{self.num}/{self.den}"
+
+
+def parse_meter(text: str) -> Meter | None:
+    m = re.fullmatch(r"\s*(\d+)\s*/\s*(\d+)\s*", text)
+    if not m:
+        return None
+    num, den = int(m.group(1)), int(m.group(2))
+    if not 1 <= num <= 32 or den not in (2, 4, 8, 16):
+        return None
+    return Meter(num, den)
+
+
+class Timeline:
+    """Maps bars to quarter-note offsets, bar by bar, in the meter of the section that holds each bar."""
+
+    def __init__(self, sections=(), default: Meter = Meter()):
+        self.default = default
+        self.by_bar: dict[int, Meter] = {}
+        for s in sections:
+            for b in range(s.start_bar, s.end_bar + 1):
+                self.by_bar.setdefault(b, s.meter)
+        self.starts = [0.0]
+
+    def meter(self, bar: int) -> Meter:
+        return self.by_bar.get(bar, self.default)
+
+    def start(self, bar: int) -> float:
+        while len(self.starts) < bar:
+            self.starts.append(self.starts[-1] + self.meter(len(self.starts)).bar_beats)
+        return self.starts[bar - 1]
+
+    def locate(self, offset: float) -> tuple[int, float]:
+        """(bar, beat) of an offset, both counted from 1."""
+        bar = 1
+        while self.start(bar + 1) <= offset + 1e-9:
+            bar += 1
+        return bar, (offset - self.start(bar)) / self.meter(bar).unit + 1
+
+
 @dataclass
 class Note:
     start: float  # in beats from pattern start
@@ -75,10 +144,11 @@ class Pattern:
     errors: list = field(default_factory=list)
     warnings: list = field(default_factory=list)
     line_no: int = 0
+    meter: Meter = Meter()
 
     @property
     def beats(self) -> float:
-        return self.bars * 4.0
+        return self.bars * self.meter.bar_beats
 
 
 @dataclass
@@ -100,6 +170,7 @@ class Part:
     end: float | None = None     # absolute beat offset, exclusive
     mutes: list = field(default_factory=list)  # (start_beat, end_beat) windows to silence
     raw: str = ""
+    specs: list = field(default_factory=list)  # (key, text) as written, resolved once every section's meter is known
 
 
 @dataclass
@@ -108,27 +179,39 @@ class Section:
     start_bar: int
     end_bar: int
     parts: list
+    meter: Meter = Meter()
 
     @property
     def patterns(self):
         return [p.name for p in self.parts]
 
 
-def parse_position(text: str) -> float | None:
-    """'65' -> bar 65 beat 1; '65.2' -> bar 65 beat 2; '64.4.3' -> bar 64 beat 4 sixteenth 3. Beats from bar 1."""
-    m = re.match(r"^\s*(\d+)(?:\.(\d))?(?:\.(\d))?\s*$", text)
+def parse_position(text: str):
+    """'65' -> (65, 1, 1, 0); '65.2' -> (65, 2, 1, 1); '64.4.3' -> (64, 4, 3, 2): bar, beat, sixteenth, dots written."""
+    m = re.match(r"^\s*(\d+)(?:\.(\d+))?(?:\.(\d+))?\s*$", text)
     if not m:
         return None
-    bar = int(m.group(1)); beat = int(m.group(2) or 1); six = int(m.group(3) or 1)
-    if bar < 1 or not (1 <= beat <= 4 and 1 <= six <= 4):
+    return (int(m.group(1)), int(m.group(2) or 1), int(m.group(3) or 1), text.count("."))
+
+
+def resolve_position(pos, tl: Timeline) -> float | None:
+    """Beats from bar 1 beat 1, counting each bar in its own meter; None when the beat or sixteenth does not exist there."""
+    if pos is None:
         return None
-    return (bar - 1) * 4.0 + (beat - 1) + (six - 1) * 0.25
+    bar, beat, six, _ = pos
+    if bar < 1:
+        return None
+    m = tl.meter(bar)
+    if not (1 <= beat <= m.num and 1 <= six <= m.sixteenths):
+        return None
+    return tl.start(bar) + (beat - 1) * m.unit + (six - 1) * 0.25
 
 
-def span_end(text: str, pos: float) -> float:
+def span_end(pos, start: float, tl: Timeline) -> float:
     """A bare bar number spans the whole bar; bar.beat spans one beat; bar.beat.sixteenth one sixteenth."""
-    dots = text.count(".")
-    return pos + (4.0 if dots == 0 else 1.0 if dots == 1 else 0.25)
+    dots = pos[3]
+    m = tl.meter(pos[0])
+    return start + (m.bar_beats if dots == 0 else m.unit if dots == 1 else 0.25)
 
 
 def parse_part(text: str, errors: list, where: str) -> Part:
@@ -136,27 +219,39 @@ def parse_part(text: str, errors: list, where: str) -> Part:
     name, opts = m.group(1), (m.group(2) or "")
     part = Part(name=name, raw=text.strip())
     pattern = r"(from|to|mute)\s*=\s*([^\s,;\]]+(?:\s*,\s*(?!(?:from|to|mute)\s*=)[^\s,;\]]+)*)"
-    for key, val in re.findall(pattern, opts):
+    part.specs = re.findall(pattern, opts)
+    leftover = re.sub(pattern, "", opts).strip(" ,;")
+    if leftover:
+        errors.append(f"{where}: unknown option {leftover!r} in [{opts}] (known: from=, to=, mute=)")
+    return part
+
+
+def resolve_part(part: Part, tl: Timeline, errors: list, where: str):
+    """Turn the window options as written into absolute beats, now that every section's meter is known."""
+    for key, val in part.specs:
         if key == "mute":
             for item in [x.strip() for x in val.split(",")]:
                 a, _, b = item.partition("-")
-                sa = parse_position(a)
-                sb = span_end(b, parse_position(b)) if b else (span_end(a, sa) if sa is not None else None)
+                pa, pb = parse_position(a), parse_position(b) if b else None
+                sa = resolve_position(pa, tl)
+                sb = None
+                if sa is not None:
+                    if b:
+                        sb0 = resolve_position(pb, tl)
+                        sb = span_end(pb, sb0, tl) if sb0 is not None else None
+                    else:
+                        sb = span_end(pa, sa, tl)
                 if sa is None or sb is None:
                     errors.append(f"{where}: bad mute {item!r} (use mute=27 or mute=10-11 or mute=12.4)"); continue
                 part.mutes.append((sa, sb))
         else:
-            pos = parse_position(val)
+            pos = resolve_position(parse_position(val), tl)
             if pos is None:
                 errors.append(f"{where}: bad position {val!r} for {key}= (use bar, bar.beat or bar.beat.sixteenth)"); continue
             if key == "from":
                 part.start = pos
             else:
                 part.end = pos
-    leftover = re.sub(pattern, "", opts).strip(" ,;")
-    if leftover:
-        errors.append(f"{where}: unknown option {leftover!r} in [{opts}] (known: from=, to=, mute=)")
-    return part
 
 
 def parse_params(s: str) -> dict:
@@ -188,7 +283,7 @@ def parse_key(key: str | None):
 
 def parse_drums(p: Pattern, body: list[str]):
     steps = p.bars * p.grid
-    beat_len = 4.0 / p.grid
+    beat_len = p.meter.bar_beats / p.grid
     for ln in body:
         if not ln.strip() or ln.strip().startswith("#"):
             continue
@@ -222,7 +317,7 @@ def parse_drums(p: Pattern, body: list[str]):
 
 def parse_notes(p: Pattern, body: list[str]):
     steps = p.bars * p.grid
-    beat_len = 4.0 / p.grid
+    beat_len = p.meter.bar_beats / p.grid
     default_octave = int(p.params.get("octave", 4))
     default_vel = int(p.params.get("vel", 100))
     tokens = []
@@ -259,7 +354,7 @@ def parse_notes(p: Pattern, body: list[str]):
             open_notes.append(n)
 
 
-def parse_automation(a: Automation, body: list[str]):
+def parse_automation(a: Automation, body: list[str], tl: Timeline):
     """Points are 'bar.beat value [curve]' items, separated by commas, semicolons or line breaks."""
     items = []
     for ln in body:
@@ -273,7 +368,7 @@ def parse_automation(a: Automation, body: list[str]):
         if len(f) not in (2, 3):
             a.errors.append(f"cannot parse point {item!r} (expected: <bar.beat> <value 0-127> [curve])")
             continue
-        pos = parse_position(f[0])
+        pos = resolve_position(parse_position(f[0]), tl)
         if pos is None:
             a.errors.append(f"bad position {f[0]!r} in point {item!r} (use bar, bar.beat or bar.beat.sixteenth)")
             continue
@@ -297,6 +392,7 @@ def parse_automation(a: Automation, body: list[str]):
 def parse_sheet(text: str):
     patterns: dict[str, Pattern] = {}
     automations: list[Automation] = []
+    auto_bodies: list = []
     sections: list[Section] = []
     arr_params: dict = {}
     errors: list[str] = []
@@ -325,8 +421,14 @@ def parse_sheet(text: str):
             if "bars" not in params or not params["bars"].isdigit():
                 errors.append(f"line {start + 1}: pattern {name!r} needs bars=N")
                 continue
-            grid = int(params.get("grid", 16))
-            p = Pattern(kind, name, int(params["bars"]), grid, params, line_no=start + 1)
+            meter = Meter()
+            if "meter" in params:
+                meter = parse_meter(params["meter"])
+                if meter is None:
+                    errors.append(f"line {start + 1}: pattern {name!r}: bad meter {params['meter']!r} (use meter=6/8; denominator 2, 4, 8 or 16)")
+                    continue
+            grid = int(params.get("grid", meter.grid))
+            p = Pattern(kind, name, int(params["bars"]), grid, params, line_no=start + 1, meter=meter)
             (parse_drums if kind == "drums" else parse_notes)(p, body)
             if name in patterns:
                 errors.append(f"line {start + 1}: duplicate pattern name {name!r}")
@@ -355,7 +457,7 @@ def parse_sheet(text: str):
             if a.curve not in CURVES:
                 a.errors.append(f"unknown curve {a.curve!r} (known: {', '.join(CURVES)})")
                 a.curve = "linear"
-            parse_automation(a, body)
+            auto_bodies.append((a, body))
             if any(x.name == name for x in automations):
                 errors.append(f"line {start + 1}: duplicate automation name {name!r}")
             automations.append(a)
@@ -364,14 +466,27 @@ def parse_sheet(text: str):
             for ln in body:
                 if not ln.strip() or ln.strip().startswith("#"):
                     continue
-                sm = re.match(r"^\s*section\s+(.+?)\s+(\d+)\s*-\s*(\d+)\s*:\s*(.*)$", ln)
+                sm = re.match(r"^\s*section\s+(.+?)\s+(\d+)\s*-\s*(\d+)(?:\s+meter\s*=\s*(\S+))?\s*:\s*(.*)$", ln)
                 if not sm:
-                    errors.append(f"arrangement: cannot parse {ln.strip()!r} (expected: section Name 1-8 : Pattern A, Pattern B)")
+                    errors.append(f"arrangement: cannot parse {ln.strip()!r} (expected: section Name 1-8 [meter=6/8] : Pattern A, Pattern B)")
                     continue
-                chunks = [x for x in re.split(r",(?![^\[]*\])", sm.group(4)) if x.strip()]
+                meter = Meter()
+                if sm.group(4):
+                    meter = parse_meter(sm.group(4))
+                    if meter is None:
+                        errors.append(f"arrangement, section {sm.group(1).strip()!r}: bad meter {sm.group(4)!r} (use meter=6/8; denominator 2, 4, 8 or 16)")
+                        continue
+                chunks = [x for x in re.split(r",(?![^\[]*\])", sm.group(5)) if x.strip()]
                 where = f"arrangement, section {sm.group(1).strip()!r}"
                 parts = [parse_part(x, errors, where) for x in chunks]
-                sections.append(Section(sm.group(1).strip(), int(sm.group(2)), int(sm.group(3)), parts))
+                sections.append(Section(sm.group(1).strip(), int(sm.group(2)), int(sm.group(3)), parts, meter))
+    tl = Timeline(sections)
+    for s in sections:
+        for part in s.parts:
+            resolve_part(part, tl, errors, f"arrangement, section {s.name!r}")
+    for a, body in auto_bodies:
+        target = patterns.get(a.part)
+        parse_automation(a, body, tl if sections else Timeline((), target.meter if target else Meter()))
     return patterns, sections, arr_params, errors, automations
 
 
@@ -416,7 +531,7 @@ def key_report(p: Pattern) -> list[str]:
     if not bad:
         return [f"all {len(p.notes)} notes are in {key}"]
     names = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
-    where = ", ".join(f"{names[pc % 12]}{pc // 12 - 1} at bar {int(st // 4) + 1} beat {st % 4 + 1:g}" for st, pc in bad[:8])
+    where = ", ".join(f"{names[pc % 12]}{pc // 12 - 1} at bar {int(st // p.meter.bar_beats) + 1} beat {st % p.meter.bar_beats / p.meter.unit + 1:g}" for st, pc in bad[:8])
     more = "" if len(bad) <= 8 else f" (+{len(bad) - 8} more)"
     return [f"{len(bad)} note(s) outside {key}: {where}{more}. Keep each one only if it is a decision."]
 
@@ -427,7 +542,8 @@ def check(patterns, sections, arr_params, errors, automations=()) -> int:
         print(f"ERROR  {e}")
         rc = 1
     for p in patterns.values():
-        print(f"\n[{p.kind}] {p.name!r}  bars={p.bars} grid={p.grid} notes={len(p.notes)}")
+        print(f"\n[{p.kind}] {p.name!r}  bars={p.bars} grid={p.grid} notes={len(p.notes)}"
+              + (f" meter={p.meter}" if p.meter != Meter() else ""))
         for e in p.errors:
             print(f"  ERROR  {e}")
             rc = 1
@@ -452,6 +568,10 @@ def check(patterns, sections, arr_params, errors, automations=()) -> int:
                 flags.append("length not a multiple of 4 bars")
             if s.start_bar != last_end + 1:
                 flags.append(f"starts at bar {s.start_bar}, previous section ended at {last_end}")
+            for pt in s.parts:
+                pat = patterns.get(pt.name)
+                if pat and pat.meter.bar_beats != s.meter.bar_beats:
+                    flags.append(f"pattern {pt.name!r} is {pat.meter} but the section is {s.meter}: its bars will not line up with the section's")
             missing = [n for n in s.patterns if n not in patterns]
             if missing:
                 flags.append("unknown pattern(s): " + ", ".join(repr(n) for n in missing))
@@ -459,12 +579,15 @@ def check(patterns, sections, arr_params, errors, automations=()) -> int:
             last_end = s.end_bar
             edits = [pt.raw for pt in s.parts if pt.start is not None or pt.end is not None or pt.mutes]
             print(f"  {s.name:<14} bars {s.start_bar:>3}-{s.end_bar:<3} ({length:>2}) {len(s.parts)} parts"
+                  + (f" meter={s.meter}" if s.meter != Meter() else "")
                   + (f"  <- {'; '.join(flags)}" if flags else "")
                   + (f"\n{'':17}edits: " + "; ".join(edits) if edits else ""))
         print(f"  total {last_end} bars")
     else:
         print("\n[arrangement] none: render will lay every pattern once from bar 1")
-    total_beats = max((s.end_bar for s in sections), default=0) * 4.0
+    total_bars = max((s.end_bar for s in sections), default=0)
+    tl = Timeline(sections)
+    total_beats = tl.start(total_bars + 1) if total_bars else 0.0
     for a in automations:
         print(f"\n[automation] {a.name!r}  part={a.part!r} cc={a.cc} ({a.param}) curve={a.curve} points={len(a.points)}")
         errs = list(a.errors)
@@ -472,10 +595,13 @@ def check(patterns, sections, arr_params, errors, automations=()) -> int:
         if a.part and target is None:
             errs.append(f"target part {a.part!r} is not a pattern in this sheet")
         limit = total_beats if sections else (target.beats if target else 0.0)
+        atl = tl if sections else Timeline((), target.meter if target else Meter())
         where = "the arrangement" if sections else f"pattern {a.part!r}"
         if a.points and limit and a.points[-1][0] >= limit:
             bad = next(p for p in a.points if p[0] >= limit)
-            errs.append(f"point at bar {int(bad[0] // 4) + 1} beat {bad[0] % 4 + 1:g} lies outside {where} ({int(limit // 4)} bars)")
+            bar, beat = atl.locate(bad[0])
+            nbars = total_bars if sections else target.bars
+            errs.append(f"point at bar {bar} beat {beat:g} lies outside {where} ({nbars} bars)")
         if sections and target and not any(pt.name == a.part for s in sections for pt in s.parts):
             print(f"  WARN   part {a.part!r} is in no section: this automation will move nothing audible")
         if target and target.kind == "drums":
@@ -563,11 +689,33 @@ def automation_events(a: Automation, channel: int, events: list):
         emit(a.points[-1][0], a.points[-1][1])
 
 
+def time_signature_event(m: Meter) -> bytes:
+    """FF 58 04 nn dd cc bb. Compound meters (6/8, 9/8, 12/8) click on the dotted quarter."""
+    cc = 36 if m.den == 8 and m.num % 3 == 0 and m.num > 3 else 24
+    return b"\xff\x58\x04" + bytes([m.num, m.den.bit_length() - 1, cc, 8])
+
+
+def meter_changes(patterns, sections) -> list:
+    """[(tick, Meter)]: the meter in force at bar 1, then each bar where the meter changes."""
+    if not sections:
+        ms = {p.meter for p in patterns.values()}
+        return [(0, ms.pop() if len(ms) == 1 else Meter())]
+    tl = Timeline(sections)
+    out = []
+    for bar in range(1, max(s.end_bar for s in sections) + 1):
+        m = tl.meter(bar)
+        if not out or out[-1][1] != m:
+            out.append((int(round(tl.start(bar) * PPQ)), m))
+    return out
+
+
 def render(patterns, sections, arr_params, out_path: str, tempo: float | None, automations=()):
     bpm = tempo or float(arr_params.get("tempo", 120))
+    tl = Timeline(sections)
     tracks = []
-    meta = [(0, b"\xff\x51\x03" + struct.pack(">I", int(60_000_000 / bpm))[1:]),
-            (0, b"\xff\x58\x04\x04\x02\x18\x08")]
+    meta = [(0, b"\xff\x51\x03" + struct.pack(">I", int(60_000_000 / bpm))[1:])]
+    for tick, m in meter_changes(patterns, sections):
+        meta.append((tick, time_signature_event(m)))
     tracks.append(track_bytes(meta))
     melodic_channel = 0
     for p in patterns.values():
@@ -587,7 +735,7 @@ def render(patterns, sections, arr_params, out_path: str, tempo: float | None, a
             for s in sections:
                 for part in s.parts:
                     if part.name == p.name:
-                        place(p, (s.start_bar - 1) * 4.0, s.end_bar * 4.0, channel, events, part)
+                        place(p, tl.start(s.start_bar), tl.start(s.end_bar + 1), channel, events, part)
         else:
             place(p, 0.0, p.beats, channel, events)
         tracks.append(track_bytes(events))

@@ -41,6 +41,7 @@ Idea: sections are speakers, not density levels. Suits: playful, rhythmic, melod
 
 ### F8 A B A' with a B in another meter, 72 bars
 1–24 A: 4/4 groove, three parts · 25–48 B: 6/8 or 5/4, harmony moved to the relative key, the melody in long notes, drums reduced to a pulse (name the irregular bars) · 49–72 A': 4/4 again, with B's melodic cell over A's groove.
+Write it with the real bar numbers: the sheet's B section is `section B 25-48 meter=6/8 : ...` (or `meter=5/4`), its patterns carry `meter=6/8`, and A' is bars 49–72 (72 bars in the sheet as in the project; `references/notation.md` > Meters).
 Idea: the meter change is a second world; the return takes its drama from the visit. Suits: reflective, wistful, progressive.
 
 ### F9 False ending, then a second life, 88 bars
