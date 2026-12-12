@@ -4654,6 +4654,13 @@ ${t('scale.keyChange.hint')}`}
     height: 100%;
     min-height: 0;
   }
+  /* The view fills the main area exactly (#1178): nothing of it may make the area scroll, or its scrollbars flicker in a loop. The narrow
+     one-column layout scrolls as a whole and keeps its overflow. */
+  @media (min-width: 761px) {
+    .arr {
+      overflow: clip;
+    }
+  }
   .toolbar {
     display: flex;
     flex-wrap: nowrap;
@@ -4878,6 +4885,9 @@ ${t('scale.keyChange.hint')}`}
     left: 0;
     right: 0;
     height: 14px;
+    /* A marker near the right edge sticks out of the ruler: clipped sideways (the focus ring still shows above and below). */
+    overflow-x: clip;
+    overflow-y: visible;
     pointer-events: none;
   }
   .sig-changes {
