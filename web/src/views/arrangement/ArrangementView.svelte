@@ -3502,7 +3502,7 @@
   }
 
   /** The point a Shift+arrow grows the selection from (#1138): the last point focused without Shift, or where Ctrl+A was pressed. */
-  let pointAnchor: { lane: string; tick: number } | null = null
+  let pointAnchor: { lane: string; tick: number; focus: number } | null = null
   /** The ticks selected on a lane when the point at `at` is one of several selected, else null (the key then acts on that point alone). */
   function selectedGroup(lane: string, at: number): number[] | null {
     const pick = autoPick
@@ -3520,10 +3520,10 @@
     const ref = laneRefs.get(lane)
     if (anchor !== undefined && ref) {
       autoPick = { lane, ticks: new Set(rangeTicks(pointsOf(ref.info.lane), anchor, at)) }
-      pointAnchor = { lane, tick: anchor }
+      pointAnchor = { lane, tick: anchor, focus: at }
     } else {
       autoPick = { lane, ticks: new Set([at]) }
-      pointAnchor = { lane, tick: at }
+      pointAnchor = { lane, tick: at, focus: at }
     }
     bringIntoView(at, lane)
     await tick()
@@ -3645,15 +3645,19 @@
     if (action.kind === 'all') {
       // Ctrl+A on a point: every point of its lane, not the clips (#1138); the focus stays where it is.
       autoPick = { lane, ticks: new Set(points.map((p) => p.tick)) }
-      pointAnchor = { lane, tick: at }
+      pointAnchor = { lane, tick: at, focus: at }
       return sayPointsSelected(points.length)
     }
     if (action.kind === 'extend') {
       // Shift+arrow: the selection grows (or shrinks) from the anchor to the neighbour, and the focus goes there.
-      const anchor =
-        pointAnchor?.lane === lane && autoPick?.lane === lane && autoPick.ticks.has(pointAnchor.tick) && hasPoint(lane, pointAnchor.tick)
-          ? pointAnchor.tick
-          : at
+      // An anchor set where the keyboard was is stale once the focus came here another way (a click): this point is then the anchor.
+      const kept =
+        pointAnchor?.lane === lane &&
+        pointAnchor.focus === at &&
+        autoPick?.lane === lane &&
+        autoPick.ticks.has(pointAnchor.tick) &&
+        hasPoint(lane, pointAnchor.tick)
+      const anchor = kept ? pointAnchor!.tick : at
       const to = points[goIndex(points.length, index, action.to)]!.tick
       const n = rangeTicks(points, anchor, to).length
       void focusPointCell(lane, to, anchor)
@@ -3699,7 +3703,7 @@
       const value = stepValue(axis, point.value, action.direction, action.big)
       const said =
         sel.length > 1
-          ? t('automation.saidSetMany', { n: sel.length, value: axis.format(value) })
+          ? t('automation.saidSetMany', { n: moved.length || sel.length, value: axis.format(value) })
           : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
       if (moved.length === 0) return announce(said)
       if (

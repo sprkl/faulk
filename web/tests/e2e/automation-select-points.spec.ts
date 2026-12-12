@@ -1,12 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { engineUp, watch } from './support'
 
-// #1138: selecting several points of a lane at the keyboard, then shifting, typing and deleting them together. (Setup from #1075: correcting the value of an automation point in one gesture, in a real browser with the real worklet, engine and project
-// core. Enter on a point (or a double click) opens the field on its value; on a volume a number is always a value ("-9" is -9 dB,
-// #1088) and the arrow keys shift the focused point; Enter applies, Escape leaves the lane as it was; a value past the range is brought back to the bound and
-// says so; an unreadable text stays in the field with how to write it; with several points selected a value sets each one
-// and one undo gives them all back. Every change is one `automation.points.update`: a refused command would be a console
-// warning, which the tests forbid, with every console error. English and French.
+// #1138: selecting several points of an automation lane at the keyboard (Shift+arrows, Shift+Home and End, Ctrl+A on a point), then
+// shifting them with the arrows, typing one value for all and deleting them, each as one history entry, with the count said in the
+// status bar and the live region. Ctrl+A on a point never selects the clips. A refused command would be a console warning and a
+// console error fails the test. English and French.
 
 const BAR = 3840
 
@@ -75,6 +73,13 @@ for (const lang of ['en', 'fr'] as const) {
     await volumeLane(page)
     const said = page.getByTestId('arr-said')
     const count = page.getByTestId('arr-count')
+    // Two clips, one of them selected: Ctrl+A on a point must not pick the other (#1138).
+    const track = Object.keys((await project(page)).tracks)[0]!
+    await run(page, { type: 'clip.create', track, at: { at: 'arrangement', start: 8 * BAR } })
+    await run(page, { type: 'clip.create', track, at: { at: 'arrangement', start: 12 * BAR } })
+    await expect(count).toContainText('2 clips')
+    await page.locator('[data-testid=arr-item]').first().click({ force: true })
+    await expect(count).toContainText(lang === 'en' ? '1 selected' : '1 sélectionnés')
 
     // Shift+Right from the second point: two points, then three; the bar says so, with the right plural.
     await point(page, 0).focus()
@@ -89,6 +94,13 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(said).toHaveText(text.three)
     // Shift+Left shrinks back toward the anchor.
     await page.keyboard.press('Shift+ArrowLeft')
+    await expect(count).toContainText(lang === 'en' ? '2 points selected' : '2 points sélectionnés')
+    await page.keyboard.press('Shift+End')
+    await expect(count).toContainText(text.three)
+    await expect(point(page, 3 * BAR)).toBeFocused()
+    // Shift+Home goes to the first point: the range runs from the anchor (the second point) to it.
+    await page.keyboard.press('Shift+Home')
+    await expect(point(page, 0)).toBeFocused()
     await expect(count).toContainText(lang === 'en' ? '2 points selected' : '2 points sélectionnés')
     await page.keyboard.press('Shift+End')
     await expect(count).toContainText(text.three)
@@ -119,6 +131,8 @@ for (const lang of ['en', 'fr'] as const) {
     await page.keyboard.press('Control+a')
     await expect(count).toContainText(text.all)
     await expect(said).toHaveText(text.all)
+    // Not the clips: the one selected clip is still the only one.
+    await expect(count).not.toContainText(lang === 'en' ? /(^| · )2 selected/ : /(^| · )2 sélectionnés/)
     await page.keyboard.press('Delete')
     await expect(page.getByTestId('arr-lane').first()).toHaveAttribute('data-points', '0')
     await expect(said).toHaveText(lang === 'en' ? '4 points removed' : '4 points retirés')
