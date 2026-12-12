@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: write-section-in-six-eight
+expected_outcome: |
+  In French, without asking questions first: a production sheet for a 72-bar track at 88 bpm (A 4/4, B 6/8, A' 4/4, 24 bars
+  each) whose middle section is written in 6/8 with the notation's own meter option, not squeezed into 4/4: the B section
+  line carries `meter=6/8` on bars 25-48, the patterns of B carry `meter=6/8` with step counts per 6/8 bar, the sections after B
+  start at bar 49, and every position (windows, automation points) uses the project's bar numbers. `sheet_tool.py check`
+  passes and reports 72 bars, and the rendered MIDI file carries the time-signature changes.
