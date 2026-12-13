@@ -1341,9 +1341,13 @@
 
   /** A key while the mode is on: whether it was taken. The caller has checked `playsNote`. */
   function stepKeyDown(event: KeyboardEvent): boolean {
-    if (!ui.stepEntry || !edited || ui.typing !== 'notes' || recording) return false
+    if (!ui.stepEntry || !edited || ui.typing !== 'notes') return false
     const key = stepEntryKey(event)
     if (!key) return false
+    // A take records (#1192): no step is written, so the letters play (not taken) and the rest, lengthen and back keys do nothing (taken);
+    // the velocity and length keys only set what the next step will be, so they still work.
+    if (recording && key.kind === 'note') return false
+    if (recording && (key.kind === 'rest' || key.kind === 'lengthen' || key.kind === 'back')) return true
     if (key.kind === 'note') {
       writeStepNote(key.code, key.accent)
       return true
