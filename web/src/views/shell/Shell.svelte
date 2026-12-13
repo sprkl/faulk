@@ -50,7 +50,7 @@
   // `stores` is for tests; the page lets the shell create its own.
   let { stores = createStores(startView(), DEFAULT_PANEL) }: { stores?: Stores } = $props()
   // svelte-ignore state_referenced_locally
-  const { engine, ui, dispatcher, storage, keys, meters, project } = provideStores(stores)
+  const { engine, ui, dispatcher, storage, keys, meters, project, levelReadings } = provideStores(stores)
 
   const current = $derived(viewById(ui.view) ?? viewById(DEFAULT_VIEW)!)
 
@@ -417,6 +417,7 @@
     class="body"
     data-panel={ui.panel}
     data-browser={ui.browserOpen ? '' : undefined}
+    data-level={levelReadings.open && ui.view === 'mixer' ? '' : undefined}
     bind:clientHeight={bodyHeight}
     style:--panel-row={panelRow}
     style:--roll-min="{panelMin('piano-roll', ui.rollToolbarExtra)}px"
@@ -506,6 +507,10 @@
     grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 425px), 1.2fr));
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
+  /* The level panel floats over the bottom right: the Mixer leaves its width free so that the master strip stays in sight (#1186). */
+  .body[data-level] {
+    --fk-level-inset: calc(min(360px, 100vw - 2 * var(--fk-space-4)) + var(--fk-space-4));
+  }
   .body[data-browser] {
     grid-template-columns: 272px 296px minmax(0, 1fr);
     grid-template-areas:

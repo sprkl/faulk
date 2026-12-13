@@ -10,6 +10,8 @@
   import { useStores } from '../../lib/stores'
   import { isTextTarget, measureShortcut } from '../../lib/keyboard'
   import { formatDb, formatDelta, type LevelReading, type ReadingState } from '../../lib/measure/level-readings.svelte'
+  import { againstText, barsText, readingsText, stateText } from '../../lib/measure/readings-text'
+  import type { MessageKey } from '../../lib/i18n'
 
   const { ui, project, levelReadings: readings } = useStores()
   const t = ui.t
@@ -20,18 +22,32 @@
     untrack(() => readings.reset())
   })
 
-  const bars = (from: number, to: number) => (from === to ? t('measure.bar', { from }) : t('measure.bars', { from, to }))
-  const context = (r: ReadingState) =>
-    [
-      ...(r.soloed.length > 0 ? [t('measure.soloed', { names: r.soloed.join(', ') })] : []),
-      ...(r.muted.length > 0 ? [t('measure.muted', { names: r.muted.join(', ') })] : []),
-      ...(r.without.length > 0 ? [t('measure.withoutNames', { names: r.without.join(', ') })] : []),
-    ].join(' · ') || t('measure.all')
-  /** What a gap is compared with, named: the reference's state and bars. */
-  const against = (r: LevelReading) => (r.reference ? t('measure.vs', { state: context(r.reference), bars: bars(r.reference.fromBar, r.reference.toBar) }) : '')
+  const bars = (from: number, to: number) => barsText(t, from, to)
+  const context = (r: ReadingState) => stateText(t, r)
+  const against = (r: LevelReading) => againstText(t, r)
+
+  /** What the copy button last did, said in the live region until the next measure or copy. */
+  let copyNote = $state<MessageKey | { key: MessageKey; n: number } | null>(null)
+  async function copyReadings() {
+    const n = readings.readings.length
+    const text = readingsText(readings.readings, t)
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      copyNote = { key: 'measure.copied', n }
+    } catch {
+      copyNote = 'measure.copyFailed'
+    }
+  }
+  $effect(() => {
+    void readings.running
+    void readings.readings.length
+    untrack(() => (copyNote = null))
+  })
 
   /** What the live region says: the measure that runs, its failure, or the newest reading. */
   const said = $derived.by(() => {
+    if (copyNote && !readings.running) return typeof copyNote === 'string' ? t(copyNote) : t(copyNote.key, { n: copyNote.n })
     if (readings.running) return t('measure.running', { from: readings.running.fromBar, to: readings.running.toBar })
     if (readings.failure) return t(readings.failure)
     const last = readings.readings[0]
@@ -175,6 +191,9 @@
       {#if readings.running}
         <button onclick={() => readings.cancel()} data-testid="level-cancel">{t('measure.cancel')}</button>
       {:else}
+        <button disabled={readings.readings.length === 0} title={t('measure.copyHint')} onclick={() => void copyReadings()} data-testid="level-copy"
+          >{t('measure.copy')}</button
+        >
         <button disabled={readings.readings.length === 0} onclick={() => readings.clear()} data-testid="level-clear">{t('measure.clear')}</button>
         {#if again}
           <button
