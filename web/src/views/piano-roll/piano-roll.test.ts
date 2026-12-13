@@ -54,6 +54,10 @@ describe('the mode indicator beside the note counter (#899)', () => {
     expect(withClip((ui) => (ui.stepEntry = true), 'en', true, recording)).toMatch(/data-mode="take"[^>]*>Letters play: recording</)
     expect(withClip((ui) => (ui.stepEntry = true), 'fr', true, recording)).toContain('Les lettres jouent : prise en cours')
     expect(withClip(() => {}, 'en', true, recording)).toMatch(/data-mode="play"/)
+    // The take is not over until it is committed or dropped: the closing phase counts, idle does not.
+    const closing = (stores: ReturnType<typeof createStores>) => (stores.recorder.phase = 'closing')
+    expect(withClip((ui) => (ui.stepEntry = true), 'en', true, closing)).toMatch(/data-mode="take"/)
+    expect(withClip((ui) => (ui.stepEntry = true), 'en', true)).toMatch(/data-mode="write"/)
   })
 
   it('is translated', () => {

@@ -1055,8 +1055,8 @@
       layout,
     ),
   )
-  /** A take records, count-in included (#1192): step entry writes nothing then, the letters play. */
-  const recording = $derived(recorder.phase === 'recording')
+  /** A take records, count-in included, until it is committed or dropped (the engine's closing phase too, #1192): step entry writes nothing then, the letters play. */
+  const recording = $derived(recorder.phase !== 'idle')
   /** What the letters do now, shown beside the note counter (#899): write notes (step entry), play them, or nothing (musical typing off). */
   const lettersMode = $derived<'write' | 'take' | 'play' | 'mute' | 'off'>(
     ui.typing !== 'notes' ? 'off' : ui.stepEntry ? (recording ? 'take' : 'write') : engine.started ? 'play' : 'mute',
