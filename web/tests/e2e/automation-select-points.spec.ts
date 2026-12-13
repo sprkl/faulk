@@ -124,6 +124,13 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(said).toHaveText(text.shifted)
     await page.keyboard.press('Control+z')
     expect(await values(page)).toEqual(before)
+    // Shift+Down lowers all three by 3 dB.
+    await page.keyboard.press('Shift+ArrowDown')
+    const lowered = await values(page)
+    for (const i of [1, 2, 3]) expect(lowered[i]! - before[i]!).toBeCloseTo(-3, 1)
+    await expect(said).toHaveText(lang === 'en' ? '3 points lowered by 3 dB' : '3 points descendus de 3 dB')
+    await page.keyboard.press('Control+z')
+    expect(await values(page)).toEqual(before)
 
     // A typed value sets each selected point, one undo.
     await page.keyboard.press('Enter')

@@ -2246,7 +2246,7 @@
     return {
       initial,
       hint:
-        e.fresh || !axis.signed
+        e.fresh || !(axis.signed || axis.db)
           ? undefined
           : axis.db
             ? t(group.length > 1 ? 'automation.pointsHintDb' : 'automation.pointHintDb', { step: dbText(DB_STEP), big: dbText(DB_BIG_STEP) })
@@ -3715,24 +3715,29 @@
         ? db.changes.map((c) => ({ p: sel.find((q) => q.tick === c.tick)!, value: c.value }))
         : sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
-      const said =
-        db && sel.length > 1 && moved.length !== 1
-          ? moved.length === 0
-            ? t('automation.saidNoneShifted', { n: sel.length })
-            : [
-                t(action.direction === 1 ? 'automation.saidRaisedDb' : 'automation.saidLoweredDb', {
-                  n: moved.length,
-                  by: dbText(action.big ? DB_BIG_STEP : DB_STEP),
-                }),
-                ...(db.stopped > 0 ? [t('automation.saidStoppedAt', { n: db.stopped, bound: axis.format(db.bound ?? axis.clamp(axis.max)) })] : []),
-              ].join(', ')
-          : moved.length === 1
-            ? t('automation.saidSet', { value: axis.format(moved[0]!.value), at: atText(moved[0]!.p.tick) })
-            : sel.length > 1
-              ? moved.length === 0
+      const setOf = (m: (typeof moved)[number]) => t('automation.saidSet', { value: axis.format(m.value), at: atText(m.p.tick) })
+      const said = db
+        ? [
+            moved.length === 0
+              ? sel.length > 1
                 ? t('automation.saidNoneShifted', { n: sel.length })
-                : t('automation.saidShiftedPoints', { n: moved.length })
-              : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+                : t('automation.saidSet', { value: axis.format(point.value), at: atText(at) })
+              : moved.length === 1
+                ? setOf(moved[0]!)
+                : t(action.direction === 1 ? 'automation.saidRaisedDb' : 'automation.saidLoweredDb', {
+                    n: moved.length,
+                    by: dbText(action.big ? DB_BIG_STEP : DB_STEP),
+                  }),
+            // Every point that met a bound is named, whoever else moved (#1193).
+            ...(db.stopped > 0 ? [t('automation.saidStoppedAt', { n: db.stopped, bound: axis.format(db.bound ?? axis.clamp(axis.max)) })] : []),
+          ].join(', ')
+        : moved.length === 1
+          ? setOf(moved[0]!)
+          : sel.length > 1
+            ? moved.length === 0
+              ? t('automation.saidNoneShifted', { n: sel.length })
+              : t('automation.saidShiftedPoints', { n: moved.length })
+            : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
       if (moved.length === 0) return announce(said)
       if (
         run(
