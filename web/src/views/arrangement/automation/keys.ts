@@ -144,6 +144,36 @@ export function stepValue(axis: Axis, value: number, direction: 1 | -1, big: boo
   }
 }
 
+/** The shift of a decibel lane's arrow keys (#1193): 0.5 dB, 3 dB with Shift. */
+export const DB_STEP = 0.5
+export const DB_BIG_STEP = 3
+
+/** What `shiftInDb` makes of a selection: the points that moved, how many met a bound, and that bound. */
+export interface DbShift {
+  changes: { tick: number; value: number }[]
+  /** Points that reached a bound (moved to it, or already there). */
+  stopped: number
+  bound?: number
+}
+
+/**
+ * Every point of `points` shifted by the same number of decibels (#1193): the gaps between them are kept, and a point that
+ * meets a bound of the lane stops there on its own. Only for an axis in decibels (`axis.db`).
+ */
+export function shiftInDb(axis: Axis, points: readonly LanePoint[], direction: 1 | -1, big: boolean): DbShift {
+  const amount = direction * (big ? DB_BIG_STEP : DB_STEP)
+  const out: DbShift = { changes: [], stopped: 0 }
+  for (const p of points) {
+    const r = axis.shift(p.value, amount)
+    if (r.limit !== undefined) {
+      out.stopped++
+      out.bound = axis.clamp(r.limit)
+    }
+    if (r.value !== p.value) out.changes.push({ tick: p.tick, value: r.value })
+  }
+  return out
+}
+
 /** One end of a ramp: a tick and a value already on the axis (kept to the range and the step). */
 export interface RampEnd {
   tick: number
