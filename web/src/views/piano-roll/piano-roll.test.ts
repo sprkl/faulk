@@ -25,11 +25,17 @@ function body(project: ProjectView | null, lang: 'en' | 'fr' = 'en') {
 }
 
 describe('the mode indicator beside the note counter (#899)', () => {
-  const withClip = (mutate: (ui: ReturnType<typeof createStores>['ui']) => void, lang: 'en' | 'fr' = 'en', started = true) => {
+  const withClip = (
+    mutate: (ui: ReturnType<typeof createStores>['ui']) => void,
+    lang: 'en' | 'fr' = 'en',
+    started = true,
+    more?: (stores: ReturnType<typeof createStores>) => void,
+  ) => {
     const stores = createStores('arrangement', 'piano-roll')
     stores.ui.lang = lang
     stores.engine.started = started
     mutate(stores.ui)
+    more?.(stores)
     stores.project.show(view('midi', { c1: midiClip('A') }))
     return render(PianoRollView, { context: storesContext(stores) }).body
   }
@@ -41,6 +47,17 @@ describe('the mode indicator beside the note counter (#899)', () => {
     // Audio not started: the letters play nothing, and the roll does not say they play; step entry writes without it.
     expect(withClip(() => {}, 'en', false)).toMatch(/data-mode="mute"[^>]*>Audio off</)
     expect(withClip((ui) => (ui.stepEntry = true), 'en', false)).toMatch(/data-mode="write"/)
+  })
+
+  it('says the letters play while a take records, step entry armed (#1192)', () => {
+    const recording = (stores: ReturnType<typeof createStores>) => (stores.recorder.phase = 'recording')
+    expect(withClip((ui) => (ui.stepEntry = true), 'en', true, recording)).toMatch(/data-mode="take"[^>]*>Letters play: recording</)
+    expect(withClip((ui) => (ui.stepEntry = true), 'fr', true, recording)).toContain('Les lettres jouent : prise en cours')
+    expect(withClip(() => {}, 'en', true, recording)).toMatch(/data-mode="play"/)
+    // The take is not over until it is committed or dropped: the closing phase counts, idle does not.
+    const closing = (stores: ReturnType<typeof createStores>) => (stores.recorder.phase = 'closing')
+    expect(withClip((ui) => (ui.stepEntry = true), 'en', true, closing)).toMatch(/data-mode="take"/)
+    expect(withClip((ui) => (ui.stepEntry = true), 'en', true)).toMatch(/data-mode="write"/)
   })
 
   it('is translated', () => {

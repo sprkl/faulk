@@ -103,7 +103,7 @@ export class KeyboardPlayer {
     }
     // Musical typing off: the letters are no notes (the MIDI controller and the on-screen keys are not concerned).
     // Step entry writes notes with no engine started, so the octave keys must work then too (#882).
-    const writes = this.ui.stepEntry && this.ui.stepWriting
+    const writes = this.ui.stepEntry && this.ui.stepWriting && !this.ui.stepSuspended
     if ((!this.engine.started && !writes) || this.ui.typing !== 'notes') return
     const step = octaveStep(event.code)
     if (step !== 0) {
