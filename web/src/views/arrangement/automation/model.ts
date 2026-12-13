@@ -19,7 +19,7 @@ import {
 import { chainOf, type ChainEntry } from '../../../lib/project/chain'
 import { exactDbAt, gainAt, positionOf as faderPosition } from '../../../lib/project/fader'
 import { MAX_GAIN_DB, MIN_GAIN_DB, formatGain, formatPan } from '../../../lib/project/tracks'
-import { parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam, takesNegative } from '../../../lib/value-entry'
+import { baseUnit, parseGainEntry, parsePanEntry, parseParamEntry, parseQuantity, shiftParam, takesNegative } from '../../../lib/value-entry'
 
 /** A point of a lane, with its tick: what the editor works on. */
 export interface LanePoint {
@@ -115,6 +115,8 @@ export interface Axis {
    * always a value ("-9" is -9 dB); the shift is made with the arrow keys. On the others a signed number with no unit is a shift.
    */
   signed: boolean
+  /** The lane is in decibels (a volume, a gain): the arrow keys shift in dB (#1193), not by a share of the travel. */
+  db?: boolean
 }
 
 /** One option of a choice parameter: its value and its label in the language of the interface. */
@@ -171,11 +173,13 @@ function deviceAxis(descriptor: DeviceDescriptor, param: ParamDescriptor, labels
     },
     shift: (value, amount) => shiftParam(param, value, amount),
     signed: takesNegative(param),
+    ...(baseUnit(param) === 'dB' ? { db: true } : {}),
   }
 }
 
 const gainAxis = (): Axis => ({
   signed: true,
+  db: true,
   shift: (db, amount) => {
     const moved = db + amount
     const value = Math.round(Math.min(MAX_GAIN_DB, Math.max(MIN_GAIN_DB, moved)) * 100) / 100

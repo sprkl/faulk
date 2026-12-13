@@ -59,12 +59,12 @@ async function volumeLane(page: Page) {
 }
 
 const TEXT = {
-  en: { one: '1 point selected', three: '3 points selected', all: '4 points selected', shifted: '3 points moved by one step', removed: '3 points removed' },
+  en: { one: '1 point selected', three: '3 points selected', all: '4 points selected', shifted: '3 points raised by 0.5 dB', removed: '3 points removed' },
   fr: {
     one: '1 point sélectionné',
     three: '3 points sélectionnés',
     all: '4 points sélectionnés',
-    shifted: '3 points décalés d’un pas',
+    shifted: '3 points montés de 0,5 dB',
     removed: '3 points retirés',
   },
 } as const
@@ -117,8 +117,18 @@ for (const lang of ['en', 'fr'] as const) {
     await page.keyboard.press('ArrowUp')
     const after = await values(page)
     expect(after[0]).toBe(before[0])
-    for (const i of [1, 2, 3]) expect(after[i]).toBeGreaterThan(before[i]!)
+    // On a decibel lane every selected point moves by the same 0.5 dB; the selected points say so in their name.
+    for (const i of [1, 2, 3]) expect(after[i]! - before[i]!).toBeCloseTo(0.5, 1)
+    await expect(point(page, 2 * BAR)).toHaveAttribute('aria-label', lang === 'en' ? /, selected$/ : /, sélectionné$/)
+    await expect(point(page, 0)).not.toHaveAttribute('aria-label', /, (selected|sélectionné)$/)
     await expect(said).toHaveText(text.shifted)
+    await page.keyboard.press('Control+z')
+    expect(await values(page)).toEqual(before)
+    // Shift+Down lowers all three by 3 dB.
+    await page.keyboard.press('Shift+ArrowDown')
+    const lowered = await values(page)
+    for (const i of [1, 2, 3]) expect(lowered[i]! - before[i]!).toBeCloseTo(-3, 1)
+    await expect(said).toHaveText(lang === 'en' ? '3 points lowered by 3 dB' : '3 points descendus de 3 dB')
     await page.keyboard.press('Control+z')
     expect(await values(page)).toEqual(before)
 
