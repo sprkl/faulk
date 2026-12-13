@@ -171,6 +171,8 @@
   import RampDialog from './automation/RampDialog.svelte'
   import {
     CURVE_CODE,
+    DB_BIG_STEP,
+    DB_STEP,
     POINT_CODE,
     RAMP_CODE,
     entryIndex,
@@ -181,6 +183,7 @@
     rampPlan,
     rangeTicks,
     shapeAt,
+    shiftInDb,
     stepValue,
   } from './automation/keys'
   import { refusedValue } from './automation/hint'
@@ -2242,11 +2245,16 @@
     const example = axis.format(group[0]?.value ?? axis.clamp(axis.min))
     return {
       initial,
-      hint: e.fresh || !axis.signed ? undefined : t('automation.pointHint'),
+      hint:
+        e.fresh || !axis.signed
+          ? undefined
+          : axis.db
+            ? t(group.length > 1 ? 'automation.pointsHintDb' : 'automation.pointHintDb', { step: dbText(DB_STEP), big: dbText(DB_BIG_STEP) })
+            : t(group.length > 1 ? 'automation.pointsHint' : 'automation.pointHint'),
       label: group.length > 1 ? t('automation.pointsField', { n: group.length }) : t('automation.pointField'),
       howTo:
         axis.signed && !axis.options && !axis.steps && !e.fresh
-          ? t('automation.pointInvalidSigned', { example })
+          ? t(group.length > 1 ? 'automation.pointsInvalidSigned' : 'automation.pointInvalidSigned', { example })
           : refusedValue(axis, t, example, !e.fresh && !axis.signed),
     }
   })
@@ -3701,16 +3709,30 @@
     if (action.kind === 'value') {
       // On a point of the selection the step moves every selected point (#1088), one `points.update`, one undo.
       const sel = autoSel && autoSel.lane === lane && autoSel.points.some((p) => p.tick === at) ? autoSel.points : [point]
-      const moved = sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
+      // A decibel lane shifts every selected point by the same decibels, 0.5 or 3 with Shift (#1193).
+      const db = axis.db ? shiftInDb(axis, sel, action.direction, action.big) : null
+      const moved = db
+        ? db.changes.map((c) => ({ p: sel.find((q) => q.tick === c.tick)!, value: c.value }))
+        : sel.map((p) => ({ p, value: stepValue(axis, p.value, action.direction, action.big) })).filter((m) => m.value !== m.p.value)
       const value = stepValue(axis, point.value, action.direction, action.big)
       const said =
-        moved.length === 1
-          ? t('automation.saidSet', { value: axis.format(moved[0]!.value), at: atText(moved[0]!.p.tick) })
-          : sel.length > 1
-            ? moved.length === 0
-              ? t('automation.saidNoneShifted', { n: sel.length })
-              : t('automation.saidShiftedPoints', { n: moved.length })
-            : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
+        db && sel.length > 1 && moved.length !== 1
+          ? moved.length === 0
+            ? t('automation.saidNoneShifted', { n: sel.length })
+            : [
+                t(action.direction === 1 ? 'automation.saidRaisedDb' : 'automation.saidLoweredDb', {
+                  n: moved.length,
+                  by: dbText(action.big ? DB_BIG_STEP : DB_STEP),
+                }),
+                ...(db.stopped > 0 ? [t('automation.saidStoppedAt', { n: db.stopped, bound: axis.format(db.bound ?? axis.clamp(axis.max)) })] : []),
+              ].join(', ')
+          : moved.length === 1
+            ? t('automation.saidSet', { value: axis.format(moved[0]!.value), at: atText(moved[0]!.p.tick) })
+            : sel.length > 1
+              ? moved.length === 0
+                ? t('automation.saidNoneShifted', { n: sel.length })
+                : t('automation.saidShiftedPoints', { n: moved.length })
+              : t('automation.saidSet', { value: axis.format(value), at: atText(at) })
       if (moved.length === 0) return announce(said)
       if (
         run(
@@ -3752,6 +3774,8 @@
     void signature
     return new WeakMap<object, string[]>()
   })
+  /** A number of decibels as the page's language writes it (0.5, 0,5). */
+  const dbText = (n: number) => new Intl.NumberFormat(ui.lang).format(n)
   function pointLabel(info: LaneInfo, i: number): string {
     let labels = labelCache.get(info.lane)
     if (!labels) {
@@ -3800,7 +3824,7 @@
           left: tickToX(p.tick, shown) - POINT_CELL / 2,
           top: yOfPos(ref.info.axis.pos(p.value), geo) - POINT_CELL / 2,
           selected: selected.has(p.tick),
-          label: pointLabel(ref.info, i),
+          label: selected.has(p.tick) ? t('automation.pointSelectedName', { label: pointLabel(ref.info, i) }) : pointLabel(ref.info, i),
         }
       })
   }
