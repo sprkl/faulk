@@ -92,6 +92,11 @@ export class UiStore {
    * (`stepEntry` and not `stepWriting`) lets the letters play.
    */
   stepWriting = $state(false)
+  /**
+   * A take is recording, count-in included (#1192): step entry stays armed but writes nothing, so the letters play and the take
+   * records them, and the open clip is left as it is. Set by the roll (the one that writes), cleared when the take ends or the roll goes.
+   */
+  stepSuspended = $state(false)
 
   /** Height the user gave the bottom panel, per view (px): a preference of the page, kept in `localStorage`, not in the project. Missing: the layout's default. */
   panelHeights = $state<Partial<Record<PanelViewId, number>>>(parseHeights(read(HEIGHTS_KEY)))

@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { AutomationTarget, Shape, Track } from '../../../lib/generated/protocol'
-import { CURVE_CODE, POINT_CODE, RAMP_CODE, entryIndex, goIndex, laneKey, nextShape, pointKey, rampPlan, rangeTicks, shapeAt, stepValue } from './keys'
+import {
+  CURVE_CODE,
+  POINT_CODE,
+  RAMP_CODE,
+  entryIndex,
+  goIndex,
+  laneKey,
+  nextShape,
+  pointKey,
+  rampPlan,
+  rangeTicks,
+  shapeAt,
+  shiftInDb,
+  stepValue,
+} from './keys'
 import { PLAYING_KEYS } from '../../../lib/keyboard'
 import { axisOf, type Axis, type Labels, type LanePoint } from './model'
 
@@ -155,6 +169,36 @@ describe('a value moved by a step', () => {
     const coarse: Axis = { ...pan, pos: (v) => v / 4, at: (p) => Math.round(p * 4), clamp: (v) => Math.round(v) }
     expect(stepValue(coarse, 1, 1, false)).toBe(2)
     expect(stepValue(coarse, 4, 1, false)).toBe(4)
+  })
+})
+
+describe('points shifted in decibels (#1193)', () => {
+  const send = axis({ device: { device: 'D1', param: 'gain' } })
+  it('flags the volume and every decibel parameter, and no other lane', () => {
+    expect(volume.db).toBe(true)
+    expect(pan.db).toBeFalsy()
+  })
+  it('shifts every point by the same 0.5 dB, 3 dB with Shift, keeping the gaps', () => {
+    const r = shiftInDb(volume, pts([0, -12], [10, -6], [20, -3]), 1, false)
+    expect(r.changes.map((c) => c.value)).toEqual([-11.5, -5.5, -2.5])
+    expect(r.stopped).toBe(0)
+    expect(shiftInDb(volume, pts([0, -12], [10, -6]), -1, true).changes.map((c) => c.value)).toEqual([-15, -9])
+  })
+  it('stops a point at the bound and counts it, the others keep moving', () => {
+    const r = shiftInDb(volume, pts([0, 5.8], [10, 0]), 1, false)
+    expect(r.changes.map((c) => c.value)).toEqual([6, 0.5])
+    expect(r.stopped).toBe(1)
+    expect(r.bound).toBe(6)
+    const none = shiftInDb(volume, pts([0, 6], [10, 6]), 1, false)
+    expect(none.changes).toEqual([])
+    expect(none.stopped).toBe(2)
+  })
+  it('shifts a linear gain parameter in decibels too', () => {
+    expect(send.db).toBe(true)
+    const r = shiftInDb(send, pts([0, 0.5]), 1, true)
+    expect(r.changes[0]!.value).toBeCloseTo(0.5 * Math.pow(10, 3 / 20), 2)
+    // Capped at the parameter's top (1), and said stopped.
+    expect(shiftInDb(send, pts([0, 0.9]), 1, true)).toMatchObject({ changes: [{ value: 1 }], stopped: 1 })
   })
 })
 

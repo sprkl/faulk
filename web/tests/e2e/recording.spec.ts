@@ -560,3 +560,58 @@ test('quantize on input puts the notes of a take on the grid at the end of the t
   await run(page, { type: 'history.undo' })
   expect(errors).toEqual([])
 })
+
+// #1192: step entry stays armed from clip to clip, so a take played on the computer keyboard used to write its letters into the open
+// clip too. A take (count-in included) suspends it: the letters play and are recorded, the open clip keeps its notes.
+test('step entry armed with a clip open: a take of two notes leaves the open clip unchanged', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await arm(page, /^Arm .+ to record$/)
+  if (Object.keys((await view(page)).project.scenes).length < 2) {
+    await run(page, { type: 'scene.create' })
+    await run(page, { type: 'scene.create' })
+  }
+  await page.getByTestId('nav-grid').click()
+  await page.getByTestId('panel-piano-roll').click()
+  await page.getByTestId('roll-create-clip').click()
+  const roll = page.getByTestId('piano-roll')
+  await page.getByTestId('roll-step-entry').click()
+  await expect(page.getByTestId('roll-letters')).toHaveAttribute('data-mode', 'write')
+  await page.keyboard.press('KeyA')
+  await page.keyboard.press('KeyS')
+  await expect(roll).toHaveAttribute('data-note-count', '2')
+  const v0 = await view(page)
+  const track = synth(v0)
+  const clipsBefore = clips(v0, track).length
+
+  const cell = page.getByTestId('cell').and(page.locator('[data-si="1"][data-ti="0"]'))
+  await cell.click()
+  await expect(cell).toHaveAttribute('data-state', 'empty')
+  await record(page).click()
+  await expect(feedback(page)).toHaveAttribute('data-transport', 'recording')
+  await expect(page.getByTestId('roll-letters')).toHaveAttribute('data-mode', 'take')
+  await page.waitForTimeout(300)
+  await play(page, 'KeyD')
+  await play(page, 'KeyF')
+  // With the focus in the roll, where these keys would rest, lengthen and remove the last step if step entry still wrote.
+  const cursor = page.getByTestId('roll-cursor')
+  const tick = await cursor.getAttribute('data-tick')
+  await cursor.focus()
+  await page.keyboard.press('Period')
+  await page.keyboard.press('Comma')
+  await page.keyboard.press('Backspace')
+  await expect(cursor).toHaveAttribute('data-tick', tick!)
+  await expect(roll).toHaveAttribute('data-note-count', '2')
+  await record(page).click()
+  await expect.poll(async () => clips(await view(page), track).length).toBe(clipsBefore + 1)
+  const v1 = await view(page)
+  const [clipId] = clips(v1, track).find(([id]) => !v0.project.tracks[track]!.clips[id])!
+  expect(notesOf(v1, track, clipId).map((n) => n.pitch)).toEqual([64, 65])
+  // The clip open in the roll still has its two notes, and the mode is back.
+  await expect(roll).toHaveAttribute('data-note-count', '2')
+  const opened = clips(v1, track).find(([id]) => id !== clipId && v0.project.tracks[track]!.clips[id])!
+  expect(notesOf(v1, track, opened[0]).map((n) => n.pitch)).toEqual([60, 62])
+  await expect(page.getByTestId('roll-letters')).toHaveAttribute('data-mode', 'write')
+  await page.getByTestId('transport-stop').click()
+  expect(errors).toEqual([])
+})

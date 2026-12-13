@@ -68,7 +68,7 @@ const TEXT = {
     limited: 'Limited to 6.0 dB',
     set: 'Point set to −4.5 dB',
     setMany: '4 points set to',
-    hint: '↑ and ↓ shift the point, Shift for a big step',
+    hint: '↑ and ↓ shift the point by 0.5 dB, Shift for 3 dB',
     fine: '-4.5',
   },
   fr: {
@@ -78,7 +78,7 @@ const TEXT = {
     limited: 'Limité à 6.0 dB',
     set: 'Point mis à −4.5 dB',
     setMany: '4 points mis à',
-    hint: '↑ et ↓ décalent le point, Maj pour un grand pas',
+    hint: '↑ et ↓ décalent le point de 0,5 dB, Maj pour 3 dB',
     fine: '-4,5',
   },
 } as const
