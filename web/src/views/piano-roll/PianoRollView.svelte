@@ -1055,8 +1055,12 @@
       layout,
     ),
   )
+  /** A take records, count-in included (#1192): step entry writes nothing then, the letters play. */
+  const recording = $derived(recorder.phase === 'recording')
   /** What the letters do now, shown beside the note counter (#899): write notes (step entry), play them, or nothing (musical typing off). */
-  const lettersMode = $derived<'write' | 'play' | 'mute' | 'off'>(ui.typing !== 'notes' ? 'off' : ui.stepEntry ? 'write' : engine.started ? 'play' : 'mute')
+  const lettersMode = $derived<'write' | 'take' | 'play' | 'mute' | 'off'>(
+    ui.typing !== 'notes' ? 'off' : ui.stepEntry ? (recording ? 'take' : 'write') : engine.started ? 'play' : 'mute',
+  )
   const cursorText = $derived.by(() => {
     return t('pianoRoll.cursorItem', { pitch: nameOf(cursorPos.pitch), ...barBeat(cursorPos.tick, signature) })
   })
@@ -1079,6 +1083,19 @@
       } else if (!was) ui.announceHistory(t('pianoRoll.saidStepResumed'))
     })
   })
+  // A take starts or ends (#1192): step entry steps aside for it and comes back as it was (its cursor and steps stay). A chord being
+  // written is finished first, so no letter stays held across the change.
+  $effect(() => {
+    const suspend = recording && !!edited
+    untrack(() => {
+      if (ui.stepSuspended === suspend) return
+      endChord()
+      release()
+      ui.stepSuspended = suspend
+      if (ui.stepEntry) announce(t(suspend ? 'pianoRoll.saidStepTake' : 'pianoRoll.saidStepTakeDone'))
+    })
+  })
+  $effect(() => () => untrack(() => (ui.stepSuspended = false)))
   // Step entry ended from outside the roll (Escape, musical typing off): its bookkeeping goes with it.
   $effect(() => {
     if (!ui.stepEntry) untrack(resetEntry)
@@ -1324,7 +1341,7 @@
 
   /** A key while the mode is on: whether it was taken. The caller has checked `playsNote`. */
   function stepKeyDown(event: KeyboardEvent): boolean {
-    if (!ui.stepEntry || !edited || ui.typing !== 'notes') return false
+    if (!ui.stepEntry || !edited || ui.typing !== 'notes' || recording) return false
     const key = stepEntryKey(event)
     if (!key) return false
     if (key.kind === 'note') {
@@ -1344,6 +1361,22 @@
   /** Backspace ahead of the stage's own (it would remove the selection): in the mode, with a step written, it removes that step. */
   function onRollKeyCapture(event: KeyboardEvent) {
     // The velocity and length keys go before the grid's zoom, which reads the character ("+" is on the key of "]" on a German layout) (#1097).
+    // A take records (#1192): the mode's keys write nothing, and Backspace does not fall through to removing the selection.
+    if (
+      recording &&
+      ui.stepEntry &&
+      edited &&
+      ui.typing === 'notes' &&
+      stepEntryKey(event)?.kind === 'back' &&
+      !event.ctrlKey &&
+      !event.metaKey &&
+      !event.altKey &&
+      !isTextTarget(event.target)
+    ) {
+      event.preventDefault()
+      event.stopPropagation()
+      return
+    }
     if (ui.stepEntry && edited && !isTextTarget(event.target) && beforeZoom(event) && playsNote(event) && stepKeyDown(event)) {
       event.preventDefault()
       event.stopPropagation()

@@ -90,6 +90,24 @@ describe('the computer keyboard played from the shell (#361)', () => {
     expect(sent).toEqual([])
   })
 
+  it('plays the letters while a take records, step entry armed and a clip open, and writes again after (#1192)', () => {
+    const { keys, sent, ui } = setup()
+    ui.stepEntry = true
+    ui.stepWriting = true
+    ui.stepSuspended = true
+    keys.keyDown(key('KeyA'))
+    keys.keyUp(key('KeyA'))
+    expect(sent).toEqual([
+      { type: 'live.input_note_on', note: 60, velocity: 100 },
+      { type: 'live.input_note_off', note: 60 },
+    ])
+    expect(ui.stepEntry).toBe(true)
+    sent.length = 0
+    ui.stepSuspended = false
+    keys.keyDown(key('KeyS'))
+    expect(sent).toEqual([])
+  })
+
   it('does not need the audio to write, but needs it to play while armed with no clip (#916)', () => {
     const { keys, sent, ui } = setup({ started: false })
     ui.stepEntry = true

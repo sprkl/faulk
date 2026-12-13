@@ -173,10 +173,15 @@ export const pianoRoll = defineFeature(
     'pianoRoll.armedIdleMute':
       'Step entry is on, but the audio is not started: the letters play nothing until it is, and write once a clip opens (Alt+E or Escape to stop).',
     'pianoRoll.letters.write': 'Letters write',
+    'pianoRoll.letters.take': 'Letters play: recording',
     'pianoRoll.letters.play': 'Letters play',
     'pianoRoll.letters.mute': 'Audio off',
     'pianoRoll.letters.off': 'Letters off',
     'pianoRoll.lettersHint.write': 'Step entry is on: the letters write notes at the cursor (Alt+E to stop)',
+    'pianoRoll.lettersHint.take':
+      'A take is recording: the letters play and are recorded, and write nothing into the open clip. Step entry comes back when the take ends',
+    'pianoRoll.saidStepTake': 'Recording: the letters play notes and write nothing into the clip.',
+    'pianoRoll.saidStepTakeDone': 'Recording ended: step entry writes notes again.',
     'pianoRoll.lettersHint.play': 'The letters play notes (Alt+E starts step entry)',
     'pianoRoll.lettersHint.mute': 'The audio is not started: the letters play nothing (Alt+E still writes notes)',
     'pianoRoll.lettersHint.off': 'Musical typing is off: the letters play nothing',
@@ -426,10 +431,15 @@ export const pianoRoll = defineFeature(
     'pianoRoll.armedIdleMute':
       'Saisie pas à pas activée, mais l’audio n’est pas démarré : les lettres ne jouent rien tant qu’il ne l’est pas, et écrivent dès qu’un clip s’ouvre (Alt+E ou Échap pour l’arrêter).',
     'pianoRoll.letters.write': 'Les lettres écrivent',
+    'pianoRoll.letters.take': 'Les lettres jouent : prise en cours',
     'pianoRoll.letters.play': 'Les lettres jouent',
     'pianoRoll.letters.mute': 'Audio coupé',
     'pianoRoll.letters.off': 'Lettres coupées',
     'pianoRoll.lettersHint.write': 'Saisie pas à pas active : les lettres écrivent des notes au curseur (Alt+E pour l’arrêter)',
+    'pianoRoll.lettersHint.take':
+      'Une prise est en cours : les lettres jouent et s’enregistrent, sans rien écrire dans le clip ouvert. La saisie pas à pas revient à la fin de la prise',
+    'pianoRoll.saidStepTake': 'Enregistrement : les lettres jouent des notes et n’écrivent rien dans le clip.',
+    'pianoRoll.saidStepTakeDone': 'Enregistrement terminé : la saisie pas à pas écrit de nouveau des notes.',
     'pianoRoll.lettersHint.play': 'Les lettres jouent des notes (Alt+E lance la saisie pas à pas)',
     'pianoRoll.lettersHint.mute': 'L’audio n’est pas démarré : les lettres ne jouent rien (Alt+E écrit quand même des notes)',
     'pianoRoll.lettersHint.off': 'La saisie musicale est coupée : les lettres ne jouent rien',
