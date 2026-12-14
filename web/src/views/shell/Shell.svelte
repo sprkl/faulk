@@ -508,8 +508,8 @@
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
   /* The level panel floats over the bottom right: every view leaves its width free (#1186, #1191), so nothing of the view is under it.
-     The inset is padding on the body, outside the main area, so the area still fits its box exactly (#1178). Below 760px it overlays. */
-  @media (min-width: 761px) {
+     The inset is padding on the body, outside the main area, so the area still fits its box exactly (#1178). Below 760px (the one-column layout) it overlays, as it always did. */
+  @media (width > 760px) {
     .body[data-level] {
       padding-right: calc(min(360px, 100vw - 2 * var(--fk-space-4)) + var(--fk-space-4));
     }
