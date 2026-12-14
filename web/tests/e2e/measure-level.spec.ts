@@ -313,3 +313,61 @@ for (const lang of ['en', 'fr'] as const) {
     expect(errors).toEqual([])
   })
 }
+
+// #1191: the panel floats over the bottom right, and every view leaves its width free: the arrangement's right edge and the piano roll's
+// toolbar (with the step entry's "letters" witness) are not under it, and the main area does not overflow (#1178).
+test('every view leaves the level panel its width: arrangement, piano roll; below 761 px it overlays', async ({ page }) => {
+  const { errors } = watch(page)
+  await twoTrackSong(page)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  const panelX = async () => (await page.getByTestId('level-panel').boundingBox())!.x
+  const overflow = () =>
+    page.evaluate(() => {
+      const m = document.querySelector('main.main') as HTMLElement
+      return [m.scrollWidth - m.clientWidth, m.scrollHeight - m.clientHeight]
+    })
+  const stageBox = (await stage(page).boundingBox())!
+  expect(stageBox.x + stageBox.width).toBeLessThanOrEqual(await panelX())
+  expect(await overflow()).toEqual([0, 0])
+  // The piano roll with the step entry on: its witness is left of the panel.
+  await page.getByTestId('panel-piano-roll').click()
+  await expect(page.getByTestId('piano-roll')).toBeVisible()
+  const step = page.getByTestId('roll-step-entry')
+  if ((await step.getAttribute('aria-pressed')) !== 'true') await step.click()
+  const letters = (await page.getByTestId('roll-letters').boundingBox())!
+  expect(letters.x + letters.width).toBeLessThanOrEqual(await panelX())
+  const bottom = (await page.getByTestId('bottom-panel').boundingBox())!
+  expect(bottom.x + bottom.width).toBeLessThanOrEqual(await panelX())
+  expect(await overflow()).toEqual([0, 0])
+  // Every other view: the main area and the bottom panel end at the panel's left edge.
+  for (const id of ['clips', 'devices', 'history', 'keyboard']) {
+    await page.getByTestId(`panel-${id}`).click()
+    const box = (await page.getByTestId('bottom-panel').boundingBox())!
+    expect(box.x + box.width, id).toBeLessThanOrEqual(await panelX())
+  }
+  await page.getByTestId('nav-grid').click()
+  const mainBox = (await page.locator('main.main').boundingBox())!
+  expect(mainBox.x + mainBox.width).toBeLessThanOrEqual(await panelX())
+  expect(await overflow()).toEqual([0, 0])
+  await page.getByTestId('nav-arrangement').click()
+  // Closed: the width comes back.
+  await page.getByTestId('level-close').click()
+  const freed = (await page.getByTestId('bottom-panel').boundingBox())!
+  expect(freed.width).toBeGreaterThan(bottom.width)
+  // From 761 px up the main area still ends at the panel; at 760 px (one column) the panel overlays and nothing is reserved.
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(page.getByTestId('level-panel')).toBeVisible()
+  for (const width of [1000, 761]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByTestId('level-panel')).toBeVisible()
+    const box = (await page.locator('main.main').boundingBox())!
+    expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(await panelX())
+    expect(await overflow(), `${width}px`).toEqual([0, 0])
+  }
+  await page.setViewportSize({ width: 760, height: 900 })
+  await expect(page.getByTestId('level-panel')).toBeVisible()
+  const narrow = (await page.locator('main.main').boundingBox())!
+  expect(narrow.width).toBeGreaterThan(700)
+  expect(errors).toEqual([])
+})

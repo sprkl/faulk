@@ -82,7 +82,6 @@
     height: 100%;
     min-height: 0;
     padding: var(--fk-space-3);
-    padding-right: calc(var(--fk-space-3) + var(--fk-level-inset, 0px));
     overflow: hidden;
   }
   .strips {
