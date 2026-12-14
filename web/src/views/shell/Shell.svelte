@@ -417,7 +417,7 @@
     class="body"
     data-panel={ui.panel}
     data-browser={ui.browserOpen ? '' : undefined}
-    data-level={levelReadings.open && ui.view === 'mixer' ? '' : undefined}
+    data-level={levelReadings.open ? '' : undefined}
     bind:clientHeight={bodyHeight}
     style:--panel-row={panelRow}
     style:--roll-min="{panelMin('piano-roll', ui.rollToolbarExtra)}px"
@@ -507,9 +507,12 @@
     grid-template-rows: minmax(0, 1fr) var(--panel-row, minmax(var(--roll-min, 425px), 1.2fr));
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
-  /* The level panel floats over the bottom right: the Mixer leaves its width free so that the master strip stays in sight (#1186). */
-  .body[data-level] {
-    --fk-level-inset: calc(min(360px, 100vw - 2 * var(--fk-space-4)) + var(--fk-space-4));
+  /* The level panel floats over the bottom right: every view leaves its width free (#1186, #1191), so nothing of the view is under it.
+     The inset is padding on the body, outside the main area, so the area still fits its box exactly (#1178). Below 760px it overlays. */
+  @media (min-width: 761px) {
+    .body[data-level] {
+      padding-right: calc(min(360px, 100vw - 2 * var(--fk-space-4)) + var(--fk-space-4));
+    }
   }
   .body[data-browser] {
     grid-template-columns: 272px 296px minmax(0, 1fr);
