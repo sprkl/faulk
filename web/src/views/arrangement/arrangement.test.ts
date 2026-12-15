@@ -188,6 +188,10 @@ describe('audio blocks (AU-6)', () => {
     expect(audioLastPassCut(at(853335))).toBe(false)
     expect(audioPassCount(at(853334 + 1000))).toBe(3)
     expect(audioLastPassCut(at(853334 + 1000))).toBe(true)
+    // A short loop placed many times keeps its real remainder: 300 passes of 200 frames and 150 more is a cut pass.
+    const short = { ...base, offset: 0, looping: { start: 0, end: 200 }, frames: 200 * 300 + 150 }
+    expect(audioPassCount(short)).toBe(301)
+    expect(audioLastPassCut(short)).toBe(true)
   })
 
   it('stops an edge at the clip: the end at its last frame, the start at its first', () => {

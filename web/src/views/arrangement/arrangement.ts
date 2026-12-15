@@ -210,7 +210,8 @@ function loopRun(audio: AudioPart): { first: number; span: number; whole: number
   const left = audio.frames - first
   let whole = Math.floor(left / span)
   let rest = left - whole * span
-  const slack = whole + 2
+  // The slack stays a small part of the loop, so that a short loop is never taken for a whole one.
+  const slack = Math.min(whole + 2, span >> 3)
   if (rest <= slack) rest = 0
   else if (span - rest <= slack) {
     whole += 1
