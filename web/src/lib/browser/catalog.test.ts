@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { PresetEntry } from '../generated/protocol'
 import { DEVICES } from '../generated/protocol'
 import type { DeviceDescriptor } from '../devices'
-import { buildCatalog, filterCatalog, normalize, rowsOf, type BrowserGroup } from './catalog'
+import { buildCatalog, filterCatalog, firstMatch, normalize, rowsOf, type BrowserGroup } from './catalog'
 
 const entry = (kind: string, name: string, location: 'factory' | 'project' | 'library' = 'factory', over: Partial<PresetEntry> = {}): PresetEntry => ({
   preset: { location, id: `${kind}/${name}` },
@@ -87,6 +87,25 @@ describe('the search', () => {
     const groups = filterCatalog(catalog(), 'hall')
     expect(groups.map((g) => g.category)).toEqual(['effect'])
     expect(groups[0]!.devices.map((d) => [d.name, d.presets.map((p) => p.name)])).toEqual([['Reverb', ['Large Hall']]])
+  })
+
+  it('starts on the first preset found, not on its device, when only the preset name matches (#1204)', () => {
+    const rows = rowsOf(filterCatalog(catalog(), 'large hall'))
+    // The device row stays to place the preset, marked as context; the first row that matches is the preset.
+    expect(rows.map((r) => [r.item.preset?.name ?? null, r.context])).toEqual([
+      [null, true],
+      ['Large Hall', false],
+    ])
+    expect(firstMatch(rows)!.item.preset!.name).toBe('Large Hall')
+    expect(rows.filter((r) => !r.context)).toHaveLength(1)
+  })
+
+  it('keeps the device first when its own name matches (#1204)', () => {
+    const rows = rowsOf(filterCatalog(catalog(), 'rev'))
+    expect(rows[0]).toMatchObject({ id: 'faulk.reverb', context: false })
+    expect(firstMatch(rows)!.item.preset).toBeNull()
+    // No query: every device row is a match.
+    expect(rowsOf(catalog()).every((r) => r.item.preset || !r.context)).toBe(true)
   })
 
   it('ignores accents on both sides', () => {

@@ -8,7 +8,7 @@
    * command (`lib/browser/drop.ts`); nothing here writes the project. A device added to the registry is listed with
    * no change here.
    */
-  import { buildCatalog, filterCatalog, rowsOf, type BrowserGroup, type BrowserItem } from '../../lib/browser/catalog'
+  import { buildCatalog, filterCatalog, firstMatch, rowsOf, type BrowserGroup, type BrowserItem } from '../../lib/browser/catalog'
   import { endDrag, startDrag } from '../../lib/browser/dnd'
   import { putItem } from '../../lib/browser/put'
   import { useStores } from '../../lib/stores'
@@ -32,7 +32,9 @@
   })
   const shown = $derived(filterCatalog(catalog, query))
   const rows = $derived(rowsOf(shown))
-  const active = $derived(rows.find((row) => row.id === highlighted) ?? rows[0] ?? null)
+  const active = $derived(rows.find((row) => row.id === highlighted) ?? firstMatch(rows))
+  /** What the search found: the header of a device listed only to place its presets is not counted (#1204). */
+  const found = $derived(rows.filter((row) => !row.context).length)
   const searching = $derived(query.trim() !== '')
 
   const domId = (id: string) => `fk-browse-${id.replace(/[^A-Za-z0-9_-]/g, '_')}`
@@ -113,13 +115,13 @@
       <button type="button" class="clear" aria-label={t('browser.clear')} title={t('browser.clear')} data-testid="browser-clear" onclick={clear}>×</button>
     {/if}
   </div>
-  <p class="status" role="status" data-testid="browser-results" data-n={rows.length}>
+  <p class="status" role="status" data-testid="browser-results" data-n={found}>
     {#if !searching}
       {t('browser.hint')}
-    {:else if rows.length === 0}
+    {:else if found === 0}
       {t('browser.noResult', { q: query.trim() })}
     {:else}
-      {t('browser.results', { n: rows.length })}
+      {t('browser.results', { n: found })}
     {/if}
   </p>
   <div id="fk-browser-list" class="list" role="listbox" aria-label={t('browser.list')} data-testid="browser-list">

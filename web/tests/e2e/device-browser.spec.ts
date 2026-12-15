@@ -134,6 +134,16 @@ for (const lang of ['en', 'fr'] as const) {
     // One undo takes the insertion and its preset back together.
     await page.getByTestId('track-list').getByRole('button', { name: x.undo }).click()
     await expect(page.getByTestId('device-card')).toHaveCount(2)
+    // A preset searched by its name alone: the list says one result, and Enter inserts that preset, not its bare device (#1204).
+    await search.fill('large hall')
+    await expect(panel.getByTestId('browser-results')).toHaveAttribute('data-n', '1')
+    await expect(panel.getByTestId('browse-preset')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('device-card')).toHaveCount(3)
+    await expect(page.getByTestId('preset-name').nth(2)).toHaveAttribute('data-location', 'factory')
+    await expect(page.getByTestId('preset-name').nth(2)).not.toHaveText(/^(No preset|Aucun preset)$/)
+    await page.getByTestId('track-list').getByRole('button', { name: x.undo }).click()
+    await expect(page.getByTestId('device-card')).toHaveCount(2)
     await search.fill('')
 
     // A drag onto the chain puts the effect at the dropped place: dropped on the first half of the Reverb's card, before it.
