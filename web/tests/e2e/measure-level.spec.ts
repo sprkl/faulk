@@ -355,19 +355,68 @@ test('every view leaves the level panel its width: arrangement, piano roll; belo
   await page.getByTestId('level-close').click()
   const freed = (await page.getByTestId('bottom-panel').boundingBox())!
   expect(freed.width).toBeGreaterThan(bottom.width)
-  // From 761 px up the main area still ends at the panel; at 760 px (one column) the panel overlays and nothing is reserved.
+  // At 760 px (one column) the panel overlays and nothing is reserved (the 480 px rule is the next test).
   await page.keyboard.press('Alt+Shift+KeyM')
   await expect(page.getByTestId('level-panel')).toBeVisible()
-  for (const width of [1000, 761]) {
-    await page.setViewportSize({ width, height: 900 })
-    await expect(page.getByTestId('level-panel')).toBeVisible()
-    const box = (await page.locator('main.main').boundingBox())!
-    expect(box.x + box.width, `${width}px`).toBeLessThanOrEqual(await panelX())
-    expect(await overflow(), `${width}px`).toEqual([0, 0])
-  }
   await page.setViewportSize({ width: 760, height: 900 })
   await expect(page.getByTestId('level-panel')).toBeVisible()
   const narrow = (await page.locator('main.main').boundingBox())!
   expect(narrow.width).toBeGreaterThan(700)
+  expect(errors).toEqual([])
+})
+
+// #1201: the panel reserves its width only while the main area keeps at least 480 px; otherwise it overlays. The room is the real one (track list and
+// device browser included) and is computed again when the window resizes and when the browser opens or closes. No scrollbar loop (#1178).
+test('the level panel reserves its width only while the main area keeps 480 px, else it overlays', async ({ page }) => {
+  const { errors } = watch(page)
+  await twoTrackSong(page)
+  await page.keyboard.press('Alt+Shift+KeyM')
+  await expect(readings(page)).toHaveCount(1, { timeout: 30_000 })
+  const main = page.locator('main.main')
+  const mainWidth = async () => (await main.boundingBox())!.width
+  const panelX = async () => (await page.getByTestId('level-panel').boundingBox())!.x
+  const overflow = () =>
+    page.evaluate(() => {
+      const m = document.querySelector('main.main') as HTMLElement
+      return [m.scrollWidth - m.clientWidth, m.scrollHeight - m.clientHeight]
+    })
+  const reserved = () => page.locator('main.main').locator('xpath=..').getAttribute('data-level')
+  const toggle = page.getByTestId('browser-toggle')
+  const endsBeforePanel = async (label: string) => {
+    const box = (await main.boundingBox())!
+    expect(box.x + box.width, label).toBeLessThanOrEqual(await panelX())
+  }
+  // 1440 px, browser closed, then open (496 px left beside the panel): both keep 480 px, so the panel reserves its width.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  await endsBeforePanel('1440 closed')
+  await toggle.click()
+  await expect(page.getByTestId('browser-panel')).toBeVisible()
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  await endsBeforePanel('1440 open')
+  expect(await overflow()).toEqual([0, 0])
+  // 1300 px with the browser open would leave 356 px: the panel overlays and the area keeps its width. Closing the browser reserves again.
+  await page.setViewportSize({ width: 1300, height: 900 })
+  await expect.poll(reserved).toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  expect(await overflow()).toEqual([0, 0])
+  await toggle.click()
+  await expect(page.getByTestId('browser-panel')).toHaveCount(0)
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  await endsBeforePanel('1300 closed')
+  // 1000 and 761 px: 352 and 113 px would be left, so the panel overlays and nothing overflows.
+  for (const width of [1000, 761]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect.poll(reserved, `${width}px`).toBeNull()
+    expect(await overflow(), `${width}px`).toEqual([0, 0])
+    await expect(page.getByTestId('level-panel')).toBeVisible()
+  }
+  // Widening brings the reservation back.
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
   expect(errors).toEqual([])
 })
