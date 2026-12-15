@@ -141,7 +141,7 @@ for (const lang of ['en', 'fr'] as const) {
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('device-card')).toHaveCount(3)
     await expect(page.getByTestId('preset-name').nth(2)).toHaveAttribute('data-location', 'factory')
-    await expect(page.getByTestId('preset-name').nth(2)).not.toHaveText(/^(No preset|Aucun preset)$/)
+    await expect(page.getByTestId('preset-name').nth(2)).toContainText('Large Hall')
     await page.getByTestId('track-list').getByRole('button', { name: x.undo }).click()
     await expect(page.getByTestId('device-card')).toHaveCount(2)
     await search.fill('')
