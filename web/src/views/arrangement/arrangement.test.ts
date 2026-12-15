@@ -175,6 +175,25 @@ describe('audio blocks (AU-6)', () => {
     expect(audioLastPassCut(looped!.audio!)).toBe(false)
   })
 
+  it('counts whole loop passes when the loop is not a whole number of frames (#1205)', () => {
+    // 108 bpm at 48 kHz: four bars last 426 666.67 frames, the loop is typed as 426 667 and eight bars place 853 333 frames.
+    const base = { ...blocksOf([audioEntry({ start: 0, end: 426667 })], 108)[0]!.audio!, clipFrames: 614400 }
+    const at = (frames: number) => ({ ...base, offset: 0, frames })
+    expect(audioPassCount(at(853333))).toBe(2)
+    expect(audioLastPassCut(at(853333))).toBe(false)
+    expect(audioPassCount(at(1280000))).toBe(3)
+    expect(audioLastPassCut(at(1280000))).toBe(false)
+    // A drift of a frame the other way is still whole passes; a real remainder is still a cut pass.
+    expect(audioPassCount(at(853335))).toBe(2)
+    expect(audioLastPassCut(at(853335))).toBe(false)
+    expect(audioPassCount(at(853334 + 1000))).toBe(3)
+    expect(audioLastPassCut(at(853334 + 1000))).toBe(true)
+    // A short loop placed many times keeps its real remainder: 300 passes of 200 frames and 150 more is a cut pass.
+    const short = { ...base, offset: 0, looping: { start: 0, end: 200 }, frames: 200 * 300 + 150 }
+    expect(audioPassCount(short)).toBe(301)
+    expect(audioLastPassCut(short)).toBe(true)
+  })
+
   it('stops an edge at the clip: the end at its last frame, the start at its first', () => {
     const [b] = blocksOf([audioEntry()], 120)
     expect(resizeTo(b!, 'end', 100_000, null)).toBe(3840 + (1920 - 480))

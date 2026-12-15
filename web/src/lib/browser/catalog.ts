@@ -26,6 +26,8 @@ export interface BrowserDevice {
   name: string
   category: Category
   presets: BrowserPreset[]
+  /** Set by the search when only some of its presets matched: the device is listed to place them, not found itself (#1204). */
+  context?: true
 }
 
 export interface BrowserGroup {
@@ -94,7 +96,7 @@ export function filterCatalog(groups: readonly BrowserGroup[], query: string): B
         const text = `${deviceName} ${normalize(preset.name)}`
         return words.every((word) => text.includes(word))
       })
-      if (presets.length > 0) devices.push({ ...device, presets })
+      if (presets.length > 0) devices.push({ ...device, presets, context: true })
     }
     if (devices.length > 0) out.push({ category: group.category, devices })
   }
@@ -106,6 +108,8 @@ export interface BrowserRow {
   /** Stable within a list: the device kind, then the preset's location and id. */
   id: string
   item: BrowserItem
+  /** A device row listed only to place the presets that matched the search: the search did not find the device itself (#1204). */
+  context: boolean
 }
 
 export const presetRowId = (kind: string, ref: PresetRef): string => `${kind}|${ref.location}|${ref.id}`
@@ -115,11 +119,18 @@ export function rowsOf(groups: readonly BrowserGroup[]): BrowserRow[] {
   const rows: BrowserRow[] = []
   for (const group of groups) {
     for (const device of group.devices) {
-      rows.push({ id: device.kind, item: { kind: device.kind, name: device.name, category: device.category, preset: null } })
+      rows.push({ id: device.kind, item: { kind: device.kind, name: device.name, category: device.category, preset: null }, context: !!device.context })
       for (const preset of device.presets) {
-        rows.push({ id: presetRowId(device.kind, preset.ref), item: { kind: device.kind, name: device.name, category: device.category, preset } })
+        rows.push({
+          id: presetRowId(device.kind, preset.ref),
+          item: { kind: device.kind, name: device.name, category: device.category, preset },
+          context: false,
+        })
       }
     }
   }
   return rows
 }
+
+/** The row the search starts on: the first one it found, so a preset found by its name is that preset, not its device's header (#1204). */
+export const firstMatch = (rows: readonly BrowserRow[]): BrowserRow | null => rows.find((row) => !row.context) ?? rows[0] ?? null
