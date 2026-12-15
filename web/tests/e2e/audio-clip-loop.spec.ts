@@ -78,6 +78,7 @@ const TEXTS = {
     empty: 'Loop not changed: it must end after it starts.',
     passes: 'plays its loop 7 times, then part of it again',
     kept: 'Loop kept: on Guitar, the clip at bars 1 to 8 plays past the end of its audio. Shorten it in the arrangement first.',
+    shown: ' shown in the Clips tab',
     uses: /^On the audio clip riff \(\d\)\.$/,
     label: 'Change an audio clip loop',
   },
@@ -88,6 +89,7 @@ const TEXTS = {
     empty: 'Boucle inchangée : elle doit finir après son début.',
     passes: 'joue sa boucle 7 fois, puis une partie de plus',
     kept: 'Boucle gardée : sur Guitar, le clip des mesures 1 à 8 joue au-delà de la fin de son audio. Raccourcis-le d’abord dans l’arrangement.',
+    shown: ' montré dans l’onglet Clips',
     uses: /^Sur le clip audio riff \(\d\)\.$/,
     label: "Changer la boucle d'un clip audio",
   },
@@ -208,6 +210,8 @@ for (const lang of ['en', 'fr'] as const) {
     await page.locator(`[data-testid=arr-item][data-block="${placement}"]`).focus()
     await page.keyboard.press('Enter')
     await expect(row(page, copy)).toBeFocused()
+    // It says what happened: an audio clip has no piano roll, it is shown in the Clips tab (#1205).
+    await expect(page.getByTestId('arr-said')).toContainText(x.shown)
     await page.keyboard.press('Delete')
     await page.keyboard.press('Enter')
     expect((await placements()).length).toBe(1)

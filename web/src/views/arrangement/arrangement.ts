@@ -194,30 +194,45 @@ export function audioPasses(audio: AudioPart, max = 256, seen = 0): { at: number
 }
 
 /**
- * How many passes of its loop an audio block plays (the first one counted even when partial), without walking them:
- * 1 for a clip with no valid loop, or whose placement ends before the loop does (#1085).
+ * What a looped audio block plays after its first read: that first read's frames, the loop's length, the whole loops that
+ * follow and the frames left over. A loop typed in bars and beats is rounded to a frame, so a placement of n loops may fall
+ * a frame or two off n times the loop (#1205): that drift, up to a frame a pass, is absorbed, never counted as a pass cut
+ * short nor a pass missing.
  */
-export function audioPassCount(audio: AudioPart): number {
-  if (!loops(audio) || audio.frames <= 0) return 1
-  const loop = audio.looping!
-  let from = audio.offset
-  if (from >= loop.end) from = loop.start + ((from - loop.end) % (loop.end - loop.start))
-  const first = (from < loop.end ? loop.end : audio.clipFrames) - from
-  if (first <= 0 || audio.frames <= first) return 1
-  return 1 + Math.ceil((audio.frames - first) / (loop.end - loop.start))
-}
-
-/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `lastPassCut`). */
-export function audioLastPassCut(audio: AudioPart): boolean {
-  if (!loops(audio) || audio.frames <= 0) return false
+function loopRun(audio: AudioPart): { first: number; span: number; whole: number; rest: number } | null {
+  if (!loops(audio) || audio.frames <= 0) return null
   const loop = audio.looping!
   const span = loop.end - loop.start
   let from = audio.offset
   if (from >= loop.end) from = loop.start + ((from - loop.end) % span)
   const first = (from < loop.end ? loop.end : audio.clipFrames) - from
+  if (first <= 0 || audio.frames <= first) return null
+  const left = audio.frames - first
+  let whole = Math.floor(left / span)
+  let rest = left - whole * span
+  const slack = whole + 2
+  if (rest <= slack) rest = 0
+  else if (span - rest <= slack) {
+    whole += 1
+    rest = 0
+  }
+  return { first, span, whole, rest }
+}
+
+/**
+ * How many passes of its loop an audio block plays (the first one counted even when partial), without walking them:
+ * 1 for a clip with no valid loop, or whose placement ends before the loop does (#1085).
+ */
+export function audioPassCount(audio: AudioPart): number {
+  const run = loopRun(audio)
+  return run ? 1 + run.whole + (run.rest > 0 ? 1 : 0) : 1
+}
+
+/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `lastPassCut`). */
+export function audioLastPassCut(audio: AudioPart): boolean {
+  const run = loopRun(audio)
   // A first pass that starts inside the loop is itself partial: "N times, then part of it again" would not be true.
-  if (first <= 0 || first < span || audio.frames <= first) return false
-  return (audio.frames - first) % span !== 0
+  return !!run && run.first >= run.span && run.rest > 0
 }
 
 /** The tick the last block ends at, 0 when there is none. */
