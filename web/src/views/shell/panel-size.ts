@@ -32,6 +32,16 @@ export function panelMax(view: PanelViewId, bodyHeight: number, extra = 0): numb
   return Math.max(panelMin(view, extra), bodyHeight - MAIN_MIN)
 }
 
+/** The widths of the layout's fixed columns, as the Shell's stylesheet sets them (change both together; `measure-level.spec.ts` tests the exact boundaries). */
+export const TRACK_LIST_WIDTH = 272
+export const BROWSER_WIDTH = 296
+/** Up to this width the layout is one column and the level panel overlays (#1201). */
+export const ONE_COLUMN_MAX = 760
+/** The main area keeps at least this width, or the level panel overlays instead of reserving its own (#1201). */
+export const MAIN_MIN_WIDTH = 480
+/** Width the level panel takes at the right of a body `bodyWidth` wide: the panel (360px, or the window less its two gutters) and one gutter. */
+export const levelReserve = (bodyWidth: number): number => Math.min(360, bodyWidth - 32) + 16
+
 /** A height kept between the view's minimum and the room there is, whole pixels. */
 export function clampHeight(view: PanelViewId, height: number, bodyHeight: number, extra = 0): number {
   if (!Number.isFinite(height)) return panelMin(view, extra)
