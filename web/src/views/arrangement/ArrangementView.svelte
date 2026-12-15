@@ -3187,7 +3187,8 @@
     }
     if (key.kind === 'open') {
       openBlock(current)
-      announce(t('arrangement.saidOpened', { name: current.name || t('arrangement.clipDefault') }))
+      // An audio clip has no piano roll: it is shown in the Clips tab (#1205).
+      announce(t(current.audio ? 'arrangement.saidShownInClips' : 'arrangement.saidOpened', { name: current.name || t('arrangement.clipDefault') }))
       return
     }
     if (key.kind === 'delete') {

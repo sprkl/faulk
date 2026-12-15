@@ -32,7 +32,7 @@
   import ContextMenu from '../../lib/components/ContextMenu.svelte'
   import BottomPanel from './BottomPanel.svelte'
   import BrowserPanel from '../browser/BrowserPanel.svelte'
-  import { clampHeight, panelMax, panelMin } from './panel-size'
+  import { BROWSER_WIDTH, clampHeight, levelReserve, MAIN_MIN_WIDTH, ONE_COLUMN_MAX, panelMax, panelMin, TRACK_LIST_WIDTH } from './panel-size'
   import CommandPalette from './CommandPalette.svelte'
   import EngineDialog from './EngineDialog.svelte'
   import ExportDialog from './ExportDialog.svelte'
@@ -100,6 +100,14 @@
 
   // The panel's row: folded to its tabs, or the height the user gave this view; else the stylesheet's default.
   let bodyHeight = $state(0)
+  // The level panel reserves its width (#1186, #1191) only if the main area keeps MAIN_MIN_WIDTH beside it (#1201). `clientWidth` counts the
+  // body's padding, so the reservation never changes what is measured (no loop, #1178). Re-read by the binding on every resize.
+  let bodyWidth = $state(0)
+  const levelReserved = $derived(
+    levelReadings.open &&
+      bodyWidth > ONE_COLUMN_MAX &&
+      bodyWidth - TRACK_LIST_WIDTH - (ui.browserOpen ? BROWSER_WIDTH : 0) - levelReserve(bodyWidth) >= MAIN_MIN_WIDTH,
+  )
   const stored = $derived(ui.panelHeights[ui.panel])
   const panelRow = $derived(
     ui.panelFolded
@@ -417,8 +425,9 @@
     class="body"
     data-panel={ui.panel}
     data-browser={ui.browserOpen ? '' : undefined}
-    data-level={levelReadings.open ? '' : undefined}
+    data-level={levelReserved ? '' : undefined}
     bind:clientHeight={bodyHeight}
+    bind:clientWidth={bodyWidth}
     style:--panel-row={panelRow}
     style:--roll-min="{panelMin('piano-roll', ui.rollToolbarExtra)}px"
   >
@@ -508,7 +517,8 @@
   }
   /* The device browser (#190) is a column of its own between the track list and the views, over both rows. */
   /* The level panel floats over the bottom right: every view leaves its width free (#1186, #1191), so nothing of the view is under it.
-     The inset is padding on the body, outside the main area, so the area still fits its box exactly (#1178). Below 760px (the one-column layout) it overlays, as it always did. */
+     The inset is padding on the body, outside the main area, so the area still fits its box exactly (#1178). Below 760px (the one-column layout) it overlays, as it always did.
+     `data-level` is only set when the main area keeps 480px beside the panel (#1201): otherwise the panel overlays here too. */
   @media (width > 760px) {
     .body[data-level] {
       padding-right: calc(min(360px, 100vw - 2 * var(--fk-space-4)) + var(--fk-space-4));
