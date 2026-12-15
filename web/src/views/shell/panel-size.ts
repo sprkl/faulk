@@ -32,7 +32,7 @@ export function panelMax(view: PanelViewId, bodyHeight: number, extra = 0): numb
   return Math.max(panelMin(view, extra), bodyHeight - MAIN_MIN)
 }
 
-/** The widths of the layout's fixed columns, as the Shell's stylesheet sets them. */
+/** The widths of the layout's fixed columns, as the Shell's stylesheet sets them (change both together; `measure-level.spec.ts` tests the exact boundaries). */
 export const TRACK_LIST_WIDTH = 272
 export const BROWSER_WIDTH = 296
 /** Up to this width the layout is one column and the level panel overlays (#1201). */

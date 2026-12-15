@@ -407,6 +407,20 @@ test('the level panel reserves its width only while the main area keeps 480 px, 
   await expect.poll(reserved).not.toBeNull()
   expect(await mainWidth()).toBeGreaterThanOrEqual(480)
   await endsBeforePanel('1300 closed')
+  // The exact boundary, browser closed: 272 + 376 + 480 = 1128 px reserves, one pixel less overlays; with the browser open it is 1424 px.
+  await page.setViewportSize({ width: 1128, height: 900 })
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  await page.setViewportSize({ width: 1127, height: 900 })
+  await expect.poll(reserved).toBeNull()
+  await toggle.click()
+  await page.setViewportSize({ width: 1424, height: 900 })
+  await expect.poll(reserved).not.toBeNull()
+  expect(await mainWidth()).toBeGreaterThanOrEqual(480)
+  await page.setViewportSize({ width: 1423, height: 900 })
+  await expect.poll(reserved).toBeNull()
+  await toggle.click()
+  await expect(page.getByTestId('browser-panel')).toHaveCount(0)
   // 1000 and 761 px: 352 and 113 px would be left, so the panel overlays and nothing overflows.
   for (const width of [1000, 761]) {
     await page.setViewportSize({ width, height: 900 })
