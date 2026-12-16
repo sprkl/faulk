@@ -53,7 +53,7 @@ export default {
     },
     {
       en: 'The starting level of the lead (3 dB under the bass) read buried in three places out of seven; the Level panel made the correction round short, about a minute. A looping or cut placement’s label counts one pass too many with an offset and does not say the offset (#1212, filed by the lead from the run’s notes). Two more small comforts went to #253: F2 does nothing on a key-change marker, which slots in between two markers, and the follow-playhead button is squashed when the main area is 632 px.',
-      fr: 'Le niveau de départ du lead (3 dB sous la basse) se lisait enterré à trois endroits sur sept ; le panneau Niveau a rendu le tour de correction court, environ une minute. Le libellé d’un placement coupé à décalage compte une passe de trop et ne dit pas son décalage (#1212, ouverte par le lead d’après les notes du passage). Deux petits conforts de plus sont allés dans #253 : F2 ne fait rien sur un repère de changement de tonalité, qui s’intercale entre deux marqueurs, et le bouton de suivi de la lecture est écrasé quand la zone principale fait 632 px.',
+      fr: 'Le niveau de départ du chant (3 dB sous la basse) se lisait enterré à trois endroits sur sept ; le panneau Niveau a rendu le tour de correction court, environ une minute. Le libellé d’un placement coupé à décalage compte une passe de trop et ne dit pas son décalage (#1212, ouverte par le lead d’après les notes du passage). Deux petits conforts de plus sont allés dans #253 : F2 ne fait rien sur un repère de changement de tonalité, qui s’intercale entre deux marqueurs, et le bouton de suivi de la lecture est écrasé quand la zone principale fait 632 px.',
     },
     {
       en: 'Hard to build: a kick that skips the first beat of bar 61 took eight gestures for one beat of silence (place the clip, find it from the piano roll, Escape, Ctrl+G 61.2, Enter, Ctrl+E, Delete). The key change was placed after two clips of the second half were written, so the counter called them “6 out of key” while they were right in their key.',
@@ -61,7 +61,7 @@ export default {
     },
     {
       en: 'Not tried: a hardware MIDI device, the Boost mode, anything listened to: the weight of the bass at the second peak (it sings higher), the length of the near silence on bar 44 and the stereo sum in mono were left to the ear.',
-      fr: 'Non essayé : un périphérique MIDI, le mode Boost, tout ce qui s’écoute : le poids de la basse au second pic (elle chante plus haut), la durée de la quasi-silence de la mesure 44 et la somme stéréo en mono sont restés à l’oreille.',
+      fr: 'Non essayé : un périphérique MIDI, le mode Boost, tout ce qui s’écoute : le poids de la basse au second pic (elle chante plus haut), la durée du quasi-silence de la mesure 44 et la somme stéréo en mono sont restés à l’oreille.',
     },
   ],
   journal: 'https://github.com/sprkl/faulk/issues/362#issuecomment-7763806296',
