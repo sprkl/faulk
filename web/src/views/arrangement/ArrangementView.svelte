@@ -122,10 +122,10 @@
     moved,
     clampRows,
     trackTargets,
-    passCount,
+    passRun,
+    startBeat,
     audioPassCount,
     audioLastPassCut,
-    lastPassCut,
     followsPlacement,
     markerJump,
     openingView,
@@ -3029,15 +3029,29 @@
             : t('arrangement.clipLoopPasses', { n: loopPasses }),
         )
     } else {
-      const passes = passCount(b)
-      if (passes > 1 && b.notes.length > 0)
-        parts.push(
-          lastPassCut(b)
-            ? passes === 2
-              ? t('arrangement.clipPassesCutOne')
-              : t('arrangement.clipPassesCut', { n: passes - 1 })
-            : t('arrangement.clipPasses', { n: passes }),
-        )
+      // Whole passes, then the part left; a start inside the content is named, and is not a pass (#1212).
+      if (b.notes.length > 0) {
+        const run = passRun(b)
+        if (run.from > 0) {
+          const { beat, onBeat } = startBeat(run.from, beatTicks(signatureAt(meter, b.start)))
+          const key = b.looping
+            ? onBeat
+              ? 'arrangement.clipStartLoop'
+              : 'arrangement.clipStartLoopPart'
+            : onBeat
+              ? 'arrangement.clipStart'
+              : 'arrangement.clipStartPart'
+          parts.push(t(key, { beat }))
+        }
+        if (run.whole >= 2 || (run.whole === 1 && run.rest > 0))
+          parts.push(
+            run.rest > 0
+              ? run.whole === 1
+                ? t('arrangement.clipPassesCutOne')
+                : t('arrangement.clipPassesCut', { n: run.whole })
+              : t('arrangement.clipPasses', { n: run.whole }),
+          )
+      }
     }
     if (selectedIds.has(b.id)) parts.push(t('arrangement.clipSelected'))
     return parts.join(', ')

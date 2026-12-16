@@ -35,7 +35,8 @@ import {
   rowAt,
   passesOf,
   passCount,
-  lastPassCut,
+  passRun,
+  startBeat,
   followsPlacement,
   markerJump,
   openingView,
@@ -503,9 +504,33 @@ describe('split', () => {
   })
 
   it('says when the last pass is cut short (#1105)', () => {
-    expect(lastPassCut(short)).toBe(false)
-    expect(lastPassCut({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toBe(true)
-    expect(lastPassCut({ ...short, end: 100, length: 100 })).toBe(false)
+    expect(passRun(short)).toMatchObject({ whole: 2, rest: 0 })
+    expect(passRun({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toMatchObject({ whole: 1, rest: 1920 })
+    expect(passRun({ ...short, end: 100, length: 100 })).toMatchObject({ whole: 0, rest: 0 })
+    // Starting inside the content and ending in the second pass: nothing whole, a part left.
+    expect(passRun({ ...short, offset: 960, end: 2880 + 1000, length: 2880 + 1000 })).toEqual({ from: 960, whole: 0, rest: 1000 })
+  })
+
+  it('counts whole passes from an offset, then the rest, and names the offset (#1212)', () => {
+    // A 1-bar content (3840) from beat 2 (offset 960) over 27 bars and a quarter: the first pass is partial (2880),
+    // then 26 whole passes and half of one (the old count said 28 passes).
+    const bar = 3840
+    const length = 27 * bar + 960
+    const run = passRun({ ...short, clipLength: bar, offset: 960, end: length, length })
+    expect(run).toEqual({ from: 960, whole: 26, rest: 1920 })
+    // From the top: whole passes include the first, and the same length reads 27 then a quarter.
+    expect(passRun({ ...short, clipLength: bar, offset: 0, end: length, length })).toEqual({ from: 0, whole: 27, rest: 960 })
+    // Ending exactly on a pass: no part left.
+    expect(passRun({ ...short, clipLength: bar, offset: 960, end: 2880 + 3 * bar, length: 2880 + 3 * bar })).toEqual({ from: 960, whole: 3, rest: 0 })
+    // Ending inside the first pass: nothing whole.
+    expect(passRun({ ...short, clipLength: bar, offset: 960, end: 1000, length: 1000 })).toEqual({ from: 960, whole: 0, rest: 0 })
+    // A loop: the offset is counted from the loop's start.
+    expect(passRun({ ...looped, offset: 480 + 960, end: 5000, length: 5000 }).from).toBe(960)
+    expect(startBeat(960)).toEqual({ beat: 2, onBeat: true })
+    expect(startBeat(1000)).toEqual({ beat: 2, onBeat: false })
+    expect(startBeat(0)).toEqual({ beat: 1, onBeat: true })
+    // A compound meter's beat is an eighth (480): one eighth in is beat 2.
+    expect(startBeat(480, 480)).toEqual({ beat: 2, onBeat: true })
   })
 
   it('knows which clips follow the length of their placement (#898)', () => {
