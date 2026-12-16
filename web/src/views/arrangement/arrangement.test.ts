@@ -35,7 +35,6 @@ import {
   rowAt,
   passesOf,
   passCount,
-  lastPassCut,
   passRun,
   startBeat,
   followsPlacement,
@@ -505,9 +504,11 @@ describe('split', () => {
   })
 
   it('says when the last pass is cut short (#1105)', () => {
-    expect(lastPassCut(short)).toBe(false)
-    expect(lastPassCut({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toBe(true)
-    expect(lastPassCut({ ...short, end: 100, length: 100 })).toBe(false)
+    expect(passRun(short)).toMatchObject({ whole: 2, rest: 0 })
+    expect(passRun({ ...short, end: 3840 + 1920, length: 3840 + 1920 })).toMatchObject({ whole: 1, rest: 1920 })
+    expect(passRun({ ...short, end: 100, length: 100 })).toMatchObject({ whole: 0, rest: 0 })
+    // Starting inside the content and ending in the second pass: nothing whole, a part left.
+    expect(passRun({ ...short, offset: 960, end: 2880 + 1000, length: 2880 + 1000 })).toEqual({ from: 960, whole: 0, rest: 1000 })
   })
 
   it('counts whole passes from an offset, then the rest, and names the offset (#1212)', () => {
@@ -517,7 +518,6 @@ describe('split', () => {
     const length = 27 * bar + 960
     const run = passRun({ ...short, clipLength: bar, offset: 960, end: length, length })
     expect(run).toEqual({ from: 960, whole: 26, rest: 1920 })
-    expect(lastPassCut({ ...short, clipLength: bar, offset: 960, end: length, length })).toBe(true)
     // From the top: whole passes include the first, and the same length reads 27 then a quarter.
     expect(passRun({ ...short, clipLength: bar, offset: 0, end: length, length })).toEqual({ from: 0, whole: 27, rest: 960 })
     // Ending exactly on a pass: no part left.

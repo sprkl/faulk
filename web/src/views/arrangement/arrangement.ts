@@ -229,7 +229,7 @@ export function audioPassCount(audio: AudioPart): number {
   return run ? 1 + run.whole + (run.rest > 0 ? 1 : 0) : 1
 }
 
-/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `lastPassCut`). */
+/** Whether the last of several loop passes of an audio block stops before the end of the loop (#1085, as `passRun` says it of a MIDI block). */
 export function audioLastPassCut(audio: AudioPart): boolean {
   const run = loopRun(audio)
   // A first pass that starts inside the loop is itself partial: "N times, then part of it again" would not be true.
@@ -512,12 +512,6 @@ export function passCount(block: Block): number {
   const span = end - start
   if (span <= 0 || first <= 0 || block.length <= first) return 1
   return 1 + Math.ceil((block.length - first) / span)
-}
-
-/** Whether the last of several passes stops before the end of its content (#1105: 7 bars of a 2-bar clip play 3 passes and a half). */
-export function lastPassCut(block: Block): boolean {
-  const { whole, rest } = passRun(block)
-  return whole > 0 && rest > 0
 }
 
 /**
