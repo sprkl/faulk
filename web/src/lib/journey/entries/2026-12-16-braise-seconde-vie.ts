@@ -6,7 +6,7 @@ export default {
   title: 'Braise, seconde vie',
   commit: 'aae6f9a',
   genre: {
-    en: 'Warm, nocturnal instrumental in F minor at 116 bpm that seems to go out, then starts again louder a fourth higher in B♭ minor. A plucked arpeggio behind a closing filter, a round bass, a soft pad and a five-note square lead build a first peak; everything withdraws down to one held F, which fades to −34 dBFS (the false ending); a half-time restart on that pedal brings the drums, the hi-hat, the bass and the arpeggio back, and the second peak swaps roles: the bass plays the lead’s five-note theme, a fourth higher, and the third turns major once, on bar 80. It shares its working title, “Braise”, with the days of 13 November and 13 December',
+    en: 'Warm, nocturnal instrumental in F minor at 116 bpm that seems to go out, then starts again louder a fourth higher in B♭ minor. A plucked arpeggio behind a filter that opens, a round bass, a soft pad and a five-note square lead build a first peak; everything withdraws down to one held F, which fades to −34 dBFS (the false ending); a half-time restart on that pedal brings the drums, the hi-hat, the bass and the arpeggio back, and the second peak swaps roles: the bass plays the lead’s five-note theme, a fourth higher, and the third turns major once, on bar 80. It shares its working title, “Braise”, with the days of 13 November and 13 December',
     fr: 'Instrumental chaud et nocturne en Fa mineur à 116 bpm qui semble s’éteindre, puis reprend plus fort une quarte plus haut, en Si♭ mineur. Un arpège pincé derrière un filtre qui s’ouvre, une basse ronde, une nappe douce et un chant carré de cinq notes montent un premier pic ; tout se retire jusqu’à un seul Fa tenu, qui s’éteint à −34 dBFS (la fausse fin) ; une reprise en demi-temps sur cette pédale ramène la batterie, le charley, la basse et l’arpège, et le second pic échange les rôles : la basse joue le thème de cinq notes du chant, une quarte plus haut, et la tierce devient majeure une seule fois, à la mesure 80. Il partage son titre de travail, « Braise », avec les jours du 13 novembre et du 13 décembre',
   },
   bpm: 116,
@@ -76,7 +76,7 @@ export default {
   sections: [
     {
       name: {
-        en: 'The plucked arpeggio alone on F m, F m, D♭, E♭ behind a closing filter, the hi-hat entering on bar 5',
+        en: 'The plucked arpeggio alone on F m, F m, D♭, E♭ behind a closed filter, the hi-hat entering on bar 5',
         fr: 'L’arpège pincé seul sur Fa m, Fa m, Ré♭, Mi♭ derrière un filtre fermé, le charley qui entre à la mesure 5',
       },
       bars: 8,
