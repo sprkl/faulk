@@ -31,7 +31,7 @@ for (const [lang, start, passes] of [
     const placement = Object.keys((await view(page)).project.tracks[track]!.placements)[0]!
     const item = page.locator(`[data-testid=arr-item][data-block="${placement}"]`)
     // Stretched to 4 bars, then its start moved one beat in: the first pass is partial (3 beats), 3 whole bars follow
-    // less what the first took, and the placement ends half a bar into the next: 12 480 ticks from beat 2.
+    // less what the first took, and the placement ends half a bar into the next: 13 440 ticks from beat 2.
     await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: 3840 * 4 })
     await run(page, { type: 'arrangement.resize', placement, edge: 'start', to: 960 })
     await run(page, { type: 'arrangement.resize', placement, edge: 'end', to: 3840 * 3 + 1920 + 960 })

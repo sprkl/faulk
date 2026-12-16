@@ -529,6 +529,8 @@ describe('split', () => {
     expect(startBeat(960)).toEqual({ beat: 2, onBeat: true })
     expect(startBeat(1000)).toEqual({ beat: 2, onBeat: false })
     expect(startBeat(0)).toEqual({ beat: 1, onBeat: true })
+    // A compound meter's beat is an eighth (480): one eighth in is beat 2.
+    expect(startBeat(480, 480)).toEqual({ beat: 2, onBeat: true })
   })
 
   it('knows which clips follow the length of their placement (#898)', () => {

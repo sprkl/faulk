@@ -537,9 +537,9 @@ export function passRun(block: Block): { from: number; whole: number; rest: numb
   return { from, whole: Math.floor(left / span) + (first >= span ? 1 : 0), rest: left % span }
 }
 
-/** The beat of the cycle a first pass starts at (1 is the top), and whether it starts on that beat (#1212). */
-export function startBeat(from: number): { beat: number; onBeat: boolean } {
-  return { beat: Math.floor(from / PPQ) + 1, onBeat: from % PPQ === 0 }
+/** The beat of the cycle a first pass starts at (1 is the top; `beatLength` is the meter's beat in ticks), and whether it starts on that beat (#1212). */
+export function startBeat(from: number, beatLength: number = PPQ): { beat: number; onBeat: boolean } {
+  return { beat: Math.floor(from / beatLength) + 1, onBeat: from % beatLength === 0 }
 }
 
 /**

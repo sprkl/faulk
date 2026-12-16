@@ -3033,7 +3033,7 @@
       if (b.notes.length > 0) {
         const run = passRun(b)
         if (run.from > 0) {
-          const { beat, onBeat } = startBeat(run.from)
+          const { beat, onBeat } = startBeat(run.from, beatTicks(signatureAt(meter, b.start)))
           const key = b.looping
             ? onBeat
               ? 'arrangement.clipStartLoop'
