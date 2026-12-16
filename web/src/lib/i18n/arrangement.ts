@@ -107,6 +107,10 @@ export const arrangement = defineFeature(
     'arrangement.clipLoopPassesCutOne': 'plays its loop once, then part of it again',
     'arrangement.clipPassesCut': 'plays its content {n} times, then part of it again',
     'arrangement.clipPassesCutOne': 'plays its content once, then part of it again',
+    'arrangement.clipStart': 'starts at beat {beat} of its content',
+    'arrangement.clipStartPart': 'starts just after beat {beat} of its content',
+    'arrangement.clipStartLoop': 'starts at beat {beat} of its loop',
+    'arrangement.clipStartLoopPart': 'starts just after beat {beat} of its loop',
     'arrangement.clipSelected': 'selected',
     'arrangement.drawHint':
       'Drag on an empty MIDI track to draw a clip of that length, to the right or to the left. Drag a clip to move it, its edges to resize it. Double-click creates a clip of one bar.',
@@ -281,6 +285,10 @@ export const arrangement = defineFeature(
     'arrangement.clipLoopPassesCutOne': 'joue sa boucle une fois, puis une partie de plus',
     'arrangement.clipPassesCut': 'joue son contenu {n} fois, puis une partie de plus',
     'arrangement.clipPassesCutOne': 'joue son contenu une fois, puis une partie de plus',
+    'arrangement.clipStart': 'commence au temps {beat} du contenu',
+    'arrangement.clipStartPart': 'commence juste après le temps {beat} du contenu',
+    'arrangement.clipStartLoop': 'commence au temps {beat} de la boucle',
+    'arrangement.clipStartLoopPart': 'commence juste après le temps {beat} de la boucle',
     'arrangement.clipSelected': 'sélectionné',
     'arrangement.drawHint':
       'Glisse sur une piste MIDI vide pour dessiner un clip de cette longueur, vers la droite ou vers la gauche. Glisse un clip pour le déplacer, ses bords pour le redimensionner. Un double-clic crée un clip d’une mesure.',
