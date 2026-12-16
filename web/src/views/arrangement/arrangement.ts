@@ -13,7 +13,7 @@ import { DEFAULT_TOTAL_BARS, snapBy, tickToX, type Snap, type View } from '../..
 import { RULER_HEIGHT } from '../../lib/components/timegrid/render'
 import { sortedTracks, trackColor, type TrackEntry } from '../../lib/project/tracks'
 import { CLIP_ROW, rowAtY, type Layout, type Row } from './automation/layout'
-import { barsUntil, type Meterish } from '../transport/time'
+import { PPQ, barsUntil, type Meterish } from '../transport/time'
 
 /** The default height of a track's row of clips, in CSS pixels (each track's own is in the layout). */
 export const LANE_HEIGHT = CLIP_ROW
@@ -516,12 +516,30 @@ export function passCount(block: Block): number {
 
 /** Whether the last of several passes stops before the end of its content (#1105: 7 bars of a 2-bar clip play 3 passes and a half). */
 export function lastPassCut(block: Block): boolean {
+  const { whole, rest } = passRun(block)
+  return whole > 0 && rest > 0
+}
+
+/**
+ * What a MIDI block plays, said as its label says it (#1212): where in its cycle the first pass starts (`from`, in ticks
+ * from the cycle's start, 0 at the top), the whole passes played (a first pass that starts inside the cycle is partial,
+ * never counted whole) and the part of one left after them.
+ */
+export function passRun(block: Block): { from: number; whole: number; rest: number } {
   const { start, end } = cycleOf(block)
-  const first = end - clipPosition(block, block.offset)
+  const pos = clipPosition(block, block.offset)
+  const first = end - pos
   const span = end - start
-  // A first pass that starts inside the content is itself partial: the sentence "N times, then part of it again" would not be true.
-  if (span <= 0 || first <= 0 || first < span || block.length <= first) return false
-  return (block.length - first) % span !== 0
+  const from = Math.max(0, pos - start)
+  if (span <= 0 || first <= 0 || block.length < first) return { from, whole: 0, rest: 0 }
+  // From the top (or from before the loop, whose lead-in is itself one pass) the first read counts as a whole pass.
+  const left = block.length - first
+  return { from, whole: Math.floor(left / span) + (first >= span ? 1 : 0), rest: left % span }
+}
+
+/** The beat of the cycle a first pass starts at (1 is the top), and whether it starts on that beat (#1212). */
+export function startBeat(from: number): { beat: number; onBeat: boolean } {
+  return { beat: Math.floor(from / PPQ) + 1, onBeat: from % PPQ === 0 }
 }
 
 /**
