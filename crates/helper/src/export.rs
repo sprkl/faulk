@@ -259,7 +259,10 @@ pub fn run(
         if told.elapsed() >= every {
             told = Instant::now();
             progress(Progress {
-                rendered: offline.rendered().min(offline.body_frames()),
+                rendered: offline
+                    .rendered()
+                    .saturating_sub(offline.lead_in())
+                    .min(offline.body_frames()),
                 body: offline.body_frames(),
                 tail: phase == Phase::Tail,
             });

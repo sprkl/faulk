@@ -94,9 +94,10 @@ fn held(effects: bool) -> Session {
 #[test]
 fn a_play_from_inside_a_held_note_sounds_it_from_the_first_block() {
     let mut s = held(false);
-    // The playhead is put a bar into the held note, then played.
+    // The playhead is put a bar and a beat into the held note (the short note of bar 2 is over
+    // there, the next one starts a second later), then played.
     s.run(Command::Transport(transport::Command::Seek {
-        tick: Tick(BAR),
+        tick: Tick(BAR + 960),
     }));
     s.run(Command::Transport(transport::Command::Play {}));
     s.render_secs(1.5);
@@ -104,9 +105,14 @@ fn a_play_from_inside_a_held_note_sounds_it_from_the_first_block() {
     s.render_secs(0.5);
     let r = parity(&s.into_scenario());
     r.assert_clean();
-    // From the first block: the note's attack is played again where the play starts.
+    // From the first block, and only the held note until the next one (1 s): its attack is
+    // played again where the play starts.
     r.assert_onset_at(0.0, 0.01, 0.001, 0.0);
-    r.assert_audible(0.02..1.4, 0.05);
+    r.assert_audible(0.02..0.95, 0.05);
+    println!(
+        "for listening: {}",
+        r.write_wav("note-chase-play").display()
+    );
 }
 
 fn bars(from: u32, to: u32) -> ExportSettings {
@@ -191,4 +197,47 @@ fn without_the_lead_in_the_range_would_start_cold() {
     r.assert_onset_at(0.0, 0.01, 0.001, 0.0);
     let diff = max_diff(&r, &song, 4.0, 90_000);
     assert!(diff > 1e-2, "a cold start sounds like the song: {diff}");
+}
+
+#[test]
+fn a_range_whose_lead_in_starts_inside_a_note_chases_it_there() {
+    // A note held from bar 1 to the end of bar 5; bar 4 alone has its lead-in from bar 2, inside
+    // the note: the note is started again where the lead-in starts and sounds through the range
+    // at the song's level (its attack is two bars back, its sustain the same).
+    let fixture = commands::testing::fixture();
+    let mut s = Session::from_state(fixture.state.clone(), commands::testing::context());
+    let Output::Clip(clip::Output::Create { clip, .. }) =
+        s.exec(Command::Clip(clip::Command::Create {
+            track: fixture.track.clone(),
+            at: clip::ClipTarget::Arrangement { start: Tick(0) },
+            length: Some(Tick(6 * BAR)),
+            name: None,
+        }))
+    else {
+        panic!("a clip")
+    };
+    s.run(Command::Clip(clip::Command::NotesAdd {
+        clip,
+        notes: vec![note(0, 48, 5 * BAR)],
+    }));
+    let state: State = s.state().clone();
+    let job = test_support::export::job_of(&state, bars(4, 4));
+    assert_eq!(job.plan.lead_in_tick, Tick(BAR));
+    let song = export_native(&state, ExportSettings::default()).render();
+    let native = export_native(&state, bars(4, 4));
+    let r = native.render();
+    r.assert_clean();
+    r.assert_audible(0.0..1.95, 0.05);
+    let (in_song, alone) = (rms_db(&song, 6.0..8.0), rms_db(&r, 0.0..2.0));
+    assert!(
+        (in_song - alone).abs() < 0.1,
+        "bar 4 is {alone:.2} dB alone and {in_song:.2} dB in the song"
+    );
+    let wasm = export_wasm(&state, bars(4, 4));
+    wasm.render()
+        .assert_close(&r, test_support::PARITY_TOLERANCE);
+    println!(
+        "for listening: {}",
+        native.write("note-chase-bar-4").display()
+    );
 }

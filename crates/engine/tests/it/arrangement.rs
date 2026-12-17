@@ -17,6 +17,7 @@ use engine::device::{
     ParamDescriptor,
 };
 use engine::engine::{Engine, Preparer, channel};
+use engine::events::MAX_CHASE_SCAN;
 use engine::msg::{
     ActiveClip, ClipSlot, ClipState, ControlMsg as M, DeviceKind, DeviceSlot, MsgError, Note,
     ParamId, Placement, PlacementSlot, SceneSlot, Span, TrackKind, TrackSlot, try_box,
@@ -710,9 +711,10 @@ fn a_play_inside_a_note_the_placement_started_chases_it() {
     assert_nothing_held(0);
 }
 
-/// `count` notes held from the first 50 ticks to about 2000, placed from tick 0, played from
-/// 1000 (all of them chased), then sought to 1100: the seek releases them all and chases them
-/// all again, more note events than a sub-block takes. Returns the frame of the seek.
+/// `count` notes held from the first 50 ticks to about 2000, placed from tick 0 and played
+/// from there (each started on its own tick), then sought to 1100: the seek releases them
+/// all and chases [`MAX_CHASE_SCAN`] of them, more note events than a sub-block takes. Returns
+/// the frame of the seek.
 fn many_held_notes_sought(r: &mut Rig, count: usize, size: usize) -> u64 {
     let notes: Vec<_> = (0..count)
         .map(|i| note(i as i64 % 50, 2000, (i % 120) as u8))
@@ -720,63 +722,63 @@ fn many_held_notes_sought(r: &mut Rig, count: usize, size: usize) -> u64 {
     r.send(&[
         upload(0, 3840, None, notes),
         arrange(0, vec![placed(0, 0, 0, 0, 3840)]),
-        play(1000),
+        play(0),
     ]);
-    r.run(1024, 128);
-    assert_eq!(ons(0).len(), count, "the play chased them all");
+    r.run(4096, 128);
+    assert_eq!(ons(0).len(), count, "all of them started on their ticks");
     r.send(&[M::Seek { tick: Tick(1100) }]);
     r.run(size as u64, size);
     r.frames - size as u64
 }
 
+/// Held notes whose release and chase together pass the room of a sub-block.
+const MANY: usize = 4700;
+const CHASED: usize = MAX_CHASE_SCAN as usize;
+const _: () =
+    assert!(MANY + CHASED > engine::events::NOTE_ROOM && MANY < engine::events::NOTE_ROOM);
+
 #[test]
 fn a_chase_larger_than_the_sink_goes_on_in_the_next_sub_blocks_once_each() {
-    const COUNT: usize = 3000;
-    const { assert!(2 * COUNT > engine::events::NOTE_ROOM) };
     let mut r = Rig::new(48_000, 1, Quantize::Bar);
-    let at = many_held_notes_sought(&mut r, COUNT, 128);
+    let at = many_held_notes_sought(&mut r, MANY, 128);
     r.run(100_000, 128);
     let on = ons(0);
-    assert_eq!(
-        on.len(),
-        2 * COUNT,
-        "each note chased once at the play, once at the seek"
+    // The scan stops at its bound: the first notes of the table (the run is in start order).
+    assert_eq!(on.len(), MANY + CHASED, "each note looked at chased once");
+    assert!(
+        on[MANY..].iter().all(|e| (at..at + 3).contains(&e.0)),
+        "on the first frames of the seek's block: {:?}",
+        &on[MANY..MANY + 2]
     );
     assert!(
-        on[COUNT..].iter().all(|e| (at..at + 3).contains(&e.0)),
-        "on the first frames of the seek's block: {:?}",
-        &on[COUNT..COUNT + 2]
+        on[MANY..].iter().any(|e| e.0 > at),
+        "the chase went on in a sub-block after the first"
     );
     let off = offs(0);
     assert_eq!(
         off.len(),
-        2 * COUNT,
+        MANY + CHASED,
         "released at the seek, then by their own note-offs"
     );
-    assert!(off[..COUNT].iter().all(|e| e.0 == at));
+    assert!(off[..MANY].iter().all(|e| e.0 == at));
     assert_nothing_held(0);
 }
 
 #[test]
 fn a_stop_during_a_chase_ends_the_notes_it_started() {
-    const COUNT: usize = 3000;
     let mut r = Rig::new(48_000, 1, Quantize::Bar);
     // A block of one frame: the release and part of the chase.
-    many_held_notes_sought(&mut r, COUNT, 1);
-    let started = ons(0).len() - COUNT;
-    assert!(started < COUNT, "the chase is still going on: {started}");
+    many_held_notes_sought(&mut r, MANY, 1);
+    let started = ons(0).len() - MANY;
+    assert!(started < CHASED, "the chase is still going on: {started}");
     r.send(&[M::Stop]);
     r.run(4096, 128);
     assert_eq!(
-        ons(0).len() - COUNT,
+        ons(0).len() - MANY,
         started,
         "nothing chased after the stop"
     );
-    assert_eq!(
-        offs(0).len(),
-        COUNT + started,
-        "every note started is ended"
-    );
+    assert_eq!(offs(0).len(), MANY + started, "every note started is ended");
     assert_nothing_held(0);
 }
 

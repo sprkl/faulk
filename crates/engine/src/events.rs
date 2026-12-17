@@ -250,8 +250,9 @@ fn first_at_or_after<E: Events + ?Sized>(events: &E, from: Tick) -> usize {
 /// Entries a jump looks at, in all, to find the notes it chases ([`Cursor::read_chasing`]):
 /// the entries from the earliest start a sounding note can have (the jump's tick less the
 /// run's longest note) to the jump's tick. Beyond, the notes left are not chased (only a run
-/// that holds thousands of notes inside the length of its longest one reaches it).
-pub const MAX_CHASE_SCAN: u32 = 4096;
+/// that holds hundreds of notes inside the length of its longest one reaches it: a jump costs a
+/// few microseconds a cursor, and a short region loop jumps several times a quantum).
+pub const MAX_CHASE_SCAN: u32 = 512;
 
 /// A chase in progress ([`Cursor::read_chasing`]): the entries `next..end` are still to look
 /// at, for the notes that sound at tick `at`, `budget` entries at most.
