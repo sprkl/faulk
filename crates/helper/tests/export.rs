@@ -607,7 +607,7 @@ async fn every_refused_export_has_its_code_and_writes_nothing() {
         f(&mut m);
         m
     };
-    let edits: [&dyn Fn(&mut ClientMessage); 6] = [
+    let edits: [&dyn Fn(&mut ClientMessage); 7] = [
         &|m| {
             if let ClientMessage::ExportStart { setup, .. } = m {
                 *setup = "not base64!".into();
@@ -631,6 +631,12 @@ async fn every_refused_export_has_its_code_and_writes_nothing() {
         &|m| {
             if let ClientMessage::ExportStart { body_frames, .. } = m {
                 *body_frames = 48_000 * 1801;
+            }
+        },
+        // A lead-in longer than 30 minutes (#1218).
+        &|m| {
+            if let ClientMessage::ExportStart { lead_in_frames, .. } = m {
+                *lead_in_frames = 48_000 * 1801;
             }
         },
         &|m| {

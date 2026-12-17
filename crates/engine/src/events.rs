@@ -57,7 +57,8 @@
 //! own note-on (velocity and tuning as written), and their own note-offs end them. So a play
 //! started inside a held note sounds it from there, its attack played again. The notes are
 //! found from the run's longest note ([`Events::longest_note`]): only the entries from
-//! `from` less that length to `from` are looked at, [`MAX_CHASE_SCAN`] at most. When the
+//! `from` less that length to `from` are looked at, [`MAX_CHASE_SCAN`] at most, half of them
+//! the oldest (the long notes) and half the newest (the notes started just before `from`). When the
 //! sink fills, the chase goes on at the first frame of the next sub-block, like a release.
 //! [`Cursor::read`] chases nothing (a schedule's run is never chased).
 //!
@@ -255,13 +256,17 @@ fn first_at_or_after<E: Events + ?Sized>(events: &E, from: Tick) -> usize {
 pub const MAX_CHASE_SCAN: u32 = 512;
 
 /// A chase in progress ([`Cursor::read_chasing`]): the entries `next..end` are still to look
-/// at, for the notes that sound at tick `at`, `budget` entries at most.
+/// at, for the notes that sound at tick `at`, `budget` entries at most. The first `oldest` are
+/// taken from the start of the window (the notes that started longest ago: the long ones), the
+/// rest from its end (the notes that started just before the jump), so that a window larger
+/// than the bound loses its middle.
 #[derive(Clone, Copy, Debug)]
 struct Chase {
     next: usize,
     end: usize,
     at: Tick,
     budget: u32,
+    oldest: u32,
 }
 
 /// Pairs a cursor's [`Aliases`] holds: two per carried note whose voice moves.
@@ -487,6 +492,7 @@ impl Cursor {
                     end: self.next,
                     at: from,
                     budget: MAX_CHASE_SCAN,
+                    oldest: MAX_CHASE_SCAN / 2,
                 }
             });
         }
@@ -625,14 +631,21 @@ impl Cursor {
             return true;
         };
         while c.next < c.end && c.budget > 0 {
-            if events.note_end(c.next).is_some_and(|end| end > c.at)
-                && !self.deliver(events, c.next, at, sink)
+            // From the start of the window while its share lasts, then from its end.
+            let i = if c.oldest > 0 { c.next } else { c.end - 1 };
+            if events.note_end(i).is_some_and(|end| end > c.at)
+                && !self.deliver(events, i, at, sink)
             {
                 self.chase = Some(c);
                 return false;
             }
             c.budget -= 1;
-            c.next += 1;
+            if c.oldest > 0 {
+                c.oldest -= 1;
+                c.next += 1;
+            } else {
+                c.end -= 1;
+            }
         }
         self.chase = None;
         true

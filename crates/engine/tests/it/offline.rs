@@ -231,6 +231,30 @@ fn a_lead_in_is_rendered_but_neither_written_nor_measured() {
 }
 
 #[test]
+fn the_output_protection_of_a_range_counts_the_range_and_not_its_lead_in() {
+    // The two-bar song into a master far above 0 dB: the output protection reduces it. A range
+    // after the song's end (its lead-in is the whole song and a second more) is quiet: the
+    // reduction the lead-in made is not the range's.
+    let run = |plan: Plan| {
+        let mut offline = Offline::new(RATE, plan).unwrap();
+        offline.submit(&stream(0, master(4.0, false))).unwrap();
+        while offline.step(MAX_STEP_FRAMES).unwrap() != Phase::Done {}
+        offline
+    };
+    let loud = run(plan(4 * u64::from(RATE)));
+    assert!(loud.reduction() > 0.1, "{}", loud.reduction());
+    let quiet = run(Plan {
+        lead_in_frames: 5 * u64::from(RATE),
+        ..plan(u64::from(RATE) / 2)
+    });
+    assert_eq!(quiet.reduction(), 0.0);
+    assert_eq!(quiet.silenced(), 0);
+    let measure = quiet.measure().expect("measured");
+    assert_eq!(measure.reduction, 0.0);
+    assert!(quiet.peak() < 0.01, "{}", quiet.peak());
+}
+
+#[test]
 fn a_message_the_engine_rejects_fails_the_render() {
     // A note on a track nobody created is rejected by the prepare side: the render would not
     // be the project.

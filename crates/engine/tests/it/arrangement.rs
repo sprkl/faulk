@@ -783,6 +783,29 @@ fn a_stop_during_a_chase_ends_the_notes_it_started() {
 }
 
 #[test]
+fn past_its_bound_a_chase_keeps_the_long_notes_and_the_ones_just_before_the_jump() {
+    // A pedal note over the whole clip, 2 000 short notes inside it (more entries than a chase
+    // looks at), and a chord started just before the play: the pedal and the chord are chased,
+    // the short notes, long over, are not.
+    let mut notes = vec![note(0, 100_000, 36)];
+    notes.extend((0..2_000).map(|i| note(10 + i * 40, 10, 90)));
+    notes.extend([note(89_000, 4_000, 60), note(89_000, 4_000, 64)]);
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    r.send(&[
+        upload(0, 100_000, None, notes),
+        arrange(0, vec![placed(0, 0, 0, 0, 100_000)]),
+        play(90_000),
+    ]);
+    r.run(4096, 128);
+    let mut chased: Vec<u8> = ons(0).iter().map(|e| e.1).collect();
+    chased.sort_unstable();
+    assert_eq!(chased, vec![36, 60, 64]);
+    r.send(&[M::Stop]);
+    r.run(256, 128);
+    assert_nothing_held(0);
+}
+
+#[test]
 fn a_note_that_starts_on_the_first_tick_of_a_seek_starts_on_the_first_sample() {
     let mut r = Rig::new(48_000, 1, Quantize::Bar);
     long_note_project(&mut r);

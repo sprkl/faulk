@@ -115,6 +115,25 @@ fn a_play_from_inside_a_held_note_sounds_it_from_the_first_block() {
     );
 }
 
+#[test]
+fn a_seek_while_playing_into_a_held_note_sounds_it_from_the_seek() {
+    // Playing from the start, then sought into bar 2 beat 2 at 0.3 s: the short notes there are
+    // over, the held note is started again at the seek, on both targets, until the next note
+    // (1 s later).
+    let mut s = held(false);
+    s.run(Command::Transport(transport::Command::Play {}));
+    s.render_secs(0.3);
+    s.run(Command::Transport(transport::Command::Seek {
+        tick: Tick(BAR + 960),
+    }));
+    s.render_secs(1.5);
+    s.run(Command::Transport(transport::Command::Stop {}));
+    s.render_secs(0.5);
+    let r = parity(&s.into_scenario());
+    r.assert_clean();
+    r.assert_audible(0.35..1.25, 0.05);
+}
+
 fn bars(from: u32, to: u32) -> ExportSettings {
     ExportSettings {
         region: ExportRegion::Bars,
