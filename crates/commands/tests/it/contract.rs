@@ -634,6 +634,64 @@ fn export_audio_refusals_leave_the_state_untouched() {
 }
 
 #[test]
+fn a_range_of_bars_is_rendered_after_a_lead_in_of_two_bars_and_the_song_without_one() {
+    use commands::export::{ExportSettings, LEAD_IN_BARS, job, plan};
+    use engine::msg::{ControlMsg, Header};
+    let arranged = arrangement_examples::fx().state;
+    let at = |from: u32, to: u32, rate: u32| ExportSettings {
+        region: ExportRegion::Bars,
+        from_bar: Some(from),
+        to_bar: Some(to),
+        sample_rate: rate,
+        ..ExportSettings::default()
+    };
+    // 120 BPM in 4/4: a bar is 3840 ticks, 2 s. Bars 1 and 2 have the song's start as their
+    // lead-in (none for bar 1, one bar for bar 2); from bar 3 it is two bars.
+    for (from, lead_in_bars, rate) in [(1u32, 0i64, 48_000u32), (2, 1, 48_000), (3, 2, 44_100)] {
+        let p = plan(&arranged.project, at(from, 3, rate)).unwrap();
+        assert_eq!(LEAD_IN_BARS, 2);
+        assert_eq!(p.start_tick, ::project::Tick(i64::from(from - 1) * 3840));
+        assert_eq!(
+            p.lead_in_tick,
+            ::project::Tick((i64::from(from - 1) - lead_in_bars) * 3840)
+        );
+        assert_eq!(
+            p.lead_in_frames,
+            (lead_in_bars * 2 * i64::from(rate)) as u64
+        );
+        // The job plays from the lead-in.
+        let j = job(&arranged.project, &arranged.session, at(from, 3, rate)).unwrap();
+        let header = Header::decode(&j.start, 1).unwrap();
+        let play = ControlMsg::decode(&header, &j.start[engine::msg::HEADER_BYTES..]).unwrap();
+        assert_eq!(
+            play,
+            ControlMsg::Play {
+                from: p.lead_in_tick
+            }
+        );
+    }
+    // The song starts at bar 1 and the loop region at its start: no lead-in.
+    let song = plan(&arranged.project, ExportSettings::default()).unwrap();
+    assert_eq!(
+        (song.lead_in_tick, song.lead_in_frames),
+        (song.start_tick, 0)
+    );
+    let looped = transport_examples::with_region();
+    let region = plan(
+        &looped.project,
+        ExportSettings {
+            region: ExportRegion::Loop,
+            ..ExportSettings::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        (region.lead_in_tick, region.lead_in_frames),
+        (region.start_tick, 0)
+    );
+}
+
+#[test]
 fn an_export_of_more_than_thirty_minutes_is_a_limit_not_a_bug_of_the_caller() {
     // 1 000 bars at 120 BPM in 4/4 are 2 000 s: more than the 1 800 s the export takes.
     let arranged = arrangement_examples::fx().state;

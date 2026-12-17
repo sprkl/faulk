@@ -152,6 +152,8 @@ pub fn impulse_job(rate: u32, devices: &[M]) -> ExportJob {
             },
             start_tick: Tick(0),
             end_tick: Tick(0),
+            lead_in_tick: Tick(0),
+            lead_in_frames: 0,
             body_frames,
             duration_secs: body_frames as f64 / f64::from(rate),
         },

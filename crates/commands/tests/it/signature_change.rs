@@ -451,4 +451,17 @@ fn the_export_of_bars_counts_by_the_signatures_in_force() {
     // Bar 5 starts the 6/8 section; bar 8, the first 4/4 bar after it, ends a 4/4 bar later.
     assert_eq!(plan.start_tick, Tick(SIX_EIGHT_AT));
     assert_eq!(plan.end_tick, Tick(BACK_AT + BAR));
+    // Its lead-in is two bars before it (#1218): bars 3 and 4, in 4/4.
+    assert_eq!(plan.lead_in_tick, Tick(SIX_EIGHT_AT - 2 * BAR));
+    // From bar 8, two 6/8 bars before it: bars 6 and 7.
+    let plan = commands::export::plan(
+        &s.project,
+        commands::export::ExportSettings {
+            from_bar: Some(8),
+            ..settings
+        },
+    )
+    .unwrap();
+    assert_eq!(plan.start_tick, Tick(BACK_AT));
+    assert_eq!(plan.lead_in_tick, Tick(BACK_AT - 2 * BAR_6_8));
 }

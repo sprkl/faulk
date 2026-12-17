@@ -29,13 +29,14 @@ fn the_arrangement_sounds_on_play_and_is_silent_after_its_end_and_after_stop() {
 }
 
 #[test]
-fn a_seek_into_a_note_neither_starts_it_late_nor_leaves_it_sounding() {
+fn a_seek_into_a_note_sounds_it_from_there_until_its_own_end() {
     let r = render_native(&song(Play::SeekIntoNote));
     r.assert_clean();
     r.assert_audible(0.05..SEEK_SECS - 0.05, 0.05);
-    // The bass note that was sounding ended at the seek (its release is over by 1.15 s);
-    // the next notes of the timeline are 1.72 s away. A late start would sound here.
-    r.assert_silent(1.15..1.70);
+    // The seek lands at tick 1500, inside the bass's first note (0 to 3000): the note is
+    // started again there (#1218) and sounds until its own end, 1500 ticks (0.78 s) later;
+    // the next notes of the timeline are 1.72 s away.
+    r.assert_audible(SEEK_SECS + 0.05..1.25, 0.05);
     r.assert_audible(1.75..2.2, 0.05);
 }
 

@@ -667,12 +667,11 @@ export class AudioExport {
     const start = job.start.slice().buffer
     const stop = job.stop.slice().buffer
     const media = this.host.mediaFolder()
-    worker.postMessage({ type: 'start', module, sampleRate: rate, bits: BITS[this.choices.bitDepth], bodyFrames: body, setup, start, stop, folder: media }, [
-      module,
-      setup,
-      start,
-      stop,
-    ])
+    const leadInFrames = job.plan.lead_in_frames
+    worker.postMessage(
+      { type: 'start', module, sampleRate: rate, bits: BITS[this.choices.bitDepth], bodyFrames: body, leadInFrames, setup, start, stop, folder: media },
+      [module, setup, start, stop],
+    )
   }
 
   /** The helper renders `job` and writes its file into the project's folder (#319); the dialog shows its progress. */
@@ -746,6 +745,7 @@ export class AudioExport {
         sample_rate: rate,
         bits: BITS[this.choices.bitDepth],
         body_frames: job.plan.body_frames,
+        lead_in_frames: job.plan.lead_in_frames,
         setup: toBase64(job.setup),
         start: toBase64(job.start),
         stop: toBase64(job.stop),

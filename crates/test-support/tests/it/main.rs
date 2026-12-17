@@ -36,6 +36,7 @@ mod master_chain;
 mod master_export;
 mod master_pan;
 mod measure;
+mod note_chase;
 mod open;
 mod output_limiter;
 mod presets;

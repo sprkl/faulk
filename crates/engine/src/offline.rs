@@ -14,10 +14,15 @@
 //!    chains' latencies have held still for [`PREROLL_SECONDS`] plus that latency (a device
 //!    fading in holds its fade until it ran its latency, and the compensation moves to its
 //!    delays, #749). Then the start stream goes in.
-//! 1. **Body**: [`Plan::body_frames`] frames, the content of the song (the host computes
+//! 1. **Lead-in** (#1218): a render of a range of bars starts its transport
+//!    [`Plan::lead_in_frames`] before the range (the host's start stream plays from there,
+//!    `commands::export`): those frames are rendered, neither written nor measured, so that what
+//!    sounds into the range (a held note, an echo's repeats, a compressor's state) is there on
+//!    its first frame, as in the song. 0 for the song.
+//! 2. **Body**: [`Plan::body_frames`] frames, the content of the song (the host computes
 //!    the length from the project). Every frame is written. The transport stops on the
 //!    content's last frame: a block is cut short so that the stop lands there.
-//! 2. **Tail**: once the body is rendered the transport is stopped ([`Offline::set_stop`],
+//! 3. **Tail**: once the body is rendered the transport is stopped ([`Offline::set_stop`],
 //!    which cuts a loop region or what plays on past the end) and the render goes on while
 //!    the effects ring out. A frame past the body is written only up to the last one
 //!    louder than [`SILENCE_DB`]: the output ends where the sound ends. The render stops
@@ -185,6 +190,9 @@ pub struct Plan {
     /// Frames of the content: the song from its start to the end of its last placement
     /// (or the loop region), at the sample rate. Written whatever the signal.
     pub body_frames: u64,
+    /// Frames the transport plays before the content (module doc > Lead-in): rendered, neither
+    /// written nor measured. At most [`MAX_BODY_SECS`].
+    pub lead_in_frames: u64,
     pub format: SampleFormat,
 }
 
@@ -303,7 +311,10 @@ impl Offline {
     /// than [`MAX_BODY_SECS`], or when the memory is.
     pub fn new(sample_rate: u32, plan: Plan) -> Result<Offline, OfflineError> {
         let rate = f64::from(sample_rate);
-        if plan.body_frames == 0 || plan.body_frames as f64 > MAX_BODY_SECS * rate {
+        if plan.body_frames == 0
+            || plan.body_frames as f64 > MAX_BODY_SECS * rate
+            || plan.lead_in_frames as f64 > MAX_BODY_SECS * rate
+        {
             return Err(OfflineError::Length);
         }
         let (prepare, mut host) = channel(sample_rate as f32).map_err(OfflineError::Stream)?;
@@ -521,6 +532,8 @@ impl Offline {
             lead = lead.min(earliest.saturating_add(graph.master_latency()));
         }
         self.lead = u64::from(lead);
+        // The content comes out after the lead-in too: every window and edge moves by it.
+        let skip = self.plan.lead_in_frames;
         let out_of_memory = |n: usize| OfflineError::Stream(MsgError::OutOfMemory { bytes: n * 8 });
         // Each track's meter, read before the compensation, shows the song after its own
         // chain's latency; an empty slot has none.
@@ -538,10 +551,10 @@ impl Offline {
         edges
             .try_reserve_exact(count)
             .map_err(|_| out_of_memory(count))?;
-        edges.extend([body, self.lead, body + self.lead]);
+        edges.extend([skip + body, skip + self.lead, skip + body + self.lead]);
         for (slot, track) in tracks.iter().enumerate() {
             if track.is_some() {
-                edges.extend([leads[slot], body + leads[slot]]);
+                edges.extend([skip + leads[slot], skip + body + leads[slot]]);
             }
         }
         edges.retain(|&e| e > 0);
@@ -551,7 +564,11 @@ impl Offline {
         self.edge = 0;
         let lead = self.lead;
         self.host
-            .tally_levels_over(body, |slot| leads.get(slot).copied().unwrap_or(0), lead)
+            .tally_levels_over(
+                body,
+                |slot| skip + leads.get(slot).copied().unwrap_or(0),
+                skip + lead,
+            )
             .map_err(OfflineError::Stream)
     }
 
@@ -559,6 +576,18 @@ impl Offline {
     /// latency): the engine's `T + M` once the render started, 0 before.
     pub fn lead(&self) -> u64 {
         self.lead
+    }
+
+    /// The frames of the lead-in ([`Plan::lead_in_frames`]): rendered before the content,
+    /// neither written nor measured.
+    pub fn lead_in(&self) -> u64 {
+        self.plan.lead_in_frames
+    }
+
+    /// The frame, counted from the start, where the content's first frame comes out: past the
+    /// lead-in and the device latency.
+    fn content_start(&self) -> u64 {
+        self.plan.lead_in_frames + self.lead
     }
 
     /// Gets the disk planner idle before a block (module doc): `Ok(true)` when the block can
@@ -767,8 +796,8 @@ impl Offline {
                 break;
             }
             // The transport stops on the content's last frame, `lead` frames before that frame
-            // comes out (module doc > Device latency).
-            if self.rendered >= self.plan.body_frames && !self.stopped {
+            // comes out (module doc > Device latency), after the lead-in.
+            if self.rendered >= self.plan.lead_in_frames + self.plan.body_frames && !self.stopped {
                 self.stopped = true;
                 if !self.stop.is_empty() {
                     let stop = std::mem::take(&mut self.stop);
@@ -795,6 +824,13 @@ impl Offline {
                 self.edge += 1;
                 self.host.write_feedback();
             }
+            // The output protection's counters cover the content: what the lead-in did to them
+            // is forgotten where the content's first frame comes out (an edge: a block ends
+            // there).
+            if self.plan.lead_in_frames > 0 && self.rendered == self.content_start() {
+                self.host.engine_mut().reset_limiter_reduction();
+                self.host.engine_mut().reset_limiter_silenced();
+            }
         }
         let (rejected, skipped) = (
             self.prepare.preparer().rejected(),
@@ -815,7 +851,7 @@ impl Offline {
     /// The frame, counted from the start, after the content's last one comes out: the body
     /// past the device latency (module doc > Device latency).
     fn content_end(&self) -> u64 {
-        self.plan.body_frames + self.lead
+        self.plan.body_frames + self.content_start()
     }
 
     /// The frame, counted from the start, where every level window has ended: the content's
@@ -874,8 +910,8 @@ impl Offline {
             );
             let index = self.rendered;
             self.rendered += 1;
-            // What comes out before the song's first frame: the device latency.
-            if index < self.lead {
+            // What comes out before the song's first frame: the lead-in and the device latency.
+            if index < self.content_start() {
                 continue;
             }
             if index < self.content_end() {

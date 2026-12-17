@@ -17,6 +17,14 @@
 //!   both modes): `engine::offline` renders a block only once the reads it needs are served,
 //!   so the file is what playback gives. A file that cannot be read leaves its clips silent;
 //!   the render reports its media (`Offline::missing`).
+//! - **A range of bars starts two bars early** (#1218): with [`ExportRegion::Bars`] the
+//!   transport plays from [`LEAD_IN_BARS`] bars before the range (from bar 1 at the earliest),
+//!   and the engine drops those bars ([`ExportPlan::lead_in_frames`], `engine::offline` >
+//!   Lead-in): what sounds into the range (a note held from before it, an echo's repeats, a
+//!   compressor's state, a sidechain's) is in the file and in the measure as it is in the song.
+//!   A note still sounding where the lead-in starts is started there (the engine's note chase).
+//!   The song starts at bar 1 and the loop region at its start, as when it is played: no
+//!   lead-in.
 //! - **The start.** The setup holds no `Play`: [`ExportJob::start`] goes in after the
 //!   engine's pre-roll (`engine::offline::PREROLL_SECONDS`, longer with a device that has a
 //!   latency), once the fade in of the new tracks and devices is over, so the first frame is
@@ -58,6 +66,8 @@ pub enum ExportRegion {
 
 /// The longest export, in seconds of content (the tail comes on top).
 pub const MAX_EXPORT_SECS: u64 = 1800;
+/// Bars a render of a range of bars plays before the range, and drops (module doc).
+pub const LEAD_IN_BARS: i64 = 2;
 
 /// How the samples are written.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -172,10 +182,17 @@ impl ExportSettings {
 #[serde(deny_unknown_fields)]
 pub struct ExportPlan {
     pub settings: ExportSettings,
-    /// Where the render starts, in ticks.
+    /// Where the content starts, in ticks.
     pub start_tick: Tick,
     /// Where the content ends, in ticks; the tail follows.
     pub end_tick: Tick,
+    /// Where the transport starts: [`LEAD_IN_BARS`] bars before a range of bars (bar 1 at the
+    /// earliest), `start_tick` otherwise (module doc).
+    pub lead_in_tick: Tick,
+    /// Frames from `lead_in_tick` to `start_tick` at the sample rate (the sample that holds
+    /// `start_tick`, where the engine places its events): rendered, neither written nor
+    /// measured.
+    pub lead_in_frames: u64,
     /// Frames of the content, at the sample rate.
     pub body_frames: u64,
     /// Seconds of the content.
@@ -218,6 +235,7 @@ fn plan_to(
     project: &Project,
     settings: ExportSettings,
 ) -> Result<ExportPlan, CommandError> {
+    let mut lead_in = None;
     let (start, end) = match settings.region {
         ExportRegion::Song => (Tick(0), arrangement_end(project)),
         ExportRegion::Bars => {
@@ -251,6 +269,7 @@ fn plan_to(
                     },
                 });
             }
+            lead_in = meter.bar_start((from - 1 - LEAD_IN_BARS).max(0));
             (Tick(start), Tick(end))
         }
         ExportRegion::Loop => {
@@ -273,6 +292,9 @@ fn plan_to(
     let tempo = project.tempo();
     let rate = SampleRate::new(settings.sample_rate).unwrap_or(SampleRate::HZ_48000);
     let frames = (tempo.tick_to_sample(end, rate) - tempo.tick_to_sample(start, rate)).ceil();
+    let lead_in_tick = lead_in.unwrap_or(start).min(start);
+    let lead_in_frames =
+        (tempo.tick_to_sample(start, rate) - tempo.tick_to_sample(lead_in_tick, rate)).floor();
     let duration_secs = frames / f64::from(rate.hz());
     if duration_secs > MAX_BODY_SECS {
         // The project is as it was: only this request is too long.
@@ -285,6 +307,8 @@ fn plan_to(
         settings,
         start_tick: start,
         end_tick: end,
+        lead_in_tick,
+        lead_in_frames: lead_in_frames.max(0.0) as u64,
         body_frames: frames as u64,
         duration_secs,
     })
@@ -390,8 +414,8 @@ pub struct ExportJob {
     pub tracks: Vec<TrackId>,
     /// A `Reset` and the snapshot of the project (no metronome, no loop).
     pub setup: Vec<u8>,
-    /// The `Play` from the start of the range, sent after the pre-roll
-    /// (`Offline::set_start`).
+    /// The `Play` from the start of the lead-in (the range's start when it has none), sent
+    /// after the pre-roll (`Offline::set_start`).
     pub start: Vec<u8>,
     /// The `Stop` sent when the content has been rendered (`Offline::set_stop`).
     pub stop: Vec<u8>,
@@ -434,7 +458,7 @@ pub fn job_muting(
     let setup = stream.encode(&msgs).map_err(ExportError::Stream)?;
     let start = stream
         .encode(&[ControlMsg::Play {
-            from: plan.start_tick,
+            from: plan.lead_in_tick,
         }])
         .map_err(ExportError::Stream)?;
     let stop = stream
@@ -461,6 +485,7 @@ pub enum ExportError {
 pub fn offline_plan(plan: &ExportPlan) -> offline::Plan {
     offline::Plan {
         body_frames: plan.body_frames,
+        lead_in_frames: plan.lead_in_frames,
         format: plan.settings.bit_depth.format(),
     }
 }

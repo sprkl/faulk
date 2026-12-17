@@ -586,12 +586,15 @@ fn a_seek_and_a_transport_wrap_release_and_keep_the_clip_in_step() {
         upload(0, 960, Some((0, 960)), vec![note(0, 900, 60)]),
     );
     r.run(25 * 500, 128);
-    // A seek into the middle of the note: released, not restarted (MO-4's rule).
+    // A seek into the middle of the note (the clip's 340, second pass): released, and
+    // started again there (#1218), its own note-off at the clip's 900 ending it.
     r.send(&[M::Seek { tick: Tick(1300) }]);
     let s0 = r.frames;
     r.run(25 * 1000, 128);
     assert_eq!(offs(0)[0], (s0, 60));
-    assert_eq!(ons(0)[1].0, r.frame(s0, 1300, 1920));
+    assert_eq!(ons(0)[1], (s0, 60));
+    assert_eq!(offs(0)[1].0, r.frame(s0, 1300, 1860));
+    assert_eq!(ons(0)[2].0, r.frame(s0, 1300, 1920));
     r.send(&[M::SetLoop {
         region: LoopRegion::new(Tick(0), Tick(2400)),
     }]);

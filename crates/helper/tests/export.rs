@@ -222,6 +222,7 @@ fn start_of(id: u32, project: &str, name: &str, job: &ExportJob) -> ClientMessag
         sample_rate: job.plan.settings.sample_rate,
         bits: job.plan.settings.bit_depth.format().bits(),
         body_frames: job.plan.body_frames,
+        lead_in_frames: job.plan.lead_in_frames,
         setup: b64(&job.setup),
         start: b64(&job.start),
         stop: b64(&job.stop),
@@ -606,7 +607,7 @@ async fn every_refused_export_has_its_code_and_writes_nothing() {
         f(&mut m);
         m
     };
-    let edits: [&dyn Fn(&mut ClientMessage); 6] = [
+    let edits: [&dyn Fn(&mut ClientMessage); 7] = [
         &|m| {
             if let ClientMessage::ExportStart { setup, .. } = m {
                 *setup = "not base64!".into();
@@ -630,6 +631,12 @@ async fn every_refused_export_has_its_code_and_writes_nothing() {
         &|m| {
             if let ClientMessage::ExportStart { body_frames, .. } = m {
                 *body_frames = 48_000 * 1801;
+            }
+        },
+        // A lead-in longer than 30 minutes (#1218).
+        &|m| {
+            if let ClientMessage::ExportStart { lead_in_frames, .. } = m {
+                *lead_in_frames = 48_000 * 1801;
             }
         },
         &|m| {
@@ -725,6 +732,7 @@ async fn a_cancel_that_reaches_the_commit_removes_the_file_just_made() {
         sample_rate,
         bits,
         body_frames,
+        lead_in_frames,
         setup,
         start,
         stop,
@@ -739,6 +747,7 @@ async fn a_cancel_that_reaches_the_commit_removes_the_file_just_made() {
         sample_rate,
         bits,
         body_frames,
+        lead_in_frames,
         setup: &setup,
         start: &start,
         stop: &stop,
@@ -755,4 +764,76 @@ async fn a_cancel_that_reaches_the_commit_removes_the_file_just_made() {
     assert_eq!(outcome.unwrap_err().code, errors::EXPORT_CANCELLED);
     assert!(told > 0);
     nothing_written(&h.song);
+}
+
+/// A watch that never stops the run, and lets it commit.
+struct Untouched;
+
+impl helper::export::Watch for Untouched {
+    fn stop(&self) -> Option<helper::export::ExportFailure> {
+        None
+    }
+
+    fn cancelled(&self) -> bool {
+        false
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_progress_of_a_range_counts_the_range_and_not_its_lead_in() {
+    // #1218: bar 4 alone is rendered after two bars of lead-in; the progress the page shows
+    // counts the range's frames only, so it stays at 0 while the lead-in renders.
+    let h = start(&Disk::default()).await;
+    let folder = helper::disk::ProjectFolder::open(&h.song, Some(PROJECT)).unwrap();
+    let settings = ExportSettings {
+        region: ExportRegion::Bars,
+        from_bar: Some(4),
+        to_bar: Some(4),
+        ..ExportSettings::default()
+    };
+    let job = job_of(&demo_song(4, None), settings);
+    assert_eq!(job.plan.lead_in_frames, 4 * 48_000);
+    let ClientMessage::ExportStart {
+        id,
+        project,
+        name,
+        sample_rate,
+        bits,
+        body_frames,
+        lead_in_frames,
+        setup,
+        start,
+        stop,
+    } = start_of(31, PROJECT, "Bar 4", &job)
+    else {
+        unreachable!()
+    };
+    let request = helper::export::parse(helper::export::StartFields {
+        id,
+        project: &project,
+        name: &name,
+        sample_rate,
+        bits,
+        body_frames,
+        lead_in_frames,
+        setup: &setup,
+        start: &start,
+        stop: &stop,
+    })
+    .unwrap();
+    assert_eq!(request.lead_in_frames, 4 * 48_000);
+    let mut seen = Vec::new();
+    let outcome = helper::export::run(&request, &folder, &Untouched, Duration::ZERO, |p| {
+        seen.push((p.rendered, p.body, p.tail))
+    });
+    let exported = outcome.unwrap();
+    // The first steps (16 384 frames each) render the four seconds of lead-in: nothing done yet.
+    assert!(seen.len() > 3, "{seen:?}");
+    assert!(
+        seen[..3].iter().all(|p| p.0 == 0 && p.1 == 2 * 48_000),
+        "{seen:?}"
+    );
+    assert!(seen.windows(2).all(|w| w[0].0 <= w[1].0), "{seen:?}");
+    assert!(seen.iter().any(|p| p.0 == 2 * 48_000), "{seen:?}");
+    assert!(exported.written >= 2 * 48_000);
 }

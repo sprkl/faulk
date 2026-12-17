@@ -134,7 +134,7 @@ describe('the Boost engine reads the helper', () => {
     ]
     for (const message of messages) socket.onmessage!({ data: JSON.stringify(message) })
     expect(onExport.mock.calls.map((c) => c[0])).toEqual(messages)
-    const start = { id: 5, project: 'p', name: 'Song', sample_rate: 48000, bits: 24, body_frames: 1, setup: 'AA==', start: '', stop: '' }
+    const start = { id: 5, project: 'p', name: 'Song', sample_rate: 48000, bits: 24, body_frames: 1, lead_in_frames: 0, setup: 'AA==', start: '', stop: '' }
     engine.exportStart(start)
     engine.exportCancel(5)
     expect(socket.sent.slice(-2).map((m) => JSON.parse(m as string))).toEqual([

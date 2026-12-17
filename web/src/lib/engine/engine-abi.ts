@@ -51,7 +51,7 @@ export interface EngineExports {
  * -100 (a message rejected), -101 (the engine stuck), -102 (a length it refuses).
  */
 export interface ExportExports extends EngineExports {
-  fk_export_new(sampleRate: number, bits: number, bodyLo: number, bodyHi: number): number
+  fk_export_new(sampleRate: number, bits: number, bodyLo: number, bodyHi: number, leadLo: number, leadHi: number): number
   fk_export_free(ex: number): void
   fk_export_inbox(ex: number, len: number): number
   fk_export_submit(ex: number, len: number): number

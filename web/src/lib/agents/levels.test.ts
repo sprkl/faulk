@@ -49,7 +49,8 @@ describe('the held levels', () => {
 })
 
 const job: AnalysisJob = {
-  plan: { body_frames: 48_000, settings: { sample_rate: 48_000 } },
+  // A range of bars: its lead-in (#1218) goes to the render with the body.
+  plan: { body_frames: 48_000, lead_in_frames: 96_000, settings: { sample_rate: 48_000 } },
   setup: new Uint8Array([1]),
   start: new Uint8Array([3]),
   stop: new Uint8Array([2]),
@@ -93,7 +94,7 @@ describe('the offline measure', () => {
     const run = a.run(job, null)
     await tick()
     expect(a.busy).toBe(true)
-    expect(workers[0].started).toMatchObject({ type: 'start', analysis: true, bodyFrames: 48_000 })
+    expect(workers[0].started).toMatchObject({ type: 'start', analysis: true, bodyFrames: 48_000, leadInFrames: 96_000 })
     workers[0].say({
       type: 'done',
       header: new ArrayBuffer(0),

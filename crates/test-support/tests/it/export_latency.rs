@@ -123,3 +123,29 @@ fn a_song_through_ceilings_exports_from_its_first_frame_natively_and_in_wasm() {
         native.write("export-latency-755").display()
     );
 }
+
+#[test]
+fn a_range_of_bars_after_its_lead_in_starts_on_its_first_frame_whatever_the_latency() {
+    // #1218: bar 2 alone is rendered after a lead-in of bar 1, and the latency is dropped after
+    // it: the file is bar 2 of the whole song's, sample for sample.
+    let state = song(true);
+    let whole = export_native(&state, float32()).render();
+    let range = export_native(
+        &state,
+        ExportSettings {
+            region: commands::export::ExportRegion::Bars,
+            from_bar: Some(2),
+            to_bar: Some(2),
+            ..float32()
+        },
+    );
+    assert_eq!(range.body_frames, 96_000);
+    assert_eq!(range.measured_frames, 96_000);
+    let r = range.render();
+    let diff = r.left[..96_000]
+        .iter()
+        .zip(&whole.left[96_000..192_000])
+        .map(|(a, b)| (a - b).abs())
+        .fold(0.0f32, f32::max);
+    assert!(diff < 1e-6, "{diff}");
+}

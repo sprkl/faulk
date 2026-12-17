@@ -107,7 +107,8 @@
 //! is missing, the track is silent. The hold lasts across a stop of the transport, until
 //! `BackToArrangement`, which releases the clip at once as before and gives the track to its
 //! arrangement again, from the transport position of that read ([`crate::arrangement`]'s
-//! rule for a read that starts inside a note). The release of the old content always
+//! rule for a read that starts inside a note). A jump of the transport (a play, a seek, a
+//! region loop wrap) inside a launched clip chases its notes by the same rule (#1218). The release of the old content always
 //! completes before the new clip starts: a sink that fills in between cuts the read, and the
 //! boundary is retried from the cut. This matters when the clip is in the grid and in a
 //! placement of the same track: both read the one table of notes and its held bits.
@@ -229,7 +230,8 @@ impl PackedNote {
 }
 
 /// The notes of a MIDI clip and their delivery order (module doc), in one allocation of
-/// 32-bit words, so that a clip stays small in the clip table: the note count, then each
+/// 32-bit words, so that a clip stays small in the clip table: the note count, the length of
+/// the longest note (a chase looks that far back, [`Events::longest_note`]), then each
 /// note's four words ([`PackedNote`]), then the order (two entries per note,
 /// `index << 1 | 1` for its note-on and `index << 1` for its note-off, sorted by tick, then
 /// note-offs before note-ons, then index: MO-4's order), then one held bit per note.
@@ -240,6 +242,8 @@ pub struct ClipNotes {
 
 /// Words of a packed note.
 const NOTE_WORDS: usize = 4;
+/// Words before the notes: the count and the longest note's length.
+const HEADER_WORDS: usize = 2;
 
 impl ClipNotes {
     /// Builds the table off the audio path ([`ClipNotes::try_with_capacity`], then
@@ -257,7 +261,7 @@ impl ClipNotes {
         check_voices(SCHEDULE_FIRST_VOICE, notes.saturating_add(SPARE_VOICES))?;
         let words = notes
             .checked_mul(NOTE_WORDS + 2)
-            .and_then(|w| w.checked_add(1 + notes.div_ceil(32)))
+            .and_then(|w| w.checked_add(HEADER_WORDS + notes.div_ceil(32)))
             .filter(|_| notes <= (u32::MAX / 2) as usize)
             .ok_or(MsgError::LimitExceeded {
                 what: "notes per clip",
@@ -277,6 +281,13 @@ impl ClipNotes {
         for (words, note) in packed.as_chunks_mut::<NOTE_WORDS>().0.iter_mut().zip(notes) {
             *words = PackedNote::pack(note).words();
         }
+        let longest = packed
+            .as_chunks::<NOTE_WORDS>()
+            .0
+            .iter()
+            .map(|w| PackedNote::from_words(*w).length)
+            .max()
+            .unwrap_or(0);
         let (order, held) = rest.split_at_mut((2 * n).min(rest.len()));
         held.iter_mut().for_each(|w| *w = 0);
         for (i, o) in order.iter_mut().enumerate() {
@@ -294,29 +305,34 @@ impl ClipNotes {
         };
         // In place: the index makes the order total.
         order.sort_unstable_by_key(|&o| key(o));
+        if let Some(w) = self.data.get_mut(1) {
+            *w = longest;
+        }
     }
 
     /// The packed notes, and the order with the held bits.
     fn split_mut(&mut self) -> (&mut [u32], &mut [u32]) {
         let n = self.notes();
-        let (_, body) = self.data.split_at_mut(1.min(self.data.len()));
+        let (_, body) = self.data.split_at_mut(HEADER_WORDS.min(self.data.len()));
         body.split_at_mut((NOTE_WORDS * n).min(body.len()))
     }
 
     fn packed(&self) -> &[u32] {
         let n = self.notes();
-        self.data.get(1..1 + NOTE_WORDS * n).unwrap_or(&[])
+        self.data
+            .get(HEADER_WORDS..HEADER_WORDS + NOTE_WORDS * n)
+            .unwrap_or(&[])
     }
 
     fn order(&self) -> &[u32] {
         let n = self.notes();
-        let at = 1 + NOTE_WORDS * n;
+        let at = HEADER_WORDS + NOTE_WORDS * n;
         self.data.get(at..at + 2 * n).unwrap_or(&[])
     }
 
     fn held_range(&self) -> core::ops::Range<usize> {
         let n = self.notes();
-        let at = 1 + (NOTE_WORDS + 2) * n;
+        let at = HEADER_WORDS + (NOTE_WORDS + 2) * n;
         at..at + n.div_ceil(32)
     }
 
@@ -592,6 +608,18 @@ impl Events for ClipNotes {
 
     fn key(&self, index: usize) -> u8 {
         self.note(index).map_or(0, |n| n.pitch())
+    }
+
+    fn longest_note(&self) -> Tick {
+        Tick(i64::from(self.data.get(1).copied().unwrap_or(0)))
+    }
+
+    fn note_end(&self, entry: usize) -> Option<Tick> {
+        let &o = self.order().get(entry)?;
+        if o & 1 == 0 {
+            return None;
+        }
+        self.note((o >> 1) as usize).map(|n| n.end())
     }
 
     fn first_voice(&self) -> u32 {
@@ -1140,7 +1168,7 @@ impl ClipPlayer {
         read_pieces(
             &mut self.cursor,
             notes,
-            (pl.anchor, length, looping),
+            (pl.anchor, length, looping, pl.anchor),
             (p, end),
             segment,
             start,
@@ -1161,12 +1189,15 @@ fn once_end(clip: &Clip) -> Option<Tick> {
 
 /// Reads the transport ticks `[p, end)` of `segment` from the notes of a clip placed at
 /// `anchor` (its position 0, the transport tick), piece by piece (module doc): the clip's
-/// `length` and `looping` give the pieces. The shared reading of the grid's clip and of an
-/// arrangement's placement ([`crate::arrangement`]). `Err` when the sink filled.
+/// `length` and `looping` give the pieces. `entry` is the transport tick the content began
+/// to play at (the placement's start, the launch boundary): a jump inside a piece chases the
+/// notes that started in that piece, from `entry` or its last loop wrap, whichever is later,
+/// and still sound ([`Cursor::read_chasing`], #1218). The shared reading of the grid's clip
+/// and of an arrangement's placement ([`crate::arrangement`]). `Err` when the sink filled.
 pub(crate) fn read_pieces(
     cursor: &mut Cursor,
     notes: &mut ClipNotes,
-    (anchor, length, looping): (Tick, Tick, Option<LoopRegion>),
+    (anchor, length, looping, entry): (Tick, Tick, Option<LoopRegion>, Tick),
     (p, end): (Tick, Tick),
     segment: &Segment,
     start: usize,
@@ -1177,10 +1208,18 @@ pub(crate) fn read_pieces(
         let Some((local, piece_end)) = piece(anchor, length, looping, t, end) else {
             break;
         };
-        if let Some(local) = local {
+        if let Some((local, first)) = local {
             let base = t.0.saturating_sub(local.0);
             let shifted = segment.shifted(base, t, piece_end);
-            if let Read::Full(frames) = cursor.read(notes, &shifted, start, sink) {
+            // Only where the transport jumped (a play, a seek, a loop wrap), the notes this
+            // piece holds there are chased: those it began to play, from its first tick or
+            // the content's entry when that is later (and not after `t`).
+            let began =
+                t.0.saturating_sub(local.0.saturating_sub(first.0))
+                    .max(entry.0);
+            let since = (segment.jumped && t == segment.from && began <= t.0)
+                .then(|| Tick(local.0.saturating_sub(t.0.saturating_sub(began))));
+            if let Read::Full(frames) = cursor.read_chasing(notes, &shifted, start, sink, since) {
                 return Err(Cut { frames, from: t });
             }
         }
@@ -1190,15 +1229,16 @@ pub(crate) fn read_pieces(
 }
 
 /// The piece of the clip that starts at transport tick `t` (module doc): the clip-local
-/// tick of `t` (`None`: silent until the piece's end) and the transport tick where the
-/// piece ends (at most `end`). `None` when the clip has nothing left to play.
+/// tick of `t` with the clip-local tick the piece plays from (0, or the loop's start after a
+/// wrap) (`None`: silent until the piece's end), and the transport tick where the piece ends
+/// (at most `end`). `None` when the clip has nothing left to play.
 fn piece(
     anchor: Tick,
     length: Tick,
     looping: Option<LoopRegion>,
     t: Tick,
     end: Tick,
-) -> Option<(Option<Tick>, Tick)> {
+) -> Option<(Option<(Tick, Tick)>, Tick)> {
     let e = t.0.saturating_sub(anchor.0);
     let at = |ticks: i64| Tick(t.0.saturating_add(ticks)).min(end);
     match looping {
@@ -1208,7 +1248,7 @@ fn piece(
             } else if e <= length.0 {
                 // Through the clip's last tick: a note-off at `length` is delivered.
                 Some((
-                    Some(Tick(e)),
+                    Some((Tick(e), Tick(0))),
                     at(length.0.saturating_sub(e).saturating_add(1)),
                 ))
             } else {
@@ -1218,7 +1258,7 @@ fn piece(
         Some(r) => {
             let (ls, le) = (r.start().0, r.end().0);
             if (0..le).contains(&e) {
-                Some((Some(Tick(e)), at(le - e)))
+                Some((Some((Tick(e), Tick(0))), at(le - e)))
             } else {
                 let span = le - ls;
                 let k = e.saturating_sub(le).rem_euclid(span);
@@ -1228,7 +1268,7 @@ fn piece(
                 } else {
                     span - k
                 };
-                Some((Some(Tick(ls + k)), at(rest)))
+                Some((Some((Tick(ls + k), Tick(ls))), at(rest)))
             }
         }
     }
@@ -1312,16 +1352,16 @@ mod tests {
         // Intro, then the loop.
         assert_eq!(
             piece(a, Tick(500), r, Tick(1000), Tick(5000)),
-            Some((Some(Tick(0)), Tick(1400)))
+            Some((Some((Tick(0), Tick(0))), Tick(1400)))
         );
         assert_eq!(
             piece(a, Tick(500), r, Tick(1400), Tick(5000)),
-            Some((Some(Tick(100)), Tick(1700)))
+            Some((Some((Tick(100), Tick(100))), Tick(1700)))
         );
         // Before the anchor: in phase with the loop.
         assert_eq!(
             piece(a, Tick(500), r, Tick(900), Tick(5000)),
-            Some((Some(Tick(200)), Tick(1000)))
+            Some((Some((Tick(200), Tick(100))), Tick(1000)))
         );
         // Played once: silent before, through the last tick, then nothing.
         assert_eq!(
@@ -1330,7 +1370,7 @@ mod tests {
         );
         assert_eq!(
             piece(a, Tick(500), None, Tick(1200), Tick(5000)),
-            Some((Some(Tick(200)), Tick(1501)))
+            Some((Some((Tick(200), Tick(0))), Tick(1501)))
         );
         assert_eq!(piece(a, Tick(500), None, Tick(1501), Tick(5000)), None);
     }

@@ -23,6 +23,11 @@ export interface ToStart {
   bits: number
   /** Frames of the content, before the tail. */
   bodyFrames: number
+  /**
+   * Frames the transport plays before the content, rendered and dropped (#1218): a range of bars starts two bars
+   * early, so that what sounds into it is there (`ExportPlan.lead_in_frames`). 0 or absent: none.
+   */
+  leadInFrames?: number
   /** The stream that sets the engine up. */
   setup: ArrayBuffer
   /** The stream that starts it after the pre-roll. */
@@ -52,7 +57,7 @@ export interface ContentLevels {
 }
 
 export type FromExport =
-  /** Bytes of the file after the header, with how far the render is. */
+  /** Bytes of the file after the header, with how far the render is (`rendered`: frames of the content, the lead-in left out). */
   | { type: 'chunk'; bytes: ArrayBuffer; rendered: number; body: number; tail: boolean }
   /** The render is complete: the header to put at the start of the file, and what was measured. */
   | {
@@ -110,7 +115,8 @@ async function run(message: ToStart, post: Post, room?: () => Promise<void>) {
   ex.fk_set_role(ROLE_PREPARE)
   const bodyLo = message.bodyFrames % 2 ** 32
   const bodyHi = Math.floor(message.bodyFrames / 2 ** 32)
-  const handle = ex.fk_export_new(message.sampleRate, message.bits, bodyLo, bodyHi)
+  const leadIn = message.leadInFrames ?? 0
+  const handle = ex.fk_export_new(message.sampleRate, message.bits, bodyLo, bodyHi, leadIn % 2 ** 32, Math.floor(leadIn / 2 ** 32))
   if (!handle) throw new ExportFailure('the engine refused the export', null)
   const put = (bytes: ArrayBuffer): number => {
     const at = ex.fk_export_inbox(handle, bytes.byteLength)
@@ -139,7 +145,7 @@ async function run(message: ToStart, post: Post, room?: () => Promise<void>) {
         {
           type: 'chunk',
           bytes,
-          rendered: ex.fk_export_stat(handle, 0),
+          rendered: Math.max(0, ex.fk_export_stat(handle, 0) - leadIn),
           body: ex.fk_export_stat(handle, 2),
           tail: phase !== 0,
         },
