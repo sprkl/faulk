@@ -30,6 +30,7 @@ fn messages_round_trip_through_json() {
             sample_rate: 48_000,
             bits: 24,
             body_frames: 96_000,
+            lead_in_frames: 188_852,
             setup: "AAEC".into(),
             start: "".into(),
             stop: "AA==".into(),
@@ -478,4 +479,15 @@ fn bundle_carries_the_faders_law_with_the_commands_bounds() {
     assert_eq!(engine::fader::MAX_DB, project::MAX_GAIN_DB);
     assert_eq!(taper[0][0], 0.0);
     assert_eq!(taper[taper.len() - 1][0], 1.0);
+}
+
+#[test]
+fn an_export_start_without_a_lead_in_has_none() {
+    let text = r#"{"type":"export.start","id":1,"project":"01J0000000000000000000000A","name":"Song","sample_rate":48000,"bits":24,"body_frames":96000,"setup":"","start":"","stop":""}"#;
+    let Ok(ClientMessage::ExportStart { lead_in_frames, .. }) =
+        serde_json::from_str::<ClientMessage>(text)
+    else {
+        panic!("an export.start")
+    };
+    assert_eq!(lead_in_frames, 0);
 }

@@ -99,7 +99,7 @@ export interface AnalyzerDeps {
 
 /** What the measure needs of a prepared render (`ExportJob` when ready). */
 export interface AnalysisJob {
-  plan: { body_frames: number; settings: { sample_rate: number } }
+  plan: { body_frames: number; lead_in_frames: number; settings: { sample_rate: number } }
   setup: Uint8Array
   start: Uint8Array
   stop: Uint8Array
@@ -187,6 +187,7 @@ export class RenderAnalyzer {
           sampleRate: job.plan.settings.sample_rate,
           bits: 24,
           bodyFrames: job.plan.body_frames,
+          leadInFrames: job.plan.lead_in_frames,
           setup,
           start: start0,
           stop,

@@ -326,6 +326,13 @@
             "minimum": 0,
             "type": "integer"
           },
+          "lead_in_frames": {
+            "default": 0,
+            "description": "Frames rendered before the content and dropped: a range of bars starts two bars\nearly (#1218, `engine::offline` > Lead-in). 0 when absent.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "name": {
             "type": "string"
           },
@@ -38372,18 +38379,30 @@
               "$ref": "#/$defs/Tick",
               "description": "Where the content ends, in ticks; the tail follows."
             },
+            "lead_in_frames": {
+              "description": "Frames from `lead_in_tick` to `start_tick` at the sample rate (the sample that holds\n`start_tick`, where the engine places its events): rendered, neither written nor\nmeasured.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "lead_in_tick": {
+              "$ref": "#/$defs/Tick",
+              "description": "Where the transport starts: [`LEAD_IN_BARS`] bars before a range of bars (bar 1 at the\nearliest), `start_tick` otherwise (module doc)."
+            },
             "settings": {
               "$ref": "#/$defs/ExportSettings"
             },
             "start_tick": {
               "$ref": "#/$defs/Tick",
-              "description": "Where the render starts, in ticks."
+              "description": "Where the content starts, in ticks."
             }
           },
           "required": [
             "settings",
             "start_tick",
             "end_tick",
+            "lead_in_tick",
+            "lead_in_frames",
             "body_frames",
             "duration_secs"
           ],
@@ -48708,7 +48727,7 @@
       "title": "SnapshotReport"
     }
   },
-  "protocol_version": 79,
+  "protocol_version": 80,
   "scale_intervals": [
     {
       "intervals": [

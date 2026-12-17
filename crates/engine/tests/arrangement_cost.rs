@@ -160,3 +160,53 @@ fn a_thousand_tracks_with_one_long_placement_of_a_silent_clip() {
         with - baseline
     );
 }
+
+#[test]
+fn a_seek_every_block_that_chases_through_the_longest_scan() {
+    // #1218, the worst case of a chase: 64 tracks, each with a clip whose first note lasts the
+    // whole clip and 8 000 short notes after it, so that a seek looks at the most entries a
+    // chase may (`MAX_CHASE_SCAN`) on every track. A seek every block.
+    const TRACKS: u32 = 64;
+    let (mut p, mut e) = rig(TRACKS);
+    for t in 0..TRACKS {
+        let mut notes = vec![note(0, 1_000_000)];
+        notes.extend((0..8_000).map(|i| note(10 + i * 20, 10)));
+        p.handle(M::ClipNotesUpload {
+            clip: ClipSlot(t),
+            length: Tick(1_000_000),
+            looping: None,
+            first: 0,
+            total: notes.len() as u32,
+            notes,
+        })
+        .unwrap();
+        p.handle(M::TrackPlacementsUpload {
+            track: TrackSlot(t),
+            first: 0,
+            total: 1,
+            placements: vec![placement(t, t, 0, 1_000_000)],
+        })
+        .unwrap();
+    }
+    p.handle(M::Play { from: Tick(0) }).unwrap();
+    p.flush();
+    let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+    e.process(&mut l, &mut r);
+    let mut spent = 0.0;
+    for b in 0..BLOCKS {
+        // Past the 8 000 short notes: the scan from the long note's start covers them all.
+        p.handle(M::Seek {
+            tick: Tick(200_000 + (b as i64 % 7) * 1_000),
+        })
+        .unwrap();
+        p.flush();
+        let start = Instant::now();
+        e.process(&mut l, &mut r);
+        spent += start.elapsed().as_secs_f64();
+        p.collect();
+    }
+    check(
+        "64 tracks chasing through 4 096 entries at a seek every block",
+        spent * 1e6 / BLOCKS as f64,
+    );
+}

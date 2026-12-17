@@ -43,6 +43,7 @@ async function render(core: ProjectCore, request: ExportRequest, room?: () => Pr
     sampleRate: job.plan.settings.sample_rate,
     bits: { pcm16: 16, pcm24: 24, float32: 32 }[job.plan.settings.bit_depth],
     bodyFrames: job.plan.body_frames,
+    leadInFrames: job.plan.lead_in_frames,
     setup: job.setup.slice().buffer,
     start: job.start.slice().buffer,
     stop: job.stop.slice().buffer,
@@ -363,6 +364,7 @@ describe('project.measure_audio through the shipped modules (#1005)', () => {
         sampleRate: job.plan.settings.sample_rate,
         bits: 24,
         bodyFrames: job.plan.body_frames,
+        leadInFrames: job.plan.lead_in_frames,
         setup: job.setup.slice().buffer,
         start: job.start.slice().buffer,
         stop: job.stop.slice().buffer,
@@ -415,5 +417,80 @@ describe('project.measure_audio through the shipped modules (#1005)', () => {
     expect(JSON.stringify(core.project())).toBe(before)
     expect(JSON.stringify(core.history())).toBe(history)
     expect(core.run({ type: 'project.measure_audio', ...fields }).report.status).toBe('refused')
+  })
+})
+
+describe('a range of bars (#1218)', () => {
+  /** A core with one note held over three bars and short notes in bars 1 and 2, on the synth. */
+  function held(): ProjectCore {
+    const core = ProjectCore.create(module, 'single_synth', 1, seed)
+    const run = (command: Command) => {
+      const { report } = core.run(command)
+      if (report.status !== 'applied') throw new Error(JSON.stringify(report))
+      return report.output
+    }
+    const created = run({ type: 'clip.create', track: SINGLE_SYNTH.track, at: { at: 'arrangement', start: 0 }, length: 4 * 3840 })
+    if (created.type !== 'clip.create') throw new Error('a clip')
+    const note = (start: number, pitch: number, length: number) => ({ start, pitch, length, velocity: 100, cents: 0, chance: 100, repeat: 1 })
+    run({ type: 'clip.notes.add', clip: created.clip, notes: [note(0, 48, 3 * 3840), note(0, 72, 480), note(3840, 74, 480)] })
+    return core
+  }
+
+  /** The left channel of a 32-bit float file. */
+  function left(messages: FromExport[]): Float32Array {
+    const { file } = wav(messages)
+    const samples = new Float32Array(file.slice(58).buffer)
+    return samples.filter((_, i) => i % 2 === 0)
+  }
+
+  it('starts two bars before the range, drops them, and holds what the song holds there', async () => {
+    const core = held()
+    const song = left((await render(core, { bit_depth: 'float32' })).messages)
+    const { job, messages } = await render(core, { region: 'bars', from_bar: 3, to_bar: 3, bit_depth: 'float32' })
+    // Bar 3 is 8 s into the song at 120 BPM; its lead-in is bars 1 and 2, rendered and dropped.
+    expect(job.plan.start_tick).toBe(2 * 3840)
+    expect(job.plan.lead_in_tick).toBe(0)
+    expect(job.plan.lead_in_frames).toBe(4 * 48_000)
+    expect(job.plan.body_frames).toBe(2 * 48_000)
+    // The progress counts the range only.
+    const chunks = messages.filter((m) => m.type === 'chunk')
+    expect(Math.max(...chunks.map((m) => (m.type === 'chunk' ? m.rendered : 0)))).toBeGreaterThanOrEqual(2 * 48_000)
+    expect(chunks[0]?.type === 'chunk' && chunks[0].rendered).toBeLessThanOrEqual(2 * 48_000)
+    // The note held from bar 1 sounds from the range's first frame, sample for sample the song's bar 3.
+    const range = left(messages)
+    let diff = 0
+    for (let i = 0; i < 90_000; i++) diff = Math.max(diff, Math.abs(range[i]! - song[4 * 48_000 + i]!))
+    expect(diff).toBeLessThan(1e-4)
+    expect(Math.max(...Array.from(range.subarray(0, 4800), Math.abs))).toBeGreaterThan(0.01)
+  })
+
+  it('measures the range the same way: the level of bar 3 alone is the level of bar 3 in the song', async () => {
+    const core = held()
+    const job = core.exportJob({ analysis: true, from_bar: 3, to_bar: 3 })
+    if (job.status !== 'ready') throw new Error(JSON.stringify(job))
+    expect(job.plan.lead_in_frames).toBe(4 * 48_000)
+    const messages: FromExport[] = []
+    await renderExport(
+      {
+        type: 'start',
+        module: engine.slice(0),
+        sampleRate: job.plan.settings.sample_rate,
+        bits: 24,
+        bodyFrames: job.plan.body_frames,
+        leadInFrames: job.plan.lead_in_frames,
+        setup: job.setup.slice().buffer,
+        start: job.start.slice().buffer,
+        stop: job.stop.slice().buffer,
+        folder: null,
+        analysis: true,
+      },
+      (message) => messages.push(message),
+    )
+    const done = messages.find((m) => m.type === 'done')
+    if (done?.type !== 'done' || !done.levels) throw new Error(JSON.stringify(messages.at(-1)))
+    expect(done.levels.frames).toBe(2 * 48_000)
+    const song = left((await render(core, { bit_depth: 'float32' })).messages).subarray(4 * 48_000, 6 * 48_000)
+    const rms = Math.sqrt(song.reduce((sum, x) => sum + x * x, 0) / song.length)
+    expect(20 * Math.log10(done.levels.master.rms_l)).toBeCloseTo(20 * Math.log10(rms), 1)
   })
 })

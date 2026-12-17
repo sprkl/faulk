@@ -27,6 +27,9 @@ const PLAN = {
   settings: { region: 'song', bit_depth: 'pcm24', sample_rate: 48_000 },
   start_tick: 0,
   end_tick: 7680,
+  // What the core says (#1218: two bars for a range of bars); the dialog passes it on as is.
+  lead_in_tick: 0,
+  lead_in_frames: 96_000,
   body_frames: 192_000,
   duration_secs: 4,
 } as const
@@ -608,7 +611,7 @@ describe('an export', () => {
     // The file is asked for first, with room for the header.
     expect(deps.pick).toHaveBeenCalledWith('My- song-.wav', 44, null)
     expect(exporter.phase).toBe('rendering')
-    expect(worker.started).toMatchObject({ type: 'start', sampleRate: 48_000, bits: 24, bodyFrames: 192_000 })
+    expect(worker.started).toMatchObject({ type: 'start', sampleRate: 48_000, bits: 24, bodyFrames: 192_000, leadInFrames: 96_000 })
     expect(new Uint8Array(worker.started!.setup)).toEqual(Uint8Array.of(1, 2, 3))
     expect(new Uint8Array(worker.started!.start)).toEqual(Uint8Array.of(5))
     expect(new Uint8Array(worker.started!.stop)).toEqual(Uint8Array.of(4))
@@ -1034,7 +1037,14 @@ describe('the export in Boost, written by the helper (#319)', () => {
     expect(exporter.phase).toBe('rendering')
     expect(helper.started).toHaveLength(1)
     const sent = helper.started[0]!
-    expect(sent).toMatchObject({ project: '01J0000000000000000000000A', name: 'My- song-', sample_rate: 48_000, bits: 24, body_frames: 192_000 })
+    expect(sent).toMatchObject({
+      project: '01J0000000000000000000000A',
+      name: 'My- song-',
+      sample_rate: 48_000,
+      bits: 24,
+      body_frames: 192_000,
+      lead_in_frames: 96_000,
+    })
     // The job's own bytes, in standard base64.
     expect([...Uint8Array.from(atob(sent.setup), (c) => c.charCodeAt(0))]).toEqual([1, 2, 3])
     expect(atob(sent.start).charCodeAt(0)).toBe(5)

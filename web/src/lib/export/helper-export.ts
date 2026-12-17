@@ -12,6 +12,8 @@ export interface HelperExportStart {
   sample_rate: number
   bits: number
   body_frames: number
+  /** Frames rendered before the content and dropped (#1218). */
+  lead_in_frames: number
   setup: string
   start: string
   stop: string

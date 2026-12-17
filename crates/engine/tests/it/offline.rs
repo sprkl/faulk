@@ -20,6 +20,7 @@ const EPOCH: u16 = 1;
 fn plan(frames: u64) -> Plan {
     Plan {
         body_frames: frames,
+        lead_in_frames: 0,
         format: SampleFormat::Float32,
     }
 }
@@ -154,6 +155,79 @@ fn the_length_is_checked_at_the_door() {
         Offline::new(RATE, plan(longest + 1)).unwrap_err(),
         OfflineError::Length
     );
+}
+
+#[test]
+fn a_lead_in_longer_than_the_longest_body_is_refused() {
+    let longest = (MAX_BODY_SECS * f64::from(RATE)) as u64;
+    let with = |lead_in_frames| Plan {
+        lead_in_frames,
+        ..plan(4_800)
+    };
+    assert!(Offline::new(RATE, with(longest)).is_ok());
+    assert_eq!(
+        Offline::new(RATE, with(longest + 1)).unwrap_err(),
+        OfflineError::Length
+    );
+}
+
+/// Renders `plan` of the two-bar song (played from its start), returning the render and the
+/// file's samples (left, right interleaved).
+fn render_plan(plan: Plan) -> (Offline, Vec<f32>) {
+    let mut offline = Offline::new(RATE, plan).unwrap();
+    offline.submit(&stream(0, master(0.8, false))).unwrap();
+    let mut samples = Vec::new();
+    while offline.step(MAX_STEP_FRAMES).unwrap() != Phase::Done {
+        samples.extend(
+            offline
+                .pcm()
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b)),
+        );
+    }
+    (offline, samples)
+}
+
+#[test]
+fn a_lead_in_is_rendered_but_neither_written_nor_measured() {
+    // The song's second bar (2 s from 2 s, one note a beat) with a lead-in of its first bar,
+    // against the whole song: the file holds the second bar exactly, and the measure is that
+    // bar's.
+    let bar = 2 * u64::from(RATE);
+    let (whole, all) = render_plan(plan(2 * bar));
+    let (ranged, part) = render_plan(Plan {
+        lead_in_frames: bar,
+        ..plan(bar)
+    });
+    assert_eq!(ranged.lead_in(), bar);
+    assert!(ranged.written() >= bar, "the content is whole");
+    let at = 2 * bar as usize;
+    assert_eq!(
+        &part[..2 * bar as usize],
+        &all[at..at + 2 * bar as usize],
+        "the file starts on the frame after the lead-in"
+    );
+    // The tail of the ranged file is the whole song's tail.
+    assert_eq!(part.len(), all.len() - at);
+    let measure = ranged.measure().expect("measured");
+    assert_eq!(measure.frames, bar);
+    let level = |samples: &[f32]| {
+        let left: Vec<f32> = samples.iter().step_by(2).copied().collect();
+        (left.iter().map(|s| s * s).sum::<f32>() / left.len() as f32).sqrt()
+    };
+    let expected = level(&all[at..at + 2 * bar as usize]);
+    // The meter is the output before the protection: under it here, the same signal.
+    assert!(
+        (measure.master.rms_l - expected).abs() < expected * 1e-3,
+        "{} against {expected}",
+        measure.master.rms_l
+    );
+    assert!(whole.measure().unwrap().frames == 2 * bar);
+    // The peak is the file's, the lead-in left out.
+    let peak = part.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    assert_eq!(ranged.peak(), peak);
 }
 
 #[test]
@@ -292,6 +366,7 @@ fn integer_formats_round_and_the_output_protection_keeps_the_ceiling() {
             RATE,
             Plan {
                 body_frames: 4_800,
+                lead_in_frames: 0,
                 format,
             },
         )

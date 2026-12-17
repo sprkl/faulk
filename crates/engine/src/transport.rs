@@ -75,6 +75,11 @@ pub struct Segment {
     /// Added to a tick before it is mapped to a sample: 0 for the clock's segments, the
     /// clip's anchor for a piece of a clip ([`Segment::shifted`]).
     shift: i64,
+    /// The playhead jumped to `from` at the first frame: the first segment after a `Play`, a
+    /// `Seek` or a loop wrap (#1218: the notes sounding at `from` are chased,
+    /// [`crate::events::Cursor::read_chasing`]). A piece of it keeps it only when it starts at
+    /// `from`.
+    pub jumped: bool,
 }
 
 impl Segment {
@@ -121,6 +126,7 @@ impl Segment {
             origin_sample: 0.0,
             samples_per_tick: 1.0e6,
             shift: 0,
+            jumped: false,
         }
     }
 
@@ -178,6 +184,7 @@ impl Segment {
             frames: end - start,
             from,
             to: Tick(to.0.clamp(from.0, self.to.0.max(from.0))),
+            jumped: self.jumped && from == self.from,
             ..*self
         }
     }
@@ -273,6 +280,8 @@ pub struct Transport {
     /// Cues taken (a `Play` or a `Seek` to a tick) since the construction: a stopped seek to
     /// the tick where the playhead stands changes nothing else.
     cues: u64,
+    /// The next segment starts where the playhead jumped to ([`Segment::jumped`]).
+    jumped: bool,
 }
 
 impl Transport {
@@ -300,6 +309,7 @@ impl Transport {
             loop_active: false,
             wraps: 0,
             cues: 0,
+            jumped: false,
         }
     }
 
@@ -511,6 +521,7 @@ impl Transport {
                     origin_sample,
                     samples_per_tick: spt,
                     shift: 0,
+                    jumped: self.jumped,
                 }
             } else {
                 let to = Tick(self.position_at(block_end).ceil() as i64);
@@ -526,10 +537,19 @@ impl Transport {
                     origin_sample,
                     samples_per_tick: spt,
                     shift: 0,
+                    jumped: self.jumped,
                 }
             };
             if segment.frames > 0 || segment.from < segment.to {
+                self.jumped = false;
+                if wrap.is_some() {
+                    // The segment after the wrap starts at the loop's start.
+                    self.jumped = true;
+                }
                 return Some(segment);
+            }
+            if wrap.is_some() {
+                self.jumped = true;
             }
         }
         None
@@ -568,6 +588,7 @@ impl Transport {
     }
 
     fn start_at(&mut self, tick: f64, next: Tick) {
+        self.jumped = true;
         self.previous = None;
         self.running = true;
         self.anchor_tick = tick;

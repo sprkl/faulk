@@ -36,6 +36,8 @@ pub struct ExportRequest {
     pub sample_rate: u32,
     pub format: SampleFormat,
     pub body_frames: u64,
+    /// Frames rendered before the content and dropped (#1218, `engine::offline` > Lead-in).
+    pub lead_in_frames: u64,
     pub setup: Vec<u8>,
     pub start: Vec<u8>,
     pub stop: Vec<u8>,
@@ -70,6 +72,7 @@ pub struct StartFields<'a> {
     pub sample_rate: u32,
     pub bits: u32,
     pub body_frames: u64,
+    pub lead_in_frames: u64,
     pub setup: &'a str,
     pub start: &'a str,
     pub stop: &'a str,
@@ -98,6 +101,11 @@ pub fn parse(fields: StartFields<'_>) -> Result<ExportRequest, ExportFailure> {
             "the content lasts from one frame to 30 minutes",
         ));
     }
+    if fields.lead_in_frames as f64 > MAX_BODY_SECS * f64::from(fields.sample_rate) {
+        return Err(ExportFailure::invalid(
+            "the lead-in lasts at most 30 minutes",
+        ));
+    }
     // Bounded before anything is decoded: base64 holds 3 bytes per 4 characters.
     let encoded = fields.setup.len() + fields.start.len() + fields.stop.len();
     if encoded / 4 * 3 > protocol::MAX_EXPORT_STREAM_BYTES + 6 {
@@ -118,6 +126,7 @@ pub fn parse(fields: StartFields<'_>) -> Result<ExportRequest, ExportFailure> {
         sample_rate: fields.sample_rate,
         format,
         body_frames: fields.body_frames,
+        lead_in_frames: fields.lead_in_frames,
         setup: decode("setup", fields.setup)?,
         start: decode("start", fields.start)?,
         stop: decode("stop", fields.stop)?,
@@ -219,6 +228,7 @@ pub fn run(
 ) -> Result<Exported, ExportFailure> {
     let plan = engine::offline::Plan {
         body_frames: request.body_frames,
+        lead_in_frames: request.lead_in_frames,
         format: request.format,
     };
     let mut offline = Offline::new(request.sample_rate, plan).map_err(render_error)?;
