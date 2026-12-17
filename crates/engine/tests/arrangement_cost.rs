@@ -160,3 +160,97 @@ fn a_thousand_tracks_with_one_long_placement_of_a_silent_clip() {
         with - baseline
     );
 }
+
+/// 64 tracks, each with a clip whose first note lasts the whole clip and 8 000 short notes
+/// after it: a jump past them looks at the most entries a chase may (`MAX_CHASE_SCAN`) on
+/// every track (#1218).
+fn chasing_rig() -> (Preparer, Engine) {
+    const TRACKS: u32 = 64;
+    let (mut p, e) = rig(TRACKS);
+    for t in 0..TRACKS {
+        let mut notes = vec![note(0, 1_000_000)];
+        notes.extend((0..8_000).map(|i| note(10 + i * 20, 10)));
+        p.handle(M::ClipNotesUpload {
+            clip: ClipSlot(t),
+            length: Tick(1_000_000),
+            looping: None,
+            first: 0,
+            total: notes.len() as u32,
+            notes,
+        })
+        .unwrap();
+        p.handle(M::TrackPlacementsUpload {
+            track: TrackSlot(t),
+            first: 0,
+            total: 1,
+            placements: vec![placement(t, t, 0, 1_000_000)],
+        })
+        .unwrap();
+    }
+    p.flush();
+    (p, e)
+}
+
+#[test]
+fn a_seek_every_block_that_chases_through_the_longest_scan() {
+    let (mut p, mut e) = chasing_rig();
+    p.handle(M::Play { from: Tick(0) }).unwrap();
+    p.flush();
+    let (mut l, mut r) = (vec![0.0f32; BLOCK], vec![0.0f32; BLOCK]);
+    e.process(&mut l, &mut r);
+    let mut spent = 0.0;
+    for b in 0..BLOCKS {
+        // Past the 8 000 short notes: the scan starts at the long note.
+        p.handle(M::Seek {
+            tick: Tick(200_000 + (b as i64 % 7) * 1_000),
+        })
+        .unwrap();
+        p.flush();
+        let start = Instant::now();
+        e.process(&mut l, &mut r);
+        spent += start.elapsed().as_secs_f64();
+        p.collect();
+    }
+    check(
+        "64 tracks chasing at a seek every block",
+        spent * 1e6 / BLOCKS as f64,
+    );
+}
+
+#[test]
+fn a_region_loop_of_four_ticks_chases_at_every_wrap_within_the_quantum() {
+    // The worklet's quantum (128 frames, 2.67 ms at 48 kHz) and a region loop of 4 ticks (100
+    // frames at 120 BPM): about one wrap a quantum, each a chase on 64 tracks. The slowest
+    // quantum is held to a quarter of its length.
+    const QUANTUM: usize = 128;
+    let (mut p, mut e) = chasing_rig();
+    p.handle(M::SetLoop {
+        region: engine::time::LoopRegion::new(Tick(200_000), Tick(200_004)),
+    })
+    .unwrap();
+    p.handle(M::Play {
+        from: Tick(200_000),
+    })
+    .unwrap();
+    p.flush();
+    let (mut l, mut r) = (vec![0.0f32; QUANTUM], vec![0.0f32; QUANTUM]);
+    e.process(&mut l, &mut r);
+    let (mut spent, mut slowest) = (0.0f64, 0.0f64);
+    const QUANTA: usize = 2_000;
+    for _ in 0..QUANTA {
+        let start = Instant::now();
+        e.process(&mut l, &mut r);
+        let took = start.elapsed().as_secs_f64() * 1e6;
+        spent += took;
+        slowest = slowest.max(took);
+        p.collect();
+    }
+    let budget = QUANTUM as f64 / f64::from(RATE) * 1e6;
+    let mean = spent / QUANTA as f64;
+    println!(
+        "64 tracks, a wrap a quantum: {mean:.1} µs per quantum of {QUANTUM} frames on average, {slowest:.1} µs at most (the quantum lasts {budget:.0} µs)"
+    );
+    if !cfg!(debug_assertions) {
+        assert!(mean < budget / 4.0, "{mean} µs");
+    }
+}

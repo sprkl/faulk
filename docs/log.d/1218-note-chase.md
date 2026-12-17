@@ -1,0 +1,2 @@
+2026-12-17
+* **Update** (#1218): notes held at the point the transport jumps to (play from a position, seek, region loop wrap) are chased: started there for their remaining length, attack retriggered; offline renders of a range of bars start two bars before it and drop them. `specs/02-decoupage-mvp.md` rewrites the AR-2 rule of a start in the middle of a note (and marks its decision as replaced) and gets a "Plage de mesures : deux mesures d'avance" bullet in the export implementation.

@@ -215,10 +215,10 @@ fn a_clip_note_is_quantised_alike_on_both_targets_and_a_stop_or_a_jump_ends_it()
             "stop" => {
                 s.run(Command::Transport(transport::Command::Stop {}));
             }
-            // Mid-note, past its start: the clip does not start it again.
+            // Past the note's end: the jump ends it (a seek inside it would chase it, #1218).
             "seek" => {
                 s.run(Command::Transport(transport::Command::Seek {
-                    tick: Tick(3840),
+                    tick: Tick(7680),
                 }));
             }
             _ => {}

@@ -949,20 +949,24 @@ unsafe fn export<'a>(ptr: *mut Export) -> Option<&'a mut Export> {
 }
 
 /// A new export at `sample_rate`, of `bits` (16, 24 or 32) per sample, whose content lasts
-/// `body_lo | body_hi << 32` frames. Null when refused (a length of 0 or over 30 minutes,
-/// another format, no memory).
+/// `body_lo | body_hi << 32` frames after a lead-in of `lead_lo | lead_hi << 32` frames,
+/// rendered and dropped (#1218, `engine::offline` > Lead-in). Null when refused (a length of 0
+/// or over 30 minutes, a lead-in over 30 minutes, another format, no memory).
 #[unsafe(no_mangle)]
 pub extern "C" fn fk_export_new(
     sample_rate: u32,
     bits: u32,
     body_lo: u32,
     body_hi: u32,
+    lead_lo: u32,
+    lead_hi: u32,
 ) -> *mut Export {
     let Some(format) = engine::offline::SampleFormat::from_bits(bits) else {
         return core::ptr::null_mut();
     };
     let plan = engine::offline::Plan {
         body_frames: u64::from(body_lo) | (u64::from(body_hi) << 32),
+        lead_in_frames: u64::from(lead_lo) | (u64::from(lead_hi) << 32),
         format,
     };
     match engine::offline::Offline::new(sample_rate, plan) {

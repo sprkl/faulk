@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 79;
+pub const PROTOCOL_VERSION: u32 = 80;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -546,6 +546,10 @@ pub enum ClientMessage {
         /// 16, 24 or 32 (float).
         bits: u32,
         body_frames: u64,
+        /// Frames rendered before the content and dropped: a range of bars starts two bars
+        /// early (#1218, `engine::offline` > Lead-in). 0 when absent.
+        #[serde(default)]
+        lead_in_frames: u64,
         setup: String,
         start: String,
         stop: String,

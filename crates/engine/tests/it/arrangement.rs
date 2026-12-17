@@ -17,6 +17,7 @@ use engine::device::{
     ParamDescriptor,
 };
 use engine::engine::{Engine, Preparer, channel};
+use engine::events::MAX_CHASE_SCAN;
 use engine::msg::{
     ActiveClip, ClipSlot, ClipState, ControlMsg as M, DeviceKind, DeviceSlot, MsgError, Note,
     ParamId, Placement, PlacementSlot, SceneSlot, Span, TrackKind, TrackSlot, try_box,
@@ -619,7 +620,7 @@ fn long_note_project(r: &mut Rig) {
 }
 
 #[test]
-fn a_seek_into_a_long_note_neither_restarts_it_nor_leaves_it_held() {
+fn a_seek_into_a_long_note_starts_it_again_there_and_its_own_note_off_ends_it() {
     for size in [1, 128, 2048] {
         let mut r = Rig::new(48_000, 1, Quantize::Bar);
         long_note_project(&mut r);
@@ -628,16 +629,17 @@ fn a_seek_into_a_long_note_neither_restarts_it_nor_leaves_it_held() {
         r.send(&[M::Seek { tick: Tick(960) }]);
         let at = r.frames;
         r.run_to(at + 100_000, size);
-        // The long note started once, on its tick; the seek ended it on the first sample
-        // and its own note-off (tick 1920) was dropped; the note after it is exact.
+        // The seek ends the long note on its first sample and starts it again there (#1218):
+        // the note sounds at tick 960. Its own note-off (tick 1920) ends it; the note after
+        // it is exact.
         assert_eq!(
             ons(0),
-            vec![(0, 60), (at + 36_000, 62)],
-            "blocks of {size}: not late, not twice"
+            vec![(0, 60), (at, 60), (at + 36_000, 62)],
+            "blocks of {size}: chased once, at the seek"
         );
         assert_eq!(
             offs(0),
-            vec![(at, 60), (at + 38_500, 62)],
+            vec![(at, 60), (at + 24_000, 60), (at + 38_500, 62)],
             "blocks of {size}"
         );
         assert_nothing_held(0);
@@ -645,17 +647,162 @@ fn a_seek_into_a_long_note_neither_restarts_it_nor_leaves_it_held() {
 }
 
 #[test]
-fn playing_from_the_middle_of_a_note_does_not_start_it() {
+fn playing_from_the_middle_of_a_note_starts_it_on_the_first_sample() {
     for rate in [48_000, 44_100] {
         let mut r = Rig::new(rate, 1, Quantize::Bar);
         long_note_project(&mut r);
         r.send(&[play(960)]);
         r.run(120_000, 100);
         let f = |tick: i64| r.frame(0, 960, tick);
-        assert_eq!(ons(0), vec![(f(2400), 62)], "{rate} Hz");
-        assert_eq!(offs(0), vec![(f(2500), 62)]);
+        assert_eq!(ons(0), vec![(0, 60), (f(2400), 62)], "{rate} Hz");
+        assert_eq!(offs(0), vec![(f(1920), 60), (f(2500), 62)]);
         assert_nothing_held(0);
     }
+}
+
+#[test]
+fn a_note_that_ends_on_the_tick_of_the_play_is_not_started() {
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    long_note_project(&mut r);
+    // The long note is 0 to 1920: a play from 1920 is past it.
+    r.send(&[play(1920)]);
+    r.run(60_000, 128);
+    assert_eq!(ons(0), vec![(r.frame(0, 1920, 2400), 62)]);
+    assert_nothing_held(0);
+}
+
+#[test]
+fn a_placement_whose_start_cuts_a_note_does_not_start_it_even_on_a_play_from_there() {
+    // The placement plays the clip from its tick 960, inside the long note (0 to 1920).
+    for from in [0i64, 1000, 1500] {
+        let mut r = Rig::new(48_000, 1, Quantize::Bar);
+        r.send(&[
+            upload(0, 3840, None, vec![note(0, 1920, 60), note(2400, 100, 62)]),
+            arrange(0, vec![placed(0, 0, 1000, 960, 2880)]),
+            play(from),
+        ]);
+        r.run(120_000, 128);
+        // Played into the placement, or from its first tick: the cut note is not heard.
+        // Played from inside it (1500, the clip's 1460): the note started at the clip's
+        // 960, where the placement began, so it is not one the placement plays either.
+        assert_eq!(
+            ons(0).iter().filter(|e| e.1 == 60).count(),
+            0,
+            "played from {from}"
+        );
+        assert_eq!(ons(0).iter().filter(|e| e.1 == 62).count(), 1);
+        assert_nothing_held(0);
+    }
+}
+
+#[test]
+fn a_play_inside_a_note_the_placement_started_chases_it() {
+    // The placement starts at 1000 on the clip's 0: the long note is 1000 to 2920.
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    r.send(&[
+        upload(0, 3840, None, vec![note(0, 1920, 60), note(2400, 100, 62)]),
+        arrange(0, vec![placed(0, 0, 1000, 0, 3840)]),
+        play(2000),
+    ]);
+    r.run(120_000, 128);
+    let f = |tick: i64| r.frame(0, 2000, tick);
+    assert_eq!(ons(0), vec![(0, 60), (f(3400), 62)]);
+    assert_eq!(offs(0), vec![(f(2920), 60), (f(3500), 62)]);
+    assert_nothing_held(0);
+}
+
+/// `count` notes held from the first 50 ticks to about 2000, placed from tick 0 and played
+/// from there (each started on its own tick), then sought to 1100: the seek releases them
+/// all and chases [`MAX_CHASE_SCAN`] of them, more note events than a sub-block takes. Returns
+/// the frame of the seek.
+fn many_held_notes_sought(r: &mut Rig, count: usize, size: usize) -> u64 {
+    let notes: Vec<_> = (0..count)
+        .map(|i| note(i as i64 % 50, 2000, (i % 120) as u8))
+        .collect();
+    r.send(&[
+        upload(0, 3840, None, notes),
+        arrange(0, vec![placed(0, 0, 0, 0, 3840)]),
+        play(0),
+    ]);
+    r.run(4096, 128);
+    assert_eq!(ons(0).len(), count, "all of them started on their ticks");
+    r.send(&[M::Seek { tick: Tick(1100) }]);
+    r.run(size as u64, size);
+    r.frames - size as u64
+}
+
+/// Held notes whose release and chase together pass the room of a sub-block.
+const MANY: usize = 4700;
+const CHASED: usize = MAX_CHASE_SCAN as usize;
+const _: () =
+    assert!(MANY + CHASED > engine::events::NOTE_ROOM && MANY < engine::events::NOTE_ROOM);
+
+#[test]
+fn a_chase_larger_than_the_sink_goes_on_in_the_next_sub_blocks_once_each() {
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    let at = many_held_notes_sought(&mut r, MANY, 128);
+    r.run(100_000, 128);
+    let on = ons(0);
+    // The scan stops at its bound: the first notes of the table (the run is in start order).
+    assert_eq!(on.len(), MANY + CHASED, "each note looked at chased once");
+    assert!(
+        on[MANY..].iter().all(|e| (at..at + 3).contains(&e.0)),
+        "on the first frames of the seek's block: {:?}",
+        &on[MANY..MANY + 2]
+    );
+    assert!(
+        on[MANY..].iter().any(|e| e.0 > at),
+        "the chase went on in a sub-block after the first"
+    );
+    let off = offs(0);
+    assert_eq!(
+        off.len(),
+        MANY + CHASED,
+        "released at the seek, then by their own note-offs"
+    );
+    assert!(off[..MANY].iter().all(|e| e.0 == at));
+    assert_nothing_held(0);
+}
+
+#[test]
+fn a_stop_during_a_chase_ends_the_notes_it_started() {
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    // A block of one frame: the release and part of the chase.
+    many_held_notes_sought(&mut r, MANY, 1);
+    let started = ons(0).len() - MANY;
+    assert!(started < CHASED, "the chase is still going on: {started}");
+    r.send(&[M::Stop]);
+    r.run(4096, 128);
+    assert_eq!(
+        ons(0).len() - MANY,
+        started,
+        "nothing chased after the stop"
+    );
+    assert_eq!(offs(0).len(), MANY + started, "every note started is ended");
+    assert_nothing_held(0);
+}
+
+#[test]
+fn past_its_bound_a_chase_keeps_the_long_notes_and_the_ones_just_before_the_jump() {
+    // A pedal note over the whole clip, 2 000 short notes inside it (more entries than a chase
+    // looks at), and a chord started just before the play: the pedal and the chord are chased,
+    // the short notes, long over, are not.
+    let mut notes = vec![note(0, 100_000, 36)];
+    notes.extend((0..2_000).map(|i| note(10 + i * 40, 10, 90)));
+    notes.extend([note(89_000, 4_000, 60), note(89_000, 4_000, 64)]);
+    let mut r = Rig::new(48_000, 1, Quantize::Bar);
+    r.send(&[
+        upload(0, 100_000, None, notes),
+        arrange(0, vec![placed(0, 0, 0, 0, 100_000)]),
+        play(90_000),
+    ]);
+    r.run(4096, 128);
+    let mut chased: Vec<u8> = ons(0).iter().map(|e| e.1).collect();
+    chased.sort_unstable();
+    assert_eq!(chased, vec![36, 60, 64]);
+    r.send(&[M::Stop]);
+    r.run(256, 128);
+    assert_nothing_held(0);
 }
 
 #[test]
@@ -765,7 +912,7 @@ fn a_region_loop_plays_the_arrangement_again_each_pass_and_cuts_what_crosses_the
 }
 
 #[test]
-fn a_note_that_crosses_the_start_of_the_loop_region_is_not_started_by_the_wrap() {
+fn a_note_that_crosses_the_start_of_the_loop_region_is_started_again_by_each_wrap() {
     let mut r = Rig::new(48_000, 1, Quantize::Bar);
     r.send(&[
         upload(0, 3840, None, vec![note(0, 960, 64), note(600, 100, 65)]),
@@ -775,9 +922,22 @@ fn a_note_that_crosses_the_start_of_the_loop_region_is_not_started_by_the_wrap()
         },
         play(0),
     ]);
-    r.run(3 * 72_000, 128);
+    // 1440 ticks, 36 000 frames a pass after the first 1920 ticks (48 000 frames).
+    r.run(48_000 + 3 * 36_000 + 1_000, 128);
     let key = |k: u8| ons(0).iter().filter(|e| e.1 == k).count();
-    assert_eq!(key(64), 1, "started once, from the start of the clip");
+    // Each wrap lands inside it (#1218): like a play from the loop's start, it sounds there.
+    assert_eq!(
+        key(64),
+        1 + 4,
+        "on its tick, then at each of the four wraps"
+    );
+    let wraps: Vec<u64> = ons(0)
+        .iter()
+        .filter(|e| e.1 == 64)
+        .skip(1)
+        .map(|e| e.0)
+        .collect();
+    assert_eq!(wraps, vec![48_000, 84_000, 120_000, 156_000]);
     assert!(key(65) >= 3, "the note inside the region plays each pass");
     r.send(&[M::Stop]);
     r.run(256, 128);

@@ -145,7 +145,7 @@ pub fn export_job_wasm(job: &ExportJob, disk: &Disk) -> Exported {
         i.get_typed_func::<P, R>(s, name)
             .unwrap_or_else(|e| panic!("export {name}: {e}"))
     }
-    let new = func::<(i32, i32, i32, i32), i32>(&instance, &store, "fk_export_new");
+    let new = func::<(i32, i32, i32, i32, i32, i32), i32>(&instance, &store, "fk_export_new");
     let inbox = func::<(i32, i32), i32>(&instance, &store, "fk_export_inbox");
     let submit = func::<(i32, i32), i32>(&instance, &store, "fk_export_submit");
     let set_stop = func::<(i32, i32), i32>(&instance, &store, "fk_export_set_stop");
@@ -175,6 +175,7 @@ pub fn export_job_wasm(job: &ExportJob, disk: &Disk) -> Exported {
         SampleFormat::Float32 => 32,
     };
     let body = job.plan.body_frames;
+    let lead_in = job.plan.lead_in_frames;
     let ex = new
         .call(
             &mut store,
@@ -183,6 +184,8 @@ pub fn export_job_wasm(job: &ExportJob, disk: &Disk) -> Exported {
                 bits,
                 body as u32 as i32,
                 (body >> 32) as u32 as i32,
+                lead_in as u32 as i32,
+                (lead_in >> 32) as u32 as i32,
             ),
         )
         .unwrap();

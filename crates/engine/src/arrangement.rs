@@ -27,17 +27,23 @@
 //!
 //! # The rule of a start in the middle of a note
 //!
-//! **A note is started only at its own tick.** A read that begins inside a note (a play
-//! from there, a seek, the wrap of the transport's region loop, a placement entered at an
-//! `offset` that falls inside the note, the return from the grid by `BackToArrangement`,
-//! see [`crate::launcher`]) does not start that note: it stays silent until its end, and its
-//! note-off is dropped (the cursor's jump rule, MO-4). A note that starts exactly on the
-//! first tick of the read starts on the first sample. So a note is never started late
-//! (after its tick), never twice (a read that goes on from the previous one does not start
-//! it again, and a jump never replays a note it did not deliver), and never left held: the
-//! notes the previous read held are released by their own note-offs on the first sample of
-//! the jump. A note that crosses the end of the transport's region loop is cut at the wrap
-//! and starts again, at its own tick, only if the next pass delivers it.
+//! **A note sounding where the transport jumps to is chased** (#1218): a play from a
+//! position (a resume after a pause included), a seek, or the wrap of the transport's region
+//! loop that lands inside a note starts it on the first sample of the jump, for the rest of
+//! its length (its attack is played again), and its own note-off ends it. Only the notes that
+//! linear playback would have sounding there are chased: those that started inside the
+//! placement since its start and since the clip's last loop wrap
+//! ([`crate::clip_player::read_pieces`]). A note that a placement's `offset` cuts, or that
+//! started before the clip's loop start, is not; nor is anything at a placement reached by
+//! playing on, at a loop wrap of the clip, after an edit while playing (a table or a clip
+//! swapped) or at the return from the grid by `BackToArrangement` (see [`crate::launcher`]):
+//! there a note is started only at its own tick, and its note-off is dropped (the cursor's
+//! jump rule, MO-4). A note that starts exactly on the first tick of the read starts on the
+//! first sample. So a note is never started twice (a read that goes on from the previous one
+//! does not start it again) and never left held: the notes the previous read held are
+//! released by their own note-offs on the first sample of the jump, before the chase. A note
+//! that crosses the end of the transport's region loop is cut at the wrap; one that sounds at
+//! the region's start is chased at each wrap, as a play from there chases it.
 //!
 //! # The grid takes the track
 //!
@@ -47,7 +53,7 @@
 //! there (a stop leaves the track silent). From then on the grid holds the track, also
 //! after the clip has ended and after the transport has stopped, until
 //! `BackToArrangement`: the arrangement then resumes at the transport position of that
-//! block, by the rule above. A scene launch and `StopAll` leave a track that follows its
+//! block, by the rule above (nothing chased). A scene launch and `StopAll` leave a track that follows its
 //! arrangement alone (a track with nothing to stop).
 //!
 //! # State and audio path
@@ -347,7 +353,7 @@ impl ArrangementPlayer {
                     read_pieces(
                         &mut self.cursor,
                         notes,
-                        (anchor, length, looping),
+                        (anchor, length, looping, placement.start),
                         (t, stop),
                         segment,
                         start,

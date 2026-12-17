@@ -49,8 +49,21 @@
 //! note-off at the segment's first frame (one bit per note says which are held; the live
 //! notes of the track are not touched), then the cursor moves by binary search to the
 //! first event at or after `from`. A note-off of a note that is not held (its note-on was
-//! not delivered since the jump) is dropped. A block with the clock stopped releases the
-//! held notes the same way and forgets the cursor. A segment that starts where an
+//! not delivered since the jump) is dropped.
+//!
+//! A jump read with [`Cursor::read_chasing`] also **chases** (#1218): after the release, the
+//! notes that sound at the jump's tick `from` (started at or after the reader's `since` and
+//! before `from`, ending after `from`) are started at the segment's first frame, each by its
+//! own note-on (velocity and tuning as written), and their own note-offs end them. So a play
+//! started inside a held note sounds it from there, its attack played again. The notes are
+//! found from the run's longest note ([`Events::longest_note`]): only the entries from
+//! `from` less that length to `from` are looked at, [`MAX_CHASE_SCAN`] at most, half of them
+//! the oldest (the long notes) and half the newest (the notes started just before `from`). When the
+//! sink fills, the chase goes on at the first frame of the next sub-block, like a release.
+//! [`Cursor::read`] chases nothing (a schedule's run is never chased).
+//!
+//! A block with the clock stopped releases the held notes the same way and forgets the
+//! cursor. A segment that starts where an
 //! unfinished one would have gone on (the sink filled on the last frame of a block) is no
 //! jump: the entries not yet delivered land on its first frame.
 //!
@@ -205,6 +218,16 @@ pub trait Events {
     fn note_index(&self, _entry: usize, voice: VoiceId) -> usize {
         voice.get().wrapping_sub(self.first_voice()) as usize
     }
+    /// The longest note of the run, in ticks: how far before a jump's tick a note it chases
+    /// may start ([`Cursor::read_chasing`]). 0 (the default): the run is never chased.
+    fn longest_note(&self) -> Tick {
+        Tick(0)
+    }
+    /// The tick the note of entry `entry` ends at, when the entry is a note-on (`None` for
+    /// another entry, or beyond the run).
+    fn note_end(&self, _entry: usize) -> Option<Tick> {
+        None
+    }
     /// One bit per note: delivered and not ended yet.
     fn held_bits(&self) -> &[u32];
     /// The same bits, to change.
@@ -223,6 +246,27 @@ fn first_at_or_after<E: Events + ?Sized>(events: &E, from: Tick) -> usize {
         }
     }
     lo
+}
+
+/// Entries a jump looks at, in all, to find the notes it chases ([`Cursor::read_chasing`]):
+/// the entries from the earliest start a sounding note can have (the jump's tick less the
+/// run's longest note) to the jump's tick. Beyond, the notes left are not chased (only a run
+/// that holds hundreds of notes inside the length of its longest one reaches it: a jump costs a
+/// few microseconds a cursor, and a short region loop jumps several times a quantum).
+pub const MAX_CHASE_SCAN: u32 = 512;
+
+/// A chase in progress ([`Cursor::read_chasing`]): the entries `next..end` are still to look
+/// at, for the notes that sound at tick `at`, `budget` entries at most. The first `oldest` are
+/// taken from the start of the window (the notes that started longest ago: the long ones), the
+/// rest from its end (the notes that started just before the jump), so that a window larger
+/// than the bound loses its middle.
+#[derive(Clone, Copy, Debug)]
+struct Chase {
+    next: usize,
+    end: usize,
+    at: Tick,
+    budget: u32,
+    oldest: u32,
 }
 
 /// Pairs a cursor's [`Aliases`] holds: two per carried note whose voice moves.
@@ -340,6 +384,8 @@ pub struct Cursor {
     reseek: bool,
     /// The voices of the notes held that are not `first_voice + index` (CL-3).
     aliases: Aliases,
+    /// The notes sounding at a jump's tick, being started (#1218).
+    chase: Option<Chase>,
 }
 
 impl Cursor {
@@ -389,13 +435,28 @@ impl Cursor {
     }
 
     /// Reads the events of `segment` from `events` into `sink` for the sub-block that
-    /// starts at frame `start` of the block (module doc). No allocation, no panic.
+    /// starts at frame `start` of the block (module doc). A jump chases nothing. No
+    /// allocation, no panic.
     pub fn read<E: Events + ?Sized>(
         &mut self,
         events: &mut E,
         segment: &Segment,
         start: usize,
         sink: &mut Sink,
+    ) -> Read {
+        self.read_chasing(events, segment, start, sink, None)
+    }
+
+    /// [`Cursor::read`], where a jump to tick `from` also starts the notes sounding there
+    /// (module doc > Jumps and stops): those that started at or after `since` and before
+    /// `from`, and end after `from`. No allocation, no panic.
+    pub fn read_chasing<E: Events + ?Sized>(
+        &mut self,
+        events: &mut E,
+        segment: &Segment,
+        start: usize,
+        sink: &mut Sink,
+        since: Option<Tick>,
     ) -> Read {
         if core::mem::take(&mut self.reseek) {
             // The run was swapped: the entries before the tick we are at were delivered
@@ -423,11 +484,25 @@ impl Cursor {
             self.next = first_at_or_after(events, from);
             self.group_end = 0;
             self.expect = Some(from);
+            let longest = events.longest_note();
+            self.chase = since.filter(|&s| s < from && longest.0 > 0).map(|s| {
+                let earliest = s.max(Tick(from.0.saturating_sub(longest.0)));
+                Chase {
+                    next: first_at_or_after(events, earliest),
+                    end: self.next,
+                    at: from,
+                    budget: MAX_CHASE_SCAN,
+                    oldest: MAX_CHASE_SCAN / 2,
+                }
+            });
         }
-        if self.releasing {
+        if self.releasing || self.chase.is_some() {
             let at = (segment.offset.max(start) - start) as u32;
-            if !self.release(events, at, sink) {
+            if self.releasing && !self.release(events, at, sink) {
                 // The note-offs pushed sit at `at`: the sub-block keeps that frame.
+                return self.full(segment, at as usize + 1);
+            }
+            if !self.chase(events, at, sink) {
                 return self.full(segment, at as usize + 1);
             }
         }
@@ -483,7 +558,11 @@ impl Cursor {
     /// those notes are not released and their note-offs (the new run's) end them. `false` when the cursor cannot (a release or a part-delivered group is in
     /// progress, a read was cut, nothing was read yet): the caller starts it over.
     pub fn keep_through_swap(&mut self) -> bool {
-        if self.releasing || self.group_end > self.next || self.resume.is_some() {
+        if self.releasing
+            || self.chase.is_some()
+            || self.group_end > self.next
+            || self.resume.is_some()
+        {
             return false;
         }
         if self.expect.is_none() {
@@ -542,6 +621,33 @@ impl Cursor {
             self.release_word += 1;
         }
         self.releasing = false;
+        true
+    }
+
+    /// Starts at `at` the notes of the chase in progress, each by its own note-on (its own
+    /// note-off, later in the run, ends it); `false` when the sink is full before the end.
+    fn chase<E: Events + ?Sized>(&mut self, events: &mut E, at: u32, sink: &mut Sink) -> bool {
+        let Some(mut c) = self.chase else {
+            return true;
+        };
+        while c.next < c.end && c.budget > 0 {
+            // From the start of the window while its share lasts, then from its end.
+            let i = if c.oldest > 0 { c.next } else { c.end - 1 };
+            if events.note_end(i).is_some_and(|end| end > c.at)
+                && !self.deliver(events, i, at, sink)
+            {
+                self.chase = Some(c);
+                return false;
+            }
+            c.budget -= 1;
+            if c.oldest > 0 {
+                c.oldest -= 1;
+                c.next += 1;
+            } else {
+                c.end -= 1;
+            }
+        }
+        self.chase = None;
         true
     }
 
@@ -614,6 +720,8 @@ impl Cursor {
             return false;
         }
         self.resume = None;
+        // A chase in progress stops: the notes it started are held, and released below.
+        self.chase = None;
         if self.expect.is_some() {
             self.expect = None;
             self.releasing = self.held > 0;

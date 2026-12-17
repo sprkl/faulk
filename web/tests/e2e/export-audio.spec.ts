@@ -331,14 +331,15 @@ test('four bars: the file lasts eight seconds and a bit, and a range of bars is 
   expect(song.peak).toBeGreaterThan(0.05)
   await page.getByTestId('export-close').click()
 
-  // Bars 2 to 3: four seconds of what is there, which is nothing (the notes are in bar 1): the file
-  // is the range and no more, and it says it is silent.
+  // Bars 3 to 4: four seconds of what is there, which is nothing (the notes are in bar 1, the last one
+  // ringing a little into bar 2, which a range rendered after its two bars of lead-in keeps, #1218): the
+  // file is the range and no more, and it says it is silent.
   await openDialog(page)
   await page.getByTestId('export-bars').check()
   await expect(page.getByTestId('export-from-bar')).toHaveValue('1')
   await expect(page.getByTestId('export-to-bar')).toHaveValue('4')
-  await page.getByTestId('export-from-bar').fill('2')
-  await page.getByTestId('export-to-bar').fill('3')
+  await page.getByTestId('export-from-bar').fill('3')
+  await page.getByTestId('export-to-bar').fill('4')
   const middle = await exportAs(1)
   expect(middle.frames).toBe(4 * 48_000)
   expect(middle.peak).toBe(0)
