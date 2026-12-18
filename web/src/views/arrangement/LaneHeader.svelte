@@ -330,6 +330,7 @@
       aria-describedby="fk-lane-info-{entry.id}"
       title={detached ? `${t('arrangement.offTimeline')}. ${t('arrangement.laneHint')}` : t('arrangement.laneHint')}
       data-testid="arr-track"
+      data-space="transport"
       onclick={select}
       ondblclick={startRename}
       onkeydown={onHeadKey}
