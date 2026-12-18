@@ -95,6 +95,50 @@ test('after a mouse click on an unselected track header, or its M / S button, Sp
   expect(errors).toEqual([])
 })
 
+// #1223: a track row only selects with Enter, so it never keeps Space. After a dialog gave the focus back to the row
+// (Ctrl+G, F2 then Enter, Ctrl+K then Escape: a script focus, which counts as the keyboard's), Space still plays and pauses.
+test('after Ctrl+G, F2 then Enter, or Ctrl+K then Escape, Space on the track row plays and pauses', async ({ page }) => {
+  const { errors } = watch(page)
+  await start(page)
+  await page.getByTestId('nav-arrangement').click()
+  const row = page.getByTestId('arr-track').first()
+  const cases: Record<string, () => Promise<void>> = {
+    'Ctrl+G': async () => {
+      await page.keyboard.press('Control+g')
+      await expect(page.getByTestId('goto-field')).toBeFocused()
+      await page.getByTestId('goto-field').fill('1')
+      await page.keyboard.press('Enter')
+      await expect(page.getByTestId('goto-dialog')).not.toBeVisible()
+    },
+    'F2 then Enter': async () => {
+      await page.keyboard.press('F2')
+      await expect(page.getByRole('textbox', { name: 'Track name' })).toBeFocused()
+      await page.keyboard.press('Enter')
+    },
+    'Ctrl+K then Escape': async () => {
+      await page.keyboard.press('Control+k')
+      await expect(page.getByRole('dialog')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).not.toBeVisible()
+    },
+  }
+  for (const [name, act] of Object.entries(cases)) {
+    await test.step(name, async () => {
+      await page.getByTestId('transport-rewind').click()
+      await expect.poll(() => tick(page)).toBe(0)
+      await row.focus()
+      await act()
+      await expect(row).toBeFocused()
+      await page.keyboard.press('Space')
+      await transport(page, 'playing')
+      await expect.poll(() => tick(page)).toBeGreaterThan(0)
+      await page.keyboard.press('Space')
+      await transport(page, 'stopped')
+    })
+  }
+  expect(errors).toEqual([])
+})
+
 test('a control the keyboard focused keeps Space, and so does a text field', async ({ page }) => {
   const { errors } = watch(page)
   await start(page)

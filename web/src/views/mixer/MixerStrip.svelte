@@ -115,7 +115,7 @@
 >
   <div class="head">
     {#if entry}
-      <button class="name" type="button" title={name} data-testid="mixer-name" onclick={select}>{name}</button>
+      <button class="name" type="button" title={name} data-testid="mixer-name" data-space="transport" onclick={select}>{name}</button>
       <p class="meta" title={chainText} data-testid="mixer-chain">{instrumentName(entry.track) ?? chainText}</p>
       <button
         class="devices"
