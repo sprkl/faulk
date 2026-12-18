@@ -152,6 +152,13 @@ test('after Ctrl+G, F2 then Enter, or Ctrl+K then Escape, Space on the track row
   await page.keyboard.press('Space')
   await transport(page, 'stopped')
   await expect(other).toHaveAttribute('aria-pressed', 'false')
+  // A mixer strip's name is a row head too.
+  await page.getByTestId('nav-mixer').click()
+  await page.getByTestId('mixer-name').first().focus()
+  await page.keyboard.press('Space')
+  await transport(page, 'playing')
+  await page.keyboard.press('Space')
+  await transport(page, 'stopped')
   expect(errors).toEqual([])
 })
 
