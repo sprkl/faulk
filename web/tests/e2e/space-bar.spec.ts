@@ -106,7 +106,7 @@ test('after Ctrl+G, F2 then Enter, or Ctrl+K then Escape, Space on the track row
     'Ctrl+G': async () => {
       await page.keyboard.press('Control+g')
       await expect(page.getByTestId('goto-field')).toBeFocused()
-      await page.getByTestId('goto-field').fill('1')
+      await page.getByTestId('goto-field').fill('3')
       await page.keyboard.press('Enter')
       await expect(page.getByTestId('goto-dialog')).not.toBeVisible()
     },
@@ -129,13 +129,29 @@ test('after Ctrl+G, F2 then Enter, or Ctrl+K then Escape, Space on the track row
       await row.focus()
       await act()
       await expect(row).toBeFocused()
+      // Ctrl+G to bar 3 moved the playhead; the other two leave it at 0.
+      if (name === 'Ctrl+G') await expect.poll(() => tick(page)).toBeGreaterThan(0)
+      const from = await tick(page)
       await page.keyboard.press('Space')
       await transport(page, 'playing')
-      await expect.poll(() => tick(page)).toBeGreaterThan(0)
+      await expect.poll(() => tick(page)).toBeGreaterThan(from)
       await page.keyboard.press('Space')
       await transport(page, 'stopped')
     })
   }
+  // A row the keyboard focused but did not select: Space plays and leaves the selection where it is.
+  await page.getByTestId('add-track').click()
+  await page.getByTestId('add-track-menu').getByRole('menuitem', { name: 'Drums', exact: true }).click()
+  await page.getByTestId('arr-track').first().click()
+  const other = page.getByTestId('arr-track').nth(1)
+  await expect(other).toHaveAttribute('aria-pressed', 'false')
+  await page.getByTestId('transport-rewind').click()
+  await other.focus()
+  await page.keyboard.press('Space')
+  await transport(page, 'playing')
+  await page.keyboard.press('Space')
+  await transport(page, 'stopped')
+  await expect(other).toHaveAttribute('aria-pressed', 'false')
   expect(errors).toEqual([])
 })
 

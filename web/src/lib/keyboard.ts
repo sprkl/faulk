@@ -241,7 +241,7 @@ export function isTextEditTarget(eventTarget: EventTarget | null): boolean {
 /** The elements that have a Space meaning of their own: Space presses a button or a link, ticks a box, opens a select, types in a field. */
 const SPACE_CONTROLS = 'button, input, select, textarea, [contenteditable], a, [role="slider"]'
 
-/** A list row's head: a button that selects its row. It never keeps Space, whatever gave it the focus (#1223). */
+/** A list row's head: a button that names its row, with no Space action of its own. It never keeps Space, whatever gave it the focus (#1223). */
 const ROW_HEAD = '[data-space="transport"]'
 
 /**
@@ -314,7 +314,7 @@ function keyboardFocused(element: Element): boolean {
  * Whether Space toggles the transport (play, or pause at the same position) for a key event aimed at
  * this target. It does everywhere, except where Space already means something:
  * - a field where text is typed, a select or a contenteditable always keeps it, however it got the focus;
- * - a row head (`data-space="transport"`) never keeps it, as Enter already selects the row;
+ * - a row head (`data-space="transport"`) never keeps it: it has no Space action (a track's name selects it, a scene's name renames with F2);
  * - any other control (button, link, checkbox, knob, slider) keeps it only when the keyboard put the
  *   focus there (Tab, arrows), so keyboard navigation stays usable. A control the mouse clicked keeps the
  *   focus but not Space, otherwise a click on a tab or a track header would silence the space bar.
@@ -324,7 +324,7 @@ export function spaceTogglesTransport(target: EventTarget | null, focusVisible: 
   const element = target as Element | null
   if (!element || typeof element.closest !== 'function') return true
   if (isTextTarget(element)) return false
-  // A row head (the track's name in the arrangement, a mixer strip's name) does with Space only what Enter does, select: Space plays (#1223).
+  // A row head (the name of a track, of a mixer strip or of a scene) has no use for Space: Space plays (#1223).
   if (element.closest(ROW_HEAD) !== null) return true
   const control = element.closest(SPACE_CONTROLS)
   return control === null || !focusVisible(control)

@@ -951,6 +951,7 @@
                 type="button"
                 title={t('grid.renameHint')}
                 data-testid="scene-name"
+                data-space="transport"
                 onkeydown={(event) => onNameKey(event, sc.id, si)}
                 ondblclick={() => startRename(sc.id, si)}>{name}</button
               >
