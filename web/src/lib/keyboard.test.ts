@@ -103,7 +103,7 @@ describe('space bar and the transport', () => {
   box.innerHTML =
     '<button id="b">b</button><a id="a" href="#">a</a><input id="t" type="text"><input id="n" type="number"><input id="c" type="checkbox"><input id="r" type="range">' +
     '<textarea id="x"></textarea><select id="s"><option>o</option></select><div id="e" contenteditable="true"></div><div id="k" role="slider" tabindex="0"></div>' +
-    '<div id="g" tabindex="0"></div><button id="w"><span id="in">i</span></button>'
+    '<div id="g" tabindex="0"></div><button id="w"><span id="in">i</span></button><button id="h" data-space="transport"><span id="hs">n</span></button>'
   document.body.append(box)
   const el = (id: string) => box.querySelector('#' + id)!
   const mouse = () => false
@@ -118,6 +118,13 @@ describe('space bar and the transport', () => {
 
   it('leaves Space to a control the keyboard focused', () => {
     for (const id of ['b', 'a', 'c', 'r', 'k', 'in']) expect(spaceTogglesTransport(el(id), keyboard), id).toBe(false)
+  })
+
+  it('never leaves Space to a row head (a track or a mixer strip name), however it got the focus (#1223)', () => {
+    for (const id of ['h', 'hs']) {
+      expect(spaceTogglesTransport(el(id), mouse), id).toBe(true)
+      expect(spaceTogglesTransport(el(id), keyboard), id).toBe(true)
+    }
   })
 
   it('always leaves Space to text fields, selects and contenteditable, however they got the focus', () => {
