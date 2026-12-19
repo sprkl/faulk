@@ -4398,6 +4398,7 @@
                 title={t('arrangement.markerHint')}
                 aria-label={t('arrangement.markerSaid', { name: marker.name, bar: barNumberOf(meter, marker.tick) })}
                 data-testid="arr-marker"
+                data-space="transport"
                 data-marker={marker.id}
                 data-ruler={`marker:${marker.id}`}
                 tabindex={`marker:${marker.id}` === rulerTab ? 0 : -1}
@@ -4464,6 +4465,7 @@
               title={t('signature.hint')}
               aria-label={t('signature.title', { sig: change.name, bar: change.bar })}
               data-testid="arr-signature-change"
+              data-space="transport"
               data-tick={change.tick}
               data-ruler={`sig:${change.tick}`}
               tabindex={`sig:${change.tick}` === rulerTab ? 0 : -1}
@@ -4500,6 +4502,7 @@
 ${t('scale.keyChange.hint')}`}
               aria-label={t('scale.keyChange.title', { bar: barOf(change.tick), name: scaleName(change.scale, t) })}
               data-testid="arr-key-change"
+              data-space="transport"
               data-tick={change.tick}
               data-ruler={`key:${change.tick}`}
               tabindex={`key:${change.tick}` === rulerTab ? 0 : -1}

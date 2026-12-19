@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
 import {
   BARE_SHORTCUT_CODES,
   QUANTIZE_CODE,
@@ -1038,4 +1039,16 @@ describe('the piano roll row height keys (#1102)', () => {
       expect(selectBarShortcut(key(code)), code).toBe(false)
     }
   })
+})
+
+describe('ruler marks and the space bar (#1229)', () => {
+  const view = readFileSync('src/views/arrangement/ArrangementView.svelte', 'utf8')
+  for (const id of ['arr-marker', 'arr-signature-change', 'arr-key-change']) {
+    it(`${id} is a row head: Space goes to the transport, however the arrows gave it the focus`, () => {
+      expect(view).toMatch(new RegExp(`data-testid="${id}"\\s+data-space="transport"`))
+      const box = document.createElement('div')
+      box.innerHTML = `<button data-space="transport"><span>m</span></button>`
+      for (const target of [box.querySelector('button')!, box.querySelector('span')!]) expect(spaceTogglesTransport(target, () => true)).toBe(true)
+    })
+  }
 })
