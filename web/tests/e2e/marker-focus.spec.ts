@@ -451,3 +451,60 @@ test.describe('the ruler is one Tab stop (#1060)', () => {
     expect(errors).toEqual([])
   })
 })
+
+// #1229: a ruler mark reached with the arrows (a marker, a key change, a signature change): Enter puts the playhead on it, Space plays
+// and pauses (it never presses the mark), the arrows alone move the focus and not the playhead.
+test.describe('Space and Enter on a ruler mark (#1229)', () => {
+  const feedback = (page: Page) => page.getByTestId('feedback')
+  const tickOf = async (page: Page) => Number(await feedback(page).getAttribute('data-tick'))
+  const state = (page: Page, s: 'playing' | 'stopped') => expect(feedback(page)).toHaveAttribute('data-transport', s)
+
+  test('arrow, Enter (the playhead goes there), Space (plays), Space (pauses)', async ({ page }) => {
+    const { errors } = watch(page)
+    await start(page)
+    await run(page, { type: 'arrangement.time_signature_change.set', tick: 2 * BAR, numerator: 6, denominator: 8 })
+    await run(page, { type: 'arrangement.key_change.set', tick: 2 * BAR + 2 * BAR_6_8, root: 2, mode: 'natural_minor' })
+    await expect(page.getByTestId('arr-signature-change')).toHaveCount(1)
+    await expect(page.getByTestId('arr-key-change')).toHaveCount(1)
+    const marks: [string, string, number][] = [
+      ['Verse', 'arr-marker', 4 * BAR],
+      ['D min', 'arr-key-change', 2 * BAR + 2 * BAR_6_8],
+      ['6/8', 'arr-signature-change', 2 * BAR],
+    ]
+    for (const [text, testid, at] of marks) {
+      await test.step(text, async () => {
+        await page.getByTestId('transport-rewind').click()
+        await expect.poll(() => tickOf(page)).toBe(0)
+        await fromTimeline(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Home')
+        for (let i = 0; i < 6 && (await activeText(page)) !== text; i++) await page.keyboard.press('ArrowRight')
+        expect(await activeText(page)).toBe(text)
+        // The arrows only moved the focus.
+        expect(await tickOf(page)).toBe(0)
+        await page.keyboard.press('Enter')
+        await expect.poll(() => tickOf(page)).toBe(at)
+        await expect(page.getByTestId(testid).filter({ hasText: text })).toBeFocused()
+        await page.keyboard.press('Space')
+        await state(page, 'playing')
+        await expect.poll(() => tickOf(page)).toBeGreaterThan(at)
+        await page.keyboard.press('Space')
+        await state(page, 'stopped')
+        // Arrows then Space, with no Enter: it plays from where the playhead is (the start), not from the mark.
+        await page.getByTestId('transport-rewind').click()
+        await expect.poll(() => tickOf(page)).toBe(0)
+        await fromTimeline(page)
+        await page.keyboard.press('Tab')
+        await page.keyboard.press('Home')
+        for (let i = 0; i < 6 && (await activeText(page)) !== text; i++) await page.keyboard.press('ArrowRight')
+        expect(await activeText(page)).toBe(text)
+        await page.keyboard.press('Space')
+        await state(page, 'playing')
+        await page.keyboard.press('Space')
+        await state(page, 'stopped')
+        expect(await tickOf(page)).toBeLessThan(at)
+      })
+    }
+    expect(errors).toEqual([])
+  })
+})
