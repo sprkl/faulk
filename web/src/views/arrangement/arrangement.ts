@@ -291,8 +291,8 @@ export const FADE_BAND_PX = 9
 export const FADE_GRAB_PX = 6
 
 /**
- * The fades of a block as they play and are drawn: each within the block's length, the fade-in first (a tempo change since
- * they were set may leave them longer; the engine then applies both, which this keeps apart for the picture).
+ * The fades of a block as they play and are drawn: each within the block's length, the fade-in first (a change of its length
+ * since they were set, a tempo or a clip range, may leave them longer: the engine bounds them the same way, `Fade::new`).
  */
 export function fadesOf(block: Pick<Block, 'length' | 'fadeIn' | 'fadeOut'>): { fadeIn: number; fadeOut: number } {
   const length = Math.max(0, block.length)

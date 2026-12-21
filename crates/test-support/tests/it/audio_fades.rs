@@ -304,6 +304,53 @@ fn the_measure_hears_the_fades_natively_and_through_the_wasm_engine() {
 }
 
 #[test]
+fn fades_longer_than_a_shortened_placement_play_bounded_as_they_are_drawn() {
+    // The clip's range cut to 2 s: its placement follows (4 beats), its fades (2 + 4 beats)
+    // stay as they were set. They play bounded as the arrangement draws them: the fade-in
+    // whole, the fade-out on the 2 beats left, never the two curves multiplied (#1237).
+    let shorten = |s: &mut Session, clip: &ClipId| {
+        s.run(cmd(json!({
+            "type": "clip.audio.set_range", "clip": clip, "start": 0, "frames": 2 * RATE
+        })));
+    };
+    let (mut plain, clip, _) = song();
+    shorten(&mut plain, &clip);
+    let (mut s, clip, p) = faded();
+    shorten(&mut s, &clip);
+    let placement = s
+        .state()
+        .project
+        .tracks
+        .values()
+        .find_map(|t| t.placements.get(&p))
+        .expect("the placement");
+    assert_eq!(
+        (placement.fade_in.get(), placement.fade_out.get()),
+        (2 * BEAT, 4 * BEAT),
+        "the stored fades are kept"
+    );
+    let (file, reference) = (exported(&s).render(), exported(&plain).render());
+    near(
+        "middle of the fade-in",
+        ratio(&file, &reference, 0.5),
+        HALF,
+        0.01,
+    );
+    near(
+        "between the fades",
+        ratio(&file, &reference, 1.0),
+        1.0,
+        0.01,
+    );
+    near(
+        "middle of the fade-out",
+        ratio(&file, &reference, 1.5),
+        HALF,
+        0.01,
+    );
+}
+
+#[test]
 fn the_fades_are_saved_with_the_project_and_reopened_as_they_were() {
     let (original, _, p) = faded();
     let state = original.state().clone();

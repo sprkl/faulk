@@ -95,7 +95,8 @@
 //! playing placement change (an edit while it plays, or a placement that takes the stream
 //! over), the gain ramps to the new one over [`FADE_SECONDS`] instead of stepping; a stream
 //! that fades out (a change, a stop, a retiring track) holds its last gain. Two fades longer
-//! together than the placement (a tempo change since they were set) multiply. A grid clip has
+//! together than the placement (its length changed since they were set) are bounded as the
+//! arrangement draws them: the fade-in first, the fade-out gets what is left. A grid clip has
 //! no placement and no fade.
 //!
 //! Nothing here allocates, locks, blocks or panics: the scratch is the graph's
@@ -145,12 +146,18 @@ impl Fade {
     };
 
     /// The fades of a placement from `start` to `end` (ticks); a negative length counts as 0.
+    /// Fades longer together than the placement (its length changed since they were set: a
+    /// tempo change, a clip range, a loop) are bounded as the arrangement draws them: the
+    /// fade-in keeps its length up to the placement's, the fade-out gets what is left.
     pub fn new(start: Tick, end: Tick, fade_in: Tick, fade_out: Tick) -> Fade {
+        let length = end.0.saturating_sub(start.0).max(0);
+        let fade_in = fade_in.0.clamp(0, length);
+        let fade_out = fade_out.0.clamp(0, length - fade_in);
         Fade {
             start: start.0 as f64,
             end: end.0 as f64,
-            fade_in: fade_in.0.max(0) as f64,
-            fade_out: fade_out.0.max(0) as f64,
+            fade_in: fade_in as f64,
+            fade_out: fade_out as f64,
         }
     }
 
@@ -1240,16 +1247,21 @@ mod tests {
     }
 
     #[test]
-    fn no_fade_is_a_gain_of_one_and_overlapping_fades_multiply() {
+    fn no_fade_is_a_gain_of_one_and_fades_longer_than_the_placement_are_bounded() {
         assert!(Fade::NONE.is_none());
         assert_eq!(Fade::NONE.gain(123.4), 1.0);
         let negative = Fade::new(Tick(0), Tick(100), Tick(-5), Tick(-5));
         assert!(negative.is_none());
         assert_eq!(negative.gain(0.0), 1.0);
-        // Longer together than the placement (a tempo change since): both apply.
-        let both = Fade::new(Tick(0), Tick(100), Tick(100), Tick(100));
-        let g = both.gain(50.0);
-        assert!((g - 0.5).abs() < 1e-6, "{g}");
+        // Longer together than the placement (its length changed since): the fade-in keeps
+        // its length, the fade-out gets what is left, as the arrangement draws them.
+        let both = Fade::new(Tick(0), Tick(100), Tick(60), Tick(100));
+        assert!((both.gain(30.0) - core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+        assert_eq!(both.gain(60.0), 1.0);
+        assert!((both.gain(80.0) - core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
+        let longer = Fade::new(Tick(0), Tick(100), Tick(500), Tick(500));
+        assert_eq!(longer.gain(100.0), 1.0);
+        assert!((longer.gain(50.0) - core::f32::consts::FRAC_1_SQRT_2).abs() < 1e-6);
         assert_eq!(both.gain(f64::NAN), 1.0);
     }
 

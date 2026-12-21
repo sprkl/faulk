@@ -462,8 +462,10 @@ domain! {
     /// keeps both, bounded to the new length (the moved edge's first); a split gives the left
     /// part the fade-in and the right part the fade-out, the edges of the cut starting with
     /// none; a copy or a move keeps them. The length is the placement's ticks at the project's
-    /// tempo: a later tempo change may leave the fades longer than the placement, which still
-    /// plays (both apply). Refused for an unknown placement, a MIDI placement (they have no
+    /// tempo: a later change of its length (a tempo change, `clip.audio.set_range`, a loop
+    /// removed) may leave the fades longer than it; they are then played and drawn bounded,
+    /// the fade-in first and the fade-out on what is left, and the next set pushes the other
+    /// one as above. Refused for an unknown placement, a MIDI placement (they have no
     /// fade), when neither field is given, for a negative value, a value above the
     /// placement's length, or both given longer together than it. Setting the values it has
     /// changes nothing. Undo: `arrangement.restore`.

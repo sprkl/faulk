@@ -2472,9 +2472,11 @@
   // --- repeat until (#555) ------------------------------------------------------------------------------------------
   /** The clip being repeated, and the first bar the field accepts (the one after the clip's end). */
   // --- fades (#1237) ------------------------------------------------------------------------------------------------
-  /** A number of beats of the signature `sig` for `ticks`, as the labels write it ("1 beat", "0.5 beats"). */
+  /** A number of beats of the signature `sig` for `ticks`, as the labels write it ("1 beat", "0.5 beats", "0.001 beats"). */
   function beatsText(ticks: number, sig: ReturnType<typeof signatureAt>): string {
-    const beats = Number((Math.max(0, ticks) / beatTicks(sig)).toFixed(2))
+    // Three decimals, and never 0 for a fade that exists (one tick is 0.001 of a beat).
+    const exact = Math.max(0, ticks) / beatTicks(sig)
+    const beats = exact > 0 ? Math.max(0.001, Number(exact.toFixed(3))) : 0
     return t(beats === 1 ? 'gesture.beat' : 'gesture.beats', { n: beats })
   }
   /** What a clip's name says of its fades: each one that is not zero, in beats of the signature where the clip starts. */
