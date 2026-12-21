@@ -1528,8 +1528,7 @@
   const fadeHandlesNow = $derived.by(() => {
     const g = gesture
     if (g && g.kind !== 'fade') return null
-    const ids = new Set(blocks.filter((b) => b.audio && selectedIds.has(b.id)).map((b) => b.id))
-    if (edgeHover) ids.add(edgeHover.id)
+    const ids: ReadonlySet<string> = new Set([...blocks.filter((b) => b.audio && selectedIds.has(b.id)).map((b) => b.id), ...(edgeHover ? [edgeHover.id] : [])])
     if (g?.kind === 'fade') return { ids: new Set([g.grabbed.id]), strong: { id: g.grabbed.id, side: g.side } }
     const zone = edgeHover?.zone
     const strong =
