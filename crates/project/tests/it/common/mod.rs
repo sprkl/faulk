@@ -211,6 +211,8 @@ pub fn build(seed: u128, name: String, tracks: Vec<TrackSpec>, scenes: usize) ->
                         clip: id.clone(),
                         start: Tick(at),
                         span,
+                        fade_in: Tick::ZERO,
+                        fade_out: Tick::ZERO,
                     },
                 );
             }

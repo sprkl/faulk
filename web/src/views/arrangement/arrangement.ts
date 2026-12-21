@@ -77,6 +77,12 @@ export interface Block {
   uses: number
   /** An audio placement's frames (AU-6); `null` for a MIDI one. */
   audio: AudioPart | null
+  /**
+   * An audio placement's fades (#1237), in ticks from its start and to its end, as the project holds them (0: none; a MIDI
+   * placement has none). A tempo change may leave them longer than the placement: `fadesOf` bounds what is drawn and said.
+   */
+  fadeIn: number
+  fadeOut: number
 }
 
 const ticksOf = (placement: Placement): { length: number; offset: number } | null => ('ticks' in placement.span ? placement.span.ticks : null)
@@ -125,6 +131,8 @@ function blocksOfTrack(entry: TrackEntry, bpm: number): Block[] {
         looping: looping ?? null,
         notes,
         audio: null,
+        fadeIn: 0,
+        fadeOut: 0,
       })
       continue
     }
@@ -152,6 +160,8 @@ function blocksOfTrack(entry: TrackEntry, bpm: number): Block[] {
         gain: a.gain_db ?? null,
         framesPerTick: framesPerTick(rate, bpm),
       },
+      fadeIn: Math.max(0, placement.fade_in ?? 0),
+      fadeOut: Math.max(0, placement.fade_out ?? 0),
     })
   }
   return blocks
@@ -273,9 +283,47 @@ export function rowAt(layout: Layout, y: number, scrollY: number): Row | null {
   return rowAtY(layout, y - RULER_HEIGHT + scrollY)
 }
 
+// --- fades (#1237) --------------------------------------------------------------------------------
+
+/** The height of the band at the top of an audio block where its fade handles are grabbed, in CSS pixels. */
+export const FADE_BAND_PX = 9
+/** How far either side of a fade handle a press still takes it, in CSS pixels. */
+export const FADE_GRAB_PX = 6
+
+/**
+ * The fades of a block as they play and are drawn: each within the block's length, the fade-in first (a tempo change since
+ * they were set may leave them longer; the engine then applies both, which this keeps apart for the picture).
+ */
+export function fadesOf(block: Pick<Block, 'length' | 'fadeIn' | 'fadeOut'>): { fadeIn: number; fadeOut: number } {
+  const length = Math.max(0, block.length)
+  const fadeIn = Math.min(Math.max(0, block.fadeIn), length)
+  return { fadeIn, fadeOut: Math.min(Math.max(0, block.fadeOut), length - fadeIn) }
+}
+
+/**
+ * The fades after a fade handle is dragged to the tick `to` (snapped by `step`, `null` frees it): the dragged fade reaches
+ * from its edge of the block to `to`, within the block, and pushes the other one back so that they never overlap: the rule of
+ * `arrangement.set_fades`, so the preview is what the command gives.
+ */
+export function fadeTo(block: Block, side: 'in' | 'out', to: number, step: Snap): { fadeIn: number; fadeOut: number } {
+  const at = Math.round(snapBy(to, step))
+  const length = Math.max(0, block.length)
+  const { fadeIn, fadeOut } = fadesOf(block)
+  if (side === 'in') {
+    const next = Math.min(length, Math.max(0, at - block.start))
+    return { fadeIn: next, fadeOut: Math.min(fadeOut, length - next) }
+  }
+  const next = Math.min(length, Math.max(0, block.end - at))
+  return { fadeIn: Math.min(fadeIn, length - next), fadeOut: next }
+}
+
+/** The equal-power gain of a fade (`sin(π/2 · x)`) at the part `x` of it, clamped to [0, 1]: the engine's curve. */
+export const fadeGain = (x: number): number => (x >= 1 ? 1 : x <= 0 ? 0 : Math.sin((Math.PI / 2) * x))
+
 // --- hit test -------------------------------------------------------------------------------------
 
-export type Zone = 'start' | 'body' | 'end'
+/** The part of a block a point is on: its ends resize, its middle moves, the handles at the top of an audio block set its fades. */
+export type Zone = 'start' | 'body' | 'end' | 'fadeIn' | 'fadeOut'
 
 export interface Hit {
   block: Block
@@ -296,6 +344,15 @@ export function hitBlock(blocks: readonly Block[], layout: Layout, x: number, y:
     const left = tickToX(block.start, view)
     const right = tickToX(block.end, view)
     if (x < left || x > right) continue
+    // The fade handles of an audio block (#1237), in the band at its top, take a press before its ends do.
+    if (block.audio && y <= top + FADE_BAND_PX) {
+      const { fadeIn, fadeOut } = fadesOf(block)
+      const inX = Math.min(right, left + fadeIn * view.pxPerTick)
+      const outX = Math.max(left, right - fadeOut * view.pxPerTick)
+      const toIn = Math.abs(x - inX)
+      const toOut = Math.abs(x - outX)
+      if (Math.min(toIn, toOut) <= FADE_GRAB_PX) return { block, zone: toIn <= toOut ? 'fadeIn' : 'fadeOut' }
+    }
     const edge = edgeZone(right - left)
     return { block, zone: x - left <= edge ? 'start' : right - x <= edge ? 'end' : 'body' }
   }

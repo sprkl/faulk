@@ -102,6 +102,8 @@ fn extreme(f: &ClipFx) -> State {
                     length: Tick(length),
                     offset: Tick(offset),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }
@@ -121,6 +123,8 @@ fn extreme(f: &ClipFx) -> State {
                 length: Tick(480),
                 offset: Tick(0),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     s.project.validate().expect("the extreme project is valid");

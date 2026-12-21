@@ -18,6 +18,7 @@ mod transport_examples;
 mod agent_turn;
 mod arrangement;
 mod arrangement_audio;
+mod arrangement_fades;
 mod arrangement_grid;
 mod arrangement_loop;
 mod arrangement_paste;

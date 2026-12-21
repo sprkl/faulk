@@ -350,6 +350,8 @@ fn put(s: &mut State, f: &ArFx, start: i64, length: u64, offset: u64) -> ::proje
                     length: Frame::new(length),
                     offset: Frame::new(offset),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     id

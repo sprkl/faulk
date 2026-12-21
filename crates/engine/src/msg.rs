@@ -440,13 +440,18 @@ pub enum AutomationTarget {
 }
 
 /// A clip placed in a track's arrangement: start in ticks, the clip's own offset and the
-/// length played, in ticks for a MIDI clip, in frames for an audio clip ([`Span`]).
+/// length played, in ticks for a MIDI clip, in frames for an audio clip ([`Span`]), and the
+/// placement's fades (#1237), in ticks from its start and to its end: an audio placement's
+/// (the audio clip player's equal-power fades, [`crate::devices::clip_player`]); a MIDI
+/// placement's are ignored. A negative length counts as 0.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Placement {
     pub placement: PlacementSlot,
     pub clip: ClipSlot,
     pub start: Tick,
     pub span: Span,
+    pub fade_in: Tick,
+    pub fade_out: Tick,
 }
 
 /// The extent of a placement: offset into the clip and length, in the clip's unit.
@@ -461,6 +466,49 @@ impl Default for Span {
         Span::Ticks {
             offset: Tick(0),
             length: Tick(0),
+        }
+    }
+}
+
+/// A [`Placement`] as a track's runtime table holds it (#1237): 40 bytes, as the placement
+/// was before it had fades, so that the tables' worst case stays within the engine budget
+/// (`limits_fit_under_the_wasm32_cap`). The span's unit is the track's: ticks on a MIDI
+/// track, frames of the clip's source on an audio track (`prepare` turns a placement of the
+/// other kind into one of no length, which [`crate::arrangement::prepare_table`] drops).
+/// The fades are saturated to `u32` ticks (more than a day at 120 bpm).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Placed {
+    pub placement: PlacementSlot,
+    pub clip: ClipSlot,
+    pub start: Tick,
+    /// Where in the clip it starts and how long it plays: ticks or frames (see above).
+    pub offset: i64,
+    pub length: i64,
+    pub fade_in: u32,
+    pub fade_out: u32,
+}
+
+impl Placed {
+    /// The placement `p` in a track of `kind`.
+    pub fn of(p: &Placement, kind: TrackKind) -> Placed {
+        let (offset, length) = match (p.span, kind) {
+            (Span::Ticks { offset, length }, TrackKind::Midi) => (offset.0, length.0),
+            (Span::Frames { offset, length }, TrackKind::Audio) => (
+                i64::try_from(offset.0).unwrap_or(i64::MAX),
+                i64::try_from(length.0).unwrap_or(i64::MAX),
+            ),
+            // Not a placement of this track's kind: none.
+            _ => (0, 0),
+        };
+        let fade = |t: Tick| u32::try_from(t.0.max(0)).unwrap_or(u32::MAX);
+        Placed {
+            placement: p.placement,
+            clip: p.clip,
+            start: p.start,
+            offset,
+            length,
+            fade_in: fade(p.fade_in),
+            fade_out: fade(p.fade_out),
         }
     }
 }
@@ -1537,7 +1585,7 @@ pub enum Garbage {
     /// A replaced or detached ring, or a refused one (AU-3).
     Ring(Option<crate::audio_source::Shared<crate::audio_source::Ring>>),
     /// A replaced arrangement of a track (or the refused new one).
-    Placements(Table<Placement>),
+    Placements(Table<Placed>),
     /// A replaced (grown) scene row of a track.
     Scenes(Slots<ClipSlot>),
     /// The replaced table of key changes (#953), if there was one.
@@ -1697,7 +1745,7 @@ pub enum RtMsg {
     /// The arrangement of a track (a completed upload), swapped by pointer.
     PlacementsSet {
         track: TrackSlot,
-        placements: Table<Placement>,
+        placements: Table<Placed>,
     },
     LanePut(PagedPut<Box<Lane>>),
     LaneRemove(LaneSlot),

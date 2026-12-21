@@ -133,6 +133,8 @@ fn fixture() -> Fx {
                 length: tick(7680),
                 offset: tick(0),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     let lane = LaneId::generate(&mut ids);
@@ -231,6 +233,8 @@ fn fixture() -> Fx {
                 length: Frame(192_000),
                 offset: Frame(0),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     project.tracks.insert(audio.clone(), track);
@@ -584,6 +588,7 @@ fn kind_name(kind: &ViolationKind) -> &'static str {
         BadLength => "BadLength",
         BadRange => "BadRange",
         BadLoop => "BadLoop",
+        BadFade => "BadFade",
         LoopWithoutRegion => "LoopWithoutRegion",
         BadPosition => "BadPosition",
         TempoMap => "TempoMap",
@@ -615,7 +620,7 @@ fn kind_name(kind: &ViolationKind) -> &'static str {
     }
 }
 
-const ALL_KINDS: [&str; 44] = [
+const ALL_KINDS: [&str; 45] = [
     "SidechainUnknownTrack",
     "SidechainSelf",
     "SidechainOnMaster",
@@ -645,6 +650,7 @@ const ALL_KINDS: [&str; 44] = [
     "BadLength",
     "BadRange",
     "BadLoop",
+    "BadFade",
     "LoopWithoutRegion",
     "BadPosition",
     "TempoMap",
@@ -1323,6 +1329,32 @@ fn cases() -> Vec<(&'static str, Mutation, &'static str)> {
                 }
             }),
             "BadSampleRate",
+        ),
+        (
+            "fade on a MIDI placement (#1237)",
+            Box::new(|fx| {
+                let p = fx.placement.clone();
+                midi_track(fx).placements.get_mut(&p).unwrap().fade_out = Tick(960);
+            }),
+            "BadFade",
+        ),
+        (
+            "negative audio fade (#1237)",
+            Box::new(|fx| {
+                for p in audio_track(fx).placements.values_mut() {
+                    p.fade_in = Tick(-1);
+                }
+            }),
+            "BadFade",
+        ),
+        (
+            "audio fade past the limit (#1237)",
+            Box::new(|fx| {
+                for p in audio_track(fx).placements.values_mut() {
+                    p.fade_out = Tick(MAX_TICK + 1);
+                }
+            }),
+            "BadFade",
         ),
         (
             "audio placement ending past the limit",

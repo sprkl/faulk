@@ -194,6 +194,7 @@ fn no_arrangement_command_touches_a_lane() {
         "arrangement.move_to_track",
         "arrangement.resize",
         "arrangement.split",
+        "arrangement.set_fades",
         "arrangement.delete",
         "arrangement.duplicate",
         "arrangement.paste",
@@ -613,6 +614,8 @@ fn an_audio_placement_is_repeated_whole_then_cut_at_the_last_frame_that_fits() {
                     length: ::project::Frame::new(44_100),
                     offset: ::project::Frame::new(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     s.project.validate().unwrap();
@@ -1168,6 +1171,8 @@ fn a_grid_clip_is_refused_and_so_is_everything_that_leaves_the_timeline() {
             length: Tick(length),
             offset: Tick(offset),
             frames: None,
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         };
     let edit = |put: Vec<arrangement::PlacementRecord>,
                 remove: Vec<PlacementId>,
@@ -1893,6 +1898,8 @@ fn the_placement_limit_of_a_track_is_refused_before_anything_changes() {
                     length: Tick(1),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
         at += 2;
@@ -2099,6 +2106,8 @@ fn an_audio_restore_replaces_a_placement_by_its_identifier_and_removes_one() {
             length: 1_000,
             offset: 0,
         }),
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     };
     // Same identifier: replaced in place.
     let outcome = run(&a(audio_restore(vec![record], &f)), &mut state, &mut ctx).unwrap();
@@ -2157,6 +2166,8 @@ fn an_audio_restore_never_overlaps_audio_placements() {
             length: length.get(),
             offset: 0,
         }),
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     };
     // A new placement that starts inside the existing one.
     let over = record(
@@ -2376,6 +2387,8 @@ fn an_empty_clip_that_would_carve_another_placement_does_not_follow() {
                     length: Tick(960),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     ok(&mut state, resize_end(&f.c, 12500));
@@ -2428,6 +2441,8 @@ fn a_given_clip_length_goes_only_with_an_end_that_carves_nothing() {
                     length: Tick(960),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     let err = check_refusal(&a(with(Edge::End, 12500)), &carving, &context());

@@ -79,6 +79,25 @@
 //!   carried as an offset that decays to 0 over the fade (a declick: no gap in the level);
 //! - a change of the clip's gain ramps over the same length.
 //!
+//! # A placement's fades
+//!
+//! An audio placement may fade in over its first ticks and out over its last ones (#1237,
+//! [`crate::msg::Placement::fade_in`], [`crate::msg::Placement::fade_out`]): a gain on the stream that plays it, read
+//! from the transport position of each output sample, `t` in fractional ticks:
+//! `sin(π/2 · x_in) · sin(π/2 · x_out)` with `x_in = (t − start) / fade_in` and
+//! `x_out = (end − t) / fade_out`, each clamped to `[0, 1]` (a fade of 0 is a factor 1):
+//! equal power, -3 dB halfway through a fade ([`Fade`]). `end` is the placement's own end, its
+//! frames at the tempo, as the arrangement draws and the commands bound it (not cut short by a
+//! next placement that would overlap it: the next one cuts the fade where it starts, as it
+//! cuts the placement). The gain multiplies the fades above, which stay underneath. Since it
+//! is a function of the position, a play, a seek or a loop wrap into a fade lands at its gain,
+//! and a tempo change keeps the fades in ticks, as the placement's end. When the fades of the
+//! playing placement change (an edit while it plays, or a placement that takes the stream
+//! over), the gain ramps to the new one over [`FADE_SECONDS`] instead of stepping; a stream
+//! that fades out (a change, a stop, a retiring track) holds its last gain. Two fades longer
+//! together than the placement (a tempo change since they were set) multiply. A grid clip has
+//! no placement and no fade.
+//!
 //! Nothing here allocates, locks, blocks or panics: the scratch is the graph's
 //! ([`Scratch`]), every count saturates, and a missing clip, source or port silences the
 //! stream.
@@ -86,9 +105,7 @@
 use crate::audio_source::{DiskStats, MAX_CHANNELS, Path, Port, PortId, RequestTx, Voice};
 use crate::clip_player::{Handover, Owner};
 use crate::engine::{AudioClip, Clip, ClipContent, Paged, Source};
-use crate::msg::{
-    ClipSlot, MsgError, Placement, PlacementSlot, Slots, SourceSlot, Span, TrackSlot,
-};
+use crate::msg::{ClipSlot, MsgError, Placed, PlacementSlot, Slots, SourceSlot, TrackSlot};
 use crate::time::{Frame, SampleRate, Tempo, Tick};
 use crate::transport::Segment;
 
@@ -107,6 +124,65 @@ pub const MAX_RATIO: u64 = 64;
 /// cut's source frame (one source frame), and the right part may give up one more frame so
 /// that its rounded ticks do not pass the original's end (`arrangement.split`).
 pub const CONTIGUOUS: u128 = 2 << 32;
+
+/// A placement's fades as the player applies them (module doc): its start and own end, and
+/// the length of each fade, in ticks.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Fade {
+    start: f64,
+    end: f64,
+    fade_in: f64,
+    fade_out: f64,
+}
+
+impl Fade {
+    /// No fade: a gain of 1 everywhere.
+    pub const NONE: Fade = Fade {
+        start: 0.0,
+        end: 0.0,
+        fade_in: 0.0,
+        fade_out: 0.0,
+    };
+
+    /// The fades of a placement from `start` to `end` (ticks); a negative length counts as 0.
+    pub fn new(start: Tick, end: Tick, fade_in: Tick, fade_out: Tick) -> Fade {
+        Fade {
+            start: start.0 as f64,
+            end: end.0 as f64,
+            fade_in: fade_in.0.max(0) as f64,
+            fade_out: fade_out.0.max(0) as f64,
+        }
+    }
+
+    /// Whether it has no fade.
+    pub fn is_none(&self) -> bool {
+        self.fade_in <= 0.0 && self.fade_out <= 0.0
+    }
+
+    /// The gain at the transport position `t` (fractional ticks), in `[0, 1]`.
+    pub fn gain(&self, t: f64) -> f32 {
+        let mut g = 1.0f64;
+        if self.fade_in > 0.0 {
+            g *= quarter_sine((t - self.start) / self.fade_in);
+        }
+        if self.fade_out > 0.0 {
+            g *= quarter_sine((self.end - t) / self.fade_out);
+        }
+        g as f32
+    }
+}
+
+/// `sin(π/2 · x)` for `x` clamped to `[0, 1]`: the equal-power rise. NaN (never from finite
+/// positions) is 1: no fade rather than silence.
+fn quarter_sine(x: f64) -> f64 {
+    if x.is_nan() || x >= 1.0 {
+        1.0
+    } else if x <= 0.0 {
+        0.0
+    } else {
+        (x * core::f64::consts::FRAC_PI_2).sin()
+    }
+}
 
 /// Frames of a fade at `rate`, at least 1.
 pub fn fade_frames(rate: u32) -> u32 {
@@ -170,7 +246,7 @@ pub struct TrackIo<'a> {
     pub slot: TrackSlot,
     pub instance: u32,
     pub ports: &'a mut [Port],
-    pub placements: &'a [Placement],
+    pub placements: &'a [Placed],
     pub clips: Option<&'a Paged<Box<Clip>>>,
     pub tempo: Tempo,
 }
@@ -211,11 +287,14 @@ impl Ident {
 struct Want {
     ident: Option<Ident>,
     until: Option<Tick>,
+    /// The fades of the placement that should play (none for a grid clip).
+    fade: Fade,
 }
 
 const NOTHING: Want = Want {
     ident: None,
     until: None,
+    fade: Fade::NONE,
 };
 
 /// One stream: a voice on a port, its resampler and its fades.
@@ -246,6 +325,12 @@ pub struct Stream {
     gain: f32,
     fade: f32,
     gate: f32,
+    /// The gain of the placement's fades at the last sample (module doc), the fades it was
+    /// read from (`None` before the first sample: the first one is taken as it is), and
+    /// whether it still ramps to a change of them.
+    place_gain: f32,
+    place: Option<Fade>,
+    place_ramp: bool,
     out: bool,
     live: bool,
 }
@@ -384,7 +469,7 @@ impl AudioPlayer {
                 let left_frames = (tail * fade_frames(io.rate) as f32).ceil() as usize;
                 next = next.min(f + left_frames.max(1));
             }
-            self.run(io, track, f, next, left, right);
+            self.run_placed(io, track, f, next, left, right, (segment, want));
             f = next;
             if let Some(ident) = self.pending
                 && f < end
@@ -413,6 +498,7 @@ impl AudioPlayer {
                 return Want {
                     ident: None,
                     until: Some(p.anchor),
+                    fade: Fade::NONE,
                 };
             }
             return Want {
@@ -421,21 +507,36 @@ impl AudioPlayer {
                     anchor: p.anchor,
                 }),
                 until: None,
+                fade: Fade::NONE,
             };
         }
         if track.clips.is_none() {
             return NOTHING;
         }
         match locate(track, io.sources, tick) {
-            Located::In { placement, end } => Want {
+            Located::In {
+                placement,
+                end,
+                own_end,
+            } => Want {
                 ident: Some(Ident::Place {
                     placement: placement.placement,
                     clip: placement.clip,
                     start: placement.start,
                 }),
                 until: Some(end),
+                fade: Fade::new(
+                    placement.start,
+                    own_end,
+                    Tick(i64::from(placement.fade_in)),
+                    Tick(i64::from(placement.fade_out)),
+                ),
             },
-            Located::Gap { until } => Want { ident: None, until },
+            Located::Gap { until } => Want {
+                ident: None,
+                until,
+                fade: Fade::NONE,
+            },
         }
     }
 
@@ -567,7 +668,7 @@ impl AudioPlayer {
         }
     }
 
-    /// Renders the live streams over `[a, b)`.
+    /// Renders the live streams over `[a, b)`, each holding its placement's fade gain.
     fn run(
         &mut self,
         io: &mut Io<'_>,
@@ -579,7 +680,34 @@ impl AudioPlayer {
     ) {
         for (i, s) in self.streams.iter_mut().enumerate() {
             if s.live
-                && s.render(i, io, track, a, b, left, right)
+                && s.render(i, io, track, a, b, left, right, None)
+                && let Some(Ident::Grid { clip, anchor }) = s.ident
+            {
+                self.ended = Some((clip, anchor));
+            }
+        }
+    }
+
+    /// [`AudioPlayer::run`] while the transport plays `segment`: the stream that plays what
+    /// `want` names follows its fades (module doc), the others hold their gain.
+    #[allow(clippy::too_many_arguments)]
+    fn run_placed(
+        &mut self,
+        io: &mut Io<'_>,
+        track: &mut TrackIo<'_>,
+        a: usize,
+        b: usize,
+        left: &mut [f32],
+        right: &mut [f32],
+        (segment, want): (&Segment, Want),
+    ) {
+        let current = self.current;
+        for (i, s) in self.streams.iter_mut().enumerate() {
+            let follows =
+                i == current && s.live && !s.out && want.ident.is_some() && s.ident == want.ident;
+            let place = follows.then_some((segment, want.fade));
+            if s.live
+                && s.render(i, io, track, a, b, left, right, place)
                 && let Some(Ident::Grid { clip, anchor }) = s.ident
             {
                 self.ended = Some((clip, anchor));
@@ -633,35 +761,40 @@ fn tick_at(segment: &Segment, f: usize) -> Tick {
     t
 }
 
-/// What the arrangement plays at a tick.
+/// What the arrangement plays at a tick: a placement until its effective `end`, and its own
+/// end (its frames at the tempo: where its fade-out ends).
 enum Located {
-    In { placement: Placement, end: Tick },
-    Gap { until: Option<Tick> },
+    In {
+        placement: Placed,
+        end: Tick,
+        own_end: Tick,
+    },
+    Gap {
+        until: Option<Tick>,
+    },
 }
 
 fn source_of(sources: &Slots<Box<Source>>, slot: SourceSlot) -> Option<&Source> {
     sources.as_slice().get(slot.0 as usize)?.as_deref()
 }
 
-/// The effective end of the frame placement `i` (module doc); its start when it is not one,
-/// or when its clip or its source is unknown.
-fn audio_end(track: &TrackIo<'_>, sources: &Slots<Box<Source>>, i: usize) -> Tick {
+/// The effective end of the frame placement `i` (module doc) and its own end; its start for
+/// both when it is not one, or when its clip or its source is unknown.
+fn audio_end(track: &TrackIo<'_>, sources: &Slots<Box<Source>>, i: usize) -> (Tick, Tick) {
     let table = track.placements;
     let Some(p) = table.get(i) else {
-        return Tick(i64::MIN);
+        return (Tick(i64::MIN), Tick(i64::MIN));
     };
-    let Span::Frames { length, offset } = p.span else {
-        return p.start;
-    };
+    let (length, offset) = (Frame(p.length.max(0) as u64), Frame(p.offset.max(0) as u64));
     let Some(rate) = track
         .clip(p.clip)
         .and_then(|c| source_of(sources, c.source))
         .and_then(|s| SampleRate::new(s.sample_rate))
     else {
-        return p.start;
+        return (p.start, p.start);
     };
     let own = track.tempo.audio_end_tick(p.start, length, rate);
-    match table.get(i + 1) {
+    let end = match table.get(i + 1) {
         // The next part of a cut of this placement (the same clip, from the frame after its
         // last, or one more: the split's trim) that starts within one more frame of the
         // source: the gap is the rounding of the cut to ticks (#704), and the placement
@@ -669,8 +802,9 @@ fn audio_end(track: &TrackIo<'_>, sources: &Slots<Box<Source>>, i: usize) -> Tic
         Some(next)
             if next.start > own
                 && next.clip == p.clip
-                && matches!(next.span, Span::Frames { offset: o, .. }
-                    if (0..=1).contains(&o.0.wrapping_sub(offset.0.saturating_add(length.0))))
+                && (0..=1).contains(
+                    &(next.offset.max(0) as u64).wrapping_sub(offset.0.saturating_add(length.0)),
+                )
                 && next.start
                     <= track.tempo.audio_end_tick(
                         p.start,
@@ -682,7 +816,8 @@ fn audio_end(track: &TrackIo<'_>, sources: &Slots<Box<Source>>, i: usize) -> Tic
         }
         Some(next) => own.min(next.start),
         None => own,
-    }
+    };
+    (end, own)
 }
 
 /// The frame placement that plays at `t`, by a binary search (a table out of order gives
@@ -692,11 +827,14 @@ fn locate(track: &TrackIo<'_>, sources: &Slots<Box<Source>>, t: Tick) -> Located
     let started = table.partition_point(|p| p.start <= t);
     if let Some(i) = started.checked_sub(1)
         && let Some(&placement) = table.get(i)
-        && matches!(placement.span, Span::Frames { .. })
     {
-        let end = audio_end(track, sources, i);
+        let (end, own_end) = audio_end(track, sources, i);
         if t < end {
-            return Located::In { placement, end };
+            return Located::In {
+                placement,
+                end,
+                own_end,
+            };
         }
     }
     let until = table
@@ -713,7 +851,7 @@ fn position(
     f: usize,
     ident: Ident,
     clip: &AudioClip,
-    placements: &[Placement],
+    placements: &[Placed],
     step: u64,
 ) -> Option<(u128, Option<(u64, u64)>)> {
     let length = clip.length.0;
@@ -722,13 +860,10 @@ fn position(
         Ident::Grid { anchor, .. } => (anchor, 0u64, own),
         Ident::Place { placement, .. } => {
             let p = placements.iter().find(|p| p.placement == placement)?;
-            let Span::Frames { offset, .. } = p.span else {
-                return None;
-            };
             // A clip without a loop repeats whole in the arrangement (#473).
             (
                 p.start,
-                offset.0,
+                p.offset.max(0) as u64,
                 own.or((length > 0).then_some((0, length))),
             )
         }
@@ -815,6 +950,7 @@ fn start_stream(
         } else {
             0.0
         },
+        place_gain: 1.0,
         live: true,
         ..Stream::default()
     };
@@ -890,7 +1026,9 @@ impl Stream {
     }
 
     /// Renders `[a, b)` of the block into `left` and `right` (added). Returns `true` when the
-    /// stream played the last frame of its path (not when it faded out).
+    /// stream played the last frame of its path (not when it faded out). `place`: the segment
+    /// and the fades of the placement it plays, which it follows (module doc); `None`: it holds
+    /// its last fade gain.
     #[allow(clippy::too_many_arguments)]
     fn render(
         &mut self,
@@ -901,6 +1039,7 @@ impl Stream {
         b: usize,
         left: &mut [f32],
         right: &mut [f32],
+        place: Option<(&Segment, Fade)>,
     ) -> bool {
         let b = b.min(left.len()).min(right.len());
         if a >= b {
@@ -930,6 +1069,13 @@ impl Stream {
                 self.gain
             }
         };
+        if let Some((_, fade)) = place {
+            // New fades on a stream already under way ramp; the first ones apply as they are.
+            if self.place.is_some_and(|f| f != fade) {
+                self.place_ramp = true;
+            }
+            self.place = Some(fade);
+        }
         let mut need = (u64::from(self.frac) + (b - a) as u64 * self.step) >> 32;
         let mut have = 0usize;
         let mut used = 0usize;
@@ -960,7 +1106,20 @@ impl Stream {
             } else {
                 1.0
             };
-            let env = self.fade * self.gate * edge_gain * self.gain;
+            if let Some((segment, fade)) = place {
+                let target = if fade.is_none() {
+                    1.0
+                } else {
+                    fade.gain(segment.position_at(i))
+                };
+                if self.place_ramp {
+                    self.place_gain = approach(self.place_gain, target, fade_step);
+                    self.place_ramp = self.place_gain != target;
+                } else {
+                    self.place_gain = target;
+                }
+            }
+            let env = self.fade * self.gate * edge_gain * self.gain * self.place_gain;
             if env != 0.0 {
                 left[i] += flush(hermite(&self.win[0], t) * env);
                 right[i] += flush(hermite(&self.win[1], t) * env);
@@ -1059,6 +1218,39 @@ mod tests {
         assert_eq!(fade_frames(48_000), 96);
         assert_eq!(fade_frames(44_100), 88);
         assert_eq!(fade_frames(0), 1);
+    }
+
+    #[test]
+    fn a_fade_is_equal_power_from_its_outer_edge_to_its_inner_edge() {
+        // A placement from tick 1000 to 9000, a fade-in of 2000 ticks and a fade-out of 4000.
+        let f = Fade::new(Tick(1000), Tick(9000), Tick(2000), Tick(4000));
+        let half = core::f32::consts::FRAC_1_SQRT_2;
+        assert_eq!(f.gain(1000.0), 0.0);
+        assert!((f.gain(2000.0) - half).abs() < 1e-6, "{}", f.gain(2000.0));
+        assert_eq!(f.gain(3000.0), 1.0);
+        assert_eq!(f.gain(5000.0), 1.0);
+        assert!((f.gain(7000.0) - half).abs() < 1e-6, "{}", f.gain(7000.0));
+        assert_eq!(f.gain(9000.0), 0.0);
+        // Outside the placement: clamped, never negative nor above 1.
+        assert_eq!(f.gain(-1e12), 0.0);
+        assert_eq!(f.gain(1e12), 0.0);
+        // Equal power: the two halves of a fade-in at mirrored points sum to 1 in power.
+        let (a, b) = (f.gain(1500.0), f.gain(2500.0));
+        assert!((a * a + b * b - 1.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn no_fade_is_a_gain_of_one_and_overlapping_fades_multiply() {
+        assert!(Fade::NONE.is_none());
+        assert_eq!(Fade::NONE.gain(123.4), 1.0);
+        let negative = Fade::new(Tick(0), Tick(100), Tick(-5), Tick(-5));
+        assert!(negative.is_none());
+        assert_eq!(negative.gain(0.0), 1.0);
+        // Longer together than the placement (a tempo change since): both apply.
+        let both = Fade::new(Tick(0), Tick(100), Tick(100), Tick(100));
+        let g = both.gain(50.0);
+        assert!((g - 0.5).abs() < 1e-6, "{g}");
+        assert_eq!(both.gain(f64::NAN), 1.0);
     }
 
     #[test]

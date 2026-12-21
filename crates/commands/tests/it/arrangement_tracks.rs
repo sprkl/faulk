@@ -222,6 +222,8 @@ fn a_move_to_another_track_is_refused_for_an_audio_source_and_at_the_placement_l
                     length: ::project::Frame(100),
                     offset: ::project::Frame(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     let err = check_refusal(&a(to_track(&[(&audio, &second)], None)), &state, &context()).unwrap();
@@ -241,6 +243,8 @@ fn a_move_to_another_track_is_refused_for_an_audio_source_and_at_the_placement_l
                     length: Tick(1),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
         at += 2;

@@ -9,7 +9,7 @@ use engine::msg::{
     RecordedNote, RtMsg, SceneSlot, SourceSlot, TRACK_METER_BYTES, Tag, TrackKind, TrackMeter,
     TrackSlot, limits,
 };
-use engine::msg::{Garbage, LiveEvent};
+use engine::msg::{Garbage, LiveEvent, Placed};
 use engine::time::{Frame, LoopRegion, Quantize, Tempo, Tick, TimeSignature};
 
 fn header(tag: Tag, len: u32) -> Header {
@@ -375,7 +375,9 @@ fn limits_fit_under_the_wasm32_cap() {
         + u64::from(MAX_NOTES).div_ceil(32) * 4
         + u64::from(MAX_CLIPS) * 8;
     let points = u64::from(MAX_AUTOMATION_POINTS) * size_of::<AutomationPoint>() as u64;
-    let placements = u64::from(MAX_PLACEMENTS) * size_of::<Placement>() as u64;
+    // The runtime table holds them as `Placed` (#1237), 40 bytes, fades included.
+    let placements = u64::from(MAX_PLACEMENTS) * size_of::<Placed>() as u64;
+    assert_eq!(size_of::<Placed>(), 40, "a runtime placement's size");
     // The runtime tables as MO-1 builds them: a slot (a pointer) per entry plus the boxed
     // entry; clips and lanes in pages (their directory is a pointer per page).
     let boxed = |n: u32, entry: usize| u64::from(n) * (size_of::<Option<Box<u8>>>() + entry) as u64;
@@ -531,6 +533,9 @@ fn rich_samples() -> Vec<ControlMsg> {
                     offset: Frame(u64::MAX),
                     length: Frame(3),
                 },
+                // The fades (#1237) cross the wire as they are, whatever they hold.
+                fade_in: Tick(i64::MIN),
+                fade_out: Tick(i64::MAX),
             },
             Placement::default(),
         ],
@@ -925,4 +930,82 @@ fn a_live_notes_stamp_adds_eight_bytes_and_only_when_present() {
     assert_eq!(len(on(Some(48_000))), 14);
     assert_eq!(len(off(None)), 5);
     assert_eq!(len(off(Some(48_000))), 13);
+}
+
+#[test]
+fn a_placement_crosses_the_wire_in_49_bytes_with_its_fades() {
+    // #1237: the fades follow the span, two `i64`.
+    assert_eq!(engine::msg::PLACEMENT_WIRE_BYTES, 49);
+    let p = Placement {
+        placement: engine::msg::PlacementSlot(7),
+        clip: ClipSlot(3),
+        start: Tick(3840),
+        span: engine::msg::Span::Frames {
+            offset: Frame(10),
+            length: Frame(48_000),
+        },
+        fade_in: Tick(960),
+        fade_out: Tick(1920),
+    };
+    let msg = ControlMsg::TrackPlacementsUpload {
+        track: TrackSlot(2),
+        first: 0,
+        total: 1,
+        placements: vec![p],
+    };
+    let mut bytes = Vec::new();
+    msg.encode(0, 0, &mut bytes).unwrap();
+    let header = Header::decode(&bytes, 0).unwrap();
+    // Track, first, total, the count, then one placement.
+    assert_eq!(header.len as usize, 4 + 4 + 4 + 4 + 49);
+    let payload = &bytes[HEADER_BYTES..HEADER_BYTES + header.len as usize];
+    assert_eq!(ControlMsg::decode(&header, payload), Ok(msg));
+}
+
+#[test]
+fn the_runtime_table_holds_a_placement_in_its_track_s_unit_with_its_fades() {
+    use engine::msg::{PlacementSlot, Span};
+    let audio = Placement {
+        placement: PlacementSlot(1),
+        clip: ClipSlot(2),
+        start: Tick(100),
+        span: Span::Frames {
+            offset: Frame(5),
+            length: Frame(48_000),
+        },
+        fade_in: Tick(960),
+        fade_out: Tick(480),
+    };
+    let midi = Placement {
+        span: Span::Ticks {
+            offset: Tick(-3),
+            length: Tick(3840),
+        },
+        ..audio
+    };
+    let placed = Placed::of(&audio, TrackKind::Audio);
+    assert_eq!(
+        (placed.placement, placed.clip, placed.start),
+        (PlacementSlot(1), ClipSlot(2), Tick(100))
+    );
+    assert_eq!((placed.offset, placed.length), (5, 48_000));
+    assert_eq!((placed.fade_in, placed.fade_out), (960, 480));
+    let placed = Placed::of(&midi, TrackKind::Midi);
+    assert_eq!((placed.offset, placed.length), (-3, 3840));
+    // A placement of the other kind has no length: `prepare_table` drops it.
+    assert_eq!(Placed::of(&audio, TrackKind::Midi).length, 0);
+    assert_eq!(Placed::of(&midi, TrackKind::Audio).length, 0);
+    // Fades saturate to `u32`, a negative one counts as 0; frames past `i64` saturate.
+    let wild = Placement {
+        fade_in: Tick(-5),
+        fade_out: Tick(i64::MAX),
+        span: Span::Frames {
+            offset: Frame(u64::MAX),
+            length: Frame(u64::MAX),
+        },
+        ..audio
+    };
+    let placed = Placed::of(&wild, TrackKind::Audio);
+    assert_eq!((placed.fade_in, placed.fade_out), (0, u32::MAX));
+    assert_eq!((placed.offset, placed.length), (i64::MAX, i64::MAX));
 }

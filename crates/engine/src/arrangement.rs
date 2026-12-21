@@ -4,10 +4,10 @@
 //!
 //! # What a track reads
 //!
-//! A track's arrangement is a content table of [`Placement`]s (`TrackPlacementsUpload`),
-//! sorted by start by `prepare` (which also drops the placements of no length). The audio
-//! ones (`Span::Frames`) are the audio clip player's ([`crate::devices::clip_player`], AU-4):
-//! here they are gaps. A placement does not copy any note: it reads the notes
+//! A track's arrangement is a content table of placements (`TrackPlacementsUpload`, held as
+//! [`Placed`]), sorted by start by `prepare` (which also drops the placements of no length).
+//! An audio track's are the audio clip player's ([`crate::devices::clip_player`], AU-4):
+//! here its whole arrangement is a gap. A placement does not copy any note: it reads the notes
 //! of its clip, in the clip's own table, through the MO-4 cursor, exactly as the clip player
 //! reads a launched clip ([`crate::clip_player::read_pieces`]); two placements of the same
 //! clip (linked clips) cost one table.
@@ -70,7 +70,7 @@
 use crate::clip_player::{Cut, Env, Swap, read_pieces};
 use crate::engine::ClipContent;
 use crate::events::{Cursor, Sink};
-use crate::msg::{ClipSlot, Placement, PlacementSlot, Span};
+use crate::msg::{ClipSlot, Placed, PlacementSlot, TrackKind};
 use crate::time::{LoopRegion, Tick};
 use crate::transport::Segment;
 
@@ -92,7 +92,7 @@ pub struct ArrangementPlayer {
 enum Located {
     /// A placement plays here until its effective end.
     In {
-        placement: Placement,
+        placement: Placed,
         offset: Tick,
         end: Tick,
     },
@@ -102,14 +102,11 @@ enum Located {
 
 /// The effective end of placement `i` of `table` (module doc); its start when it has no
 /// tick length.
-fn effective_end(table: &[Placement], i: usize) -> Tick {
+fn effective_end(table: &[Placed], i: usize) -> Tick {
     let Some(p) = table.get(i) else {
         return Tick(i64::MIN);
     };
-    let Span::Ticks { length, .. } = p.span else {
-        return p.start;
-    };
-    let own = p.start.saturating_add(length);
+    let own = p.start.saturating_add(Tick(p.length));
     match table.get(i + 1) {
         Some(next) => own.min(next.start),
         None => own,
@@ -118,17 +115,16 @@ fn effective_end(table: &[Placement], i: usize) -> Tick {
 
 /// What plays at tick `t`: the last placement that started at or before it, if it has not
 /// ended. A binary search: an unsorted table gives some answer, never a panic.
-fn locate(table: &[Placement], t: Tick) -> Located {
+fn locate(table: &[Placed], t: Tick) -> Located {
     let started = table.partition_point(|p| p.start <= t);
     if let Some(i) = started.checked_sub(1)
         && let Some(&placement) = table.get(i)
-        && let Span::Ticks { offset, .. } = placement.span
     {
         let end = effective_end(table, i);
         if t < end {
             return Located::In {
                 placement,
-                offset,
+                offset: Tick(placement.offset),
                 end,
             };
         }
@@ -141,20 +137,15 @@ fn locate(table: &[Placement], t: Tick) -> Located {
     Located::Gap { until }
 }
 
-/// Sorts the placements by start (then slot) and drops those of no length (in ticks, or in
-/// source frames for an audio clip's, which the audio clip player reads:
-/// [`crate::devices::clip_player`], AU-4; this player takes them for gaps). A negative offset
-/// into the clip, which no project writes, counts as 0. Off the audio path (`prepare`); no
-/// allocation.
-pub fn prepare_table(placements: &mut Vec<Placement>) {
-    placements.retain(|p| match p.span {
-        Span::Ticks { length, .. } => length.0 > 0,
-        Span::Frames { length, .. } => length.0 > 0,
-    });
+/// Sorts the placements by start (then slot) and drops those of no length (in ticks on a
+/// MIDI track, in source frames on an audio track, whose placements the audio clip player
+/// reads: [`crate::devices::clip_player`], AU-4; a placement of the other kind has none,
+/// [`Placed::of`]). A negative offset into the clip, which no project writes, counts as 0.
+/// Off the audio path (`prepare`); no allocation.
+pub fn prepare_table(placements: &mut Vec<Placed>) {
+    placements.retain(|p| p.length > 0);
     for p in placements.iter_mut() {
-        if let Span::Ticks { offset, .. } = &mut p.span {
-            offset.0 = offset.0.max(0);
-        }
+        p.offset = p.offset.max(0);
     }
     placements.sort_unstable_by_key(|p| (p.start.0, p.placement.0));
 }
@@ -260,7 +251,7 @@ impl ArrangementPlayer {
 
     /// Takes the clip of `placement`: a MIDI clip no other track holds. `false`: the
     /// placement stays silent.
-    fn claim(&mut self, env: &mut Env<'_>, placement: &Placement) -> bool {
+    fn claim(&mut self, env: &mut Env<'_>, placement: &Placed) -> bool {
         let Some(clip) = env.clips.get_mut(placement.clip.0) else {
             return false;
         };
@@ -295,8 +286,14 @@ impl ArrangementPlayer {
     ) -> Result<(), Cut> {
         let rel = |tick: Tick| (segment.offset_of(tick).max(start) - start) as u32;
         let mut t = p;
+        // An audio track's placements are the audio clip player's: here a gap.
+        let table = if env.kind == TrackKind::Midi {
+            env.placements
+        } else {
+            &[]
+        };
         while t < end {
-            let (placement, offset, pend) = match locate(env.placements, t) {
+            let (placement, offset, pend) = match locate(table, t) {
                 Located::In {
                     placement,
                     offset,

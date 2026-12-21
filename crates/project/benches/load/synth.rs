@@ -416,6 +416,8 @@ pub fn build(profile: &Profile, audio: &[(AudioFile, Hash)]) -> Project {
                             length: Tick(CLIP_TICKS),
                             offset: Tick(0),
                         },
+                        fade_in: Tick::ZERO,
+                        fade_out: Tick::ZERO,
                     },
                 );
             }
@@ -455,6 +457,8 @@ pub fn build(profile: &Profile, audio: &[(AudioFile, Hash)]) -> Project {
                             length: Frame(file.frames()),
                             offset: Frame(0),
                         },
+                        fade_in: Tick::ZERO,
+                        fade_out: Tick::ZERO,
                     },
                 );
             }

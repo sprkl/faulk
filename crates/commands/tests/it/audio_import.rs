@@ -385,6 +385,8 @@ fn every_refusal_of_a_restore_leaves_the_state_as_it_was() {
             start: ::project::Tick(start),
             length: Frame::new(length),
             offset: Frame::new(offset),
+            fade_in: ::project::Tick::ZERO,
+            fade_out: ::project::Tick::ZERO,
         }
     };
     for placement in [

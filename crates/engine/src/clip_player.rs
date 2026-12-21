@@ -122,7 +122,7 @@ use crate::events::{
     ALIAS_ROOM, Aliases, Cursor, Events, Read, SCHEDULE_FIRST_VOICE, Sink, Timed, TimedKind,
     check_voices, try_boxed,
 };
-use crate::msg::{ClipSlot, MsgError, Note, Placement, SceneSlot, Slots, TrackKind, TrackSlot};
+use crate::msg::{ClipSlot, MsgError, Note, Placed, SceneSlot, Slots, TrackKind, TrackSlot};
 use crate::time::{LoopRegion, Quantize, Tick};
 use crate::transport::Segment;
 
@@ -688,7 +688,7 @@ pub struct Env<'a> {
     pub clips: &'a mut Paged<Box<Clip>>,
     pub scenes: &'a Slots<ClipSlot>,
     /// The track's arrangement: sorted by start ([`crate::arrangement`]).
-    pub placements: &'a [Placement],
+    pub placements: &'a [Placed],
     pub launch: &'a mut Option<LaunchRequest>,
     /// `BackToArrangement` asked for this track and not taken yet.
     pub back: &'a mut bool,

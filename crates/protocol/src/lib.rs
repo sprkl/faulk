@@ -23,7 +23,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// Version of this protocol. Bump it on any incompatible change.
-pub const PROTOCOL_VERSION: u32 = 80;
+pub const PROTOCOL_VERSION: u32 = 81;
 
 /// The largest engine stream the page sends in one binary frame, and the largest message the
 /// helper reads on a session: above every snapshot a project within the project's limits
@@ -44,6 +44,12 @@ pub const CONTROL_PUSHED_OUT: u16 = 4001;
 /// `page.timeout` although it ran.
 pub const AGENT_CONFIRM_MS: u32 = 45_000;
 
+// Version 81 (#1237, provisional: the lead reassigns in merge order): an audio placement's fades. The engine's
+// `Placement` (in `ControlMsg::TrackPlacementsUpload`) gains `fade_in` and `fade_out`, two `i64` tick counts after its
+// span (49 bytes on the wire instead of 33), which the audio clip player applies as equal-power fades; the command
+// `arrangement.set_fades` sets them, the project's `Placement`, `arrangement.restore`'s records and
+// `clip.restore_audio`'s placements gain them (absent: 0). A helper of version 80 would read the placements with the
+// old size (its list count would not match its bytes): the page refuses a helper of another version, as always.
 // Version 79 (#1141, provisional: the lead reassigns in merge order): the live command `view.show_device` (`track`, `device`:
 // selects the track, opens the devices panel on the card; output `previous`). A helper of version 78 would not offer it.
 // No message, event or session field changes.

@@ -907,6 +907,8 @@ fn parse_arrangement(
                 clip: ClipId::parse(f[3]).map_err(|e| e.to_string())?,
                 start,
                 span,
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }

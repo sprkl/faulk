@@ -646,6 +646,8 @@ fn audio_placements_shift_split_and_cut_in_frames_with_the_time() {
                         length: ::project::Frame::new(44_100),
                         offset: ::project::Frame::new(0),
                     },
+                    fade_in: Tick::ZERO,
+                    fade_out: Tick::ZERO,
                 },
             );
     }
@@ -714,6 +716,8 @@ fn the_placement_limit_refuses_with_a_limit_error_and_changes_nothing() {
                     length: Tick(5),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }

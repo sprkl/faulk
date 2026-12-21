@@ -50,7 +50,7 @@ use crate::msg::{
     ActiveClip, AutomationPoint, AutomationTarget, ClipSlot, ControlMsg, DeviceKind, DeviceReadout,
     DeviceSlot, Feedback, Garbage, HEADER_BYTES, Header, LaneSlot, LaunchMsg, LiveEvent,
     LiveOverflow, MsgError, Note, PAGE_SLOTS, Page, PagedGrowth, PagedPut, PagedSpare, ParamId,
-    Placement, Put, RtMsg, SceneSlot, Slots, SourceSlot, Spare, Table, Tag, TrackKind, TrackMeter,
+    Placed, Put, RtMsg, SceneSlot, Slots, SourceSlot, Spare, Table, Tag, TrackKind, TrackMeter,
     TrackSlot, TransportMsg, TransportState, limits, state_pairs, try_box,
 };
 use crate::recorder::{RecordClock, Recorder};
@@ -178,7 +178,7 @@ pub struct Track {
     pub monitor: bool,
     pub devices: Slots<Box<DeviceEntry>>,
     pub scenes: Slots<ClipSlot>,
-    pub placements: Table<Placement>,
+    pub placements: Table<Placed>,
     /// The last launch asked for this track, not yet taken by its player.
     pub launch: Option<LaunchRequest>,
     /// `BackToArrangement` asked for this track, not yet taken by its player (GR-1).
@@ -670,6 +670,8 @@ pub fn channel_with(
 /// What the prepare side knows of a track it created.
 #[derive(Debug)]
 struct TrackShadow {
+    /// The track's kind: the unit of its placements' spans ([`Placed`]).
+    kind: TrackKind,
     /// One entry per slot of the track's device table: `None` when empty, otherwise the
     /// capacity of the device's MIDI output (0 for a device that writes no notes), from
     /// which a MIDI effect inserted after it is sized.
@@ -719,12 +721,13 @@ impl DeviceShadow {
 }
 
 impl TrackShadow {
-    fn try_new() -> Result<Self, MsgError> {
+    fn try_new(kind: TrackKind) -> Result<Self, MsgError> {
         let mut vacated = Vec::new();
         vacated
             .try_reserve_exact(VACATED_ROOM)
             .map_err(|_| oom::<u16>(VACATED_ROOM))?;
         Ok(TrackShadow {
+            kind,
             devices: try_vec(initial::DEVICES_PER_TRACK, None)?,
             scenes_capacity: initial::SCENES_PER_TRACK,
             vacated,
@@ -818,7 +821,7 @@ impl Shadow {
         tracks.resize_with(initial::TRACKS, || None);
         Ok(Shadow {
             tracks,
-            master: TrackShadow::try_new()?,
+            master: TrackShadow::try_new(TrackKind::Midi)?,
             clips: PagedShadow::try_new(initial::CLIP_PAGES)?,
             lanes: PagedShadow::try_new(initial::LANE_PAGES)?,
             sources: initial::SOURCES,
@@ -876,7 +879,7 @@ pub struct Preparer {
     shadow: Shadow,
     notes: HashMap<u32, Stage<Note>>,
     points: HashMap<u32, Stage<AutomationPoint>>,
-    placements: HashMap<u32, Stage<Placement>>,
+    placements: HashMap<u32, Stage<Placed>>,
     rejected: u32,
     collected: u64,
     stopped_at: Option<usize>,
@@ -1438,13 +1441,14 @@ impl Preparer {
                 total,
                 placements,
             } => {
-                self.existing_track(track)?;
+                let kind = self.existing_track(track)?.kind;
+                // The runtime table's form of each placement, in the track's unit (#1237).
                 let staged = stage(
                     &mut self.placements,
                     track.0,
                     first,
                     total,
-                    placements,
+                    placements.iter().map(|p| Placed::of(p, kind)),
                     &mut self.rejected,
                 )?;
                 let Some(mut placements) = staged else {
@@ -1622,7 +1626,7 @@ impl Preparer {
             ports: Default::default(),
             audio: Default::default(),
         })?;
-        let shadow = TrackShadow::try_new()?;
+        let shadow = TrackShadow::try_new(kind)?;
         let grown = grow_for(self.shadow.tracks.len(), slot, limits::MAX_TRACKS)?;
         if let Some(g) = &grown {
             let more = g.capacity() - self.shadow.tracks.len();
@@ -2214,14 +2218,19 @@ fn completes<T>(
 /// restarts from this chunk when it is a first chunk, or is dropped, and the chunk counts
 /// as rejected. Returns the whole list once `first + len == total`. A refused allocation
 /// leaves `map` as it was.
-fn stage<T>(
+fn stage<T, I>(
     map: &mut HashMap<u32, Stage<T>>,
     slot: u32,
     first: u32,
     total: u32,
-    chunk: Vec<T>,
+    chunk: I,
     rejected: &mut u32,
-) -> Result<Option<Vec<T>>, MsgError> {
+) -> Result<Option<Vec<T>>, MsgError>
+where
+    I: IntoIterator<Item = T>,
+    I::IntoIter: ExactSizeIterator,
+{
+    let chunk = chunk.into_iter();
     let continues = map
         .get(&slot)
         .is_some_and(|s| s.items.len() as u64 == u64::from(first) && s.total == total);

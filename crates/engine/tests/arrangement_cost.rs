@@ -63,6 +63,8 @@ fn placement(slot: u32, clip: u32, start: i64, length: i64) -> Placement {
             offset: Tick(0),
             length: Tick(length),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }
 }
 

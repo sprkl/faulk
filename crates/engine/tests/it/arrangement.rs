@@ -323,6 +323,8 @@ fn placed(slot: u32, clip: u32, start: i64, offset: i64, length: i64) -> Placeme
             offset: Tick(offset),
             length: Tick(length),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }
 }
 

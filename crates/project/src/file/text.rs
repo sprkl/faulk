@@ -195,12 +195,20 @@ pub fn parse_notes(path: &str, text: &str) -> Result<BTreeSet<Note>, FileError> 
 
 // ---------------------------------------------------------------------- arrangement
 
+/// The text of a track's placements: the base columns, then `fade_in` and `fade_out` (#1237)
+/// only when a placement of the track has a fade (the rule of the notes' optional columns), so
+/// a track without one keeps its bytes.
 pub fn arrangement_tsv(placements: &BTreeMap<crate::ids::PlacementId, Placement>) -> Vec<u8> {
     let mut rows: Vec<_> = placements.iter().collect();
     rows.sort_by(|a, b| (a.1.start, a.0).cmp(&(b.1.start, b.0)));
+    let fades = rows.iter().any(|(_, p)| p.has_fades());
     let mut s = String::with_capacity(64 + rows.len() * 100);
     s.push_str(ARRANGEMENT_HEADER);
-    s.push_str("\tid\tstart\tlength\tclip\toffset\n");
+    s.push_str("\tid\tstart\tlength\tclip\toffset");
+    if fades {
+        s.push_str("\tfade_in\tfade_out");
+    }
+    s.push('\n');
     for (id, p) in rows {
         let _ = write!(s, "{id}\t{}\t", p.start.get());
         match p.span {
@@ -210,6 +218,9 @@ pub fn arrangement_tsv(placements: &BTreeMap<crate::ids::PlacementId, Placement>
             Span::Frames { length, offset } => {
                 let _ = write!(s, "{}\t{}\t{}", length.get(), p.clip, offset.get());
             }
+        }
+        if fades {
+            let _ = write!(s, "\t{}\t{}", p.fade_in.get(), p.fade_out.get());
         }
         s.push('\n');
     }
@@ -222,12 +233,18 @@ pub fn parse_arrangement(
     kind: TrackKind,
 ) -> Result<BTreeMap<PlacementId, Placement>, FileError> {
     let (header, rows) = data_lines(path, text)?;
-    if header != format!("{ARRANGEMENT_HEADER}\tid\tstart\tlength\tclip\toffset") {
-        return Err(FileError::corrupt(
-            path,
-            "not an arrangement file (bad header)",
-        ));
-    }
+    let base = format!("{ARRANGEMENT_HEADER}\tid\tstart\tlength\tclip\toffset");
+    // The fade columns (#1237) come both or neither.
+    let fades = match header.strip_prefix(base.as_str()) {
+        Some("") => false,
+        Some("\tfade_in\tfade_out") => true,
+        _ => {
+            return Err(FileError::corrupt(
+                path,
+                "not an arrangement file (bad header)",
+            ));
+        }
+    };
     let mut out = BTreeMap::new();
     for row in rows {
         let (n, line) = row?;
@@ -245,6 +262,14 @@ pub fn parse_arrangement(
         let clip = ClipId::parse(f.next().unwrap_or(""))
             .map_err(|e| FileError::corrupt(path, format!("line {n}: {e}")))?;
         let offset = f.next();
+        let (fade_in, fade_out) = if fades {
+            (
+                Tick(num(path, n, "fade_in", f.next())?),
+                Tick(num(path, n, "fade_out", f.next())?),
+            )
+        } else {
+            (Tick::ZERO, Tick::ZERO)
+        };
         if f.next().is_some() {
             return Err(FileError::corrupt(
                 path,
@@ -261,7 +286,19 @@ pub fn parse_arrangement(
                 offset: Frame(num(path, n, "offset", offset)?),
             },
         };
-        if out.insert(id, Placement { clip, start, span }).is_some() {
+        if out
+            .insert(
+                id,
+                Placement {
+                    clip,
+                    start,
+                    span,
+                    fade_in,
+                    fade_out,
+                },
+            )
+            .is_some()
+        {
             return Err(FileError::corrupt(
                 path,
                 format!("line {n}: the placement is there twice"),

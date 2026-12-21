@@ -203,6 +203,8 @@ const QUANTITIES: string[] = [
   'count_in_bars',
   'degrees',
   'denominator',
+  'fade_in',
+  'fade_out',
   'frames',
   'from',
   'from_bar',

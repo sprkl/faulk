@@ -159,6 +159,8 @@ pub fn song() -> Project {
                 length: Tick(15360),
                 offset: Tick(0),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     bass.placements.insert(
@@ -170,6 +172,8 @@ pub fn song() -> Project {
                 length: Tick(1920),
                 offset: Tick(480),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     // A text lane (3 points: the example of § 2.3) and a lane in a blob (6 points).
@@ -259,6 +263,8 @@ pub fn song() -> Project {
                 length: Frame(44_100),
                 offset: Frame(1_000),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     p.tracks.insert(TrackId(id(51)), audio);

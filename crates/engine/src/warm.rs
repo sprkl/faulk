@@ -235,6 +235,8 @@ pub fn messages() -> Vec<Phase> {
                     offset: Tick(0),
                     length: Tick(480),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             }],
         },
         M::TrackPlacementsUpload {
@@ -249,6 +251,8 @@ pub fn messages() -> Vec<Phase> {
                     offset: Frame::ZERO,
                     length: Frame::new(BLOCK as u64),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             }],
         },
         M::AutomationLaneUpload {
