@@ -233,6 +233,8 @@ describe('positions and lengths are typed in bars and beats (#926)', () => {
     expect(Object.fromEntries([...units].sort())).toEqual({
       at: 'position',
       by: 'bars',
+      fade_in: 'beats',
+      fade_out: 'beats',
       from: 'position',
       grid: 'beats',
       length: 'bars',

@@ -68,6 +68,8 @@ fn audio_state(overlap: bool, past: bool) -> (State, ::project::ClipId) {
                 length: ::project::Frame::new(frames),
                 offset: ::project::Frame::new(frames / 2),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         };
         track.placements.insert(PlacementId::generate(&mut g), p);
     }
@@ -136,6 +138,8 @@ fn midi_state() -> (State, arrangement_examples::ArFx) {
                 length: Tick(960),
                 offset: Tick(0),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     s.project.validate().unwrap();

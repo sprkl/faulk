@@ -62,6 +62,8 @@ pub(crate) fn with_whole(f: &ClipFx, state: State, start: i64, seed: u128) -> (S
                     length: Frame::new(44_100),
                     offset: Frame::new(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     state.project.validate().unwrap();
@@ -195,6 +197,8 @@ fn a_range_change_moves_the_whole_placements_and_undo_gives_their_lengths_back()
                         length: Frame::new(10_000),
                         offset: Frame::new(5_000),
                     },
+                    fade_in: Tick::ZERO,
+                    fade_out: Tick::ZERO,
                 },
             );
         (s, id)
@@ -493,6 +497,8 @@ fn with_whole_of(f: &ClipFx, mut state: State) -> (State, PlacementId) {
                     length: Frame::new(39_690),
                     offset: Frame::new(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     state.project.validate().unwrap();

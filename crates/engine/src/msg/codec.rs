@@ -20,7 +20,7 @@
 //! | [`Span`] | kind `u8` (0 ticks, 1 frames), offset and length as 64-bit values (17 bytes) |
 //! | [`Note`] | start `i64`, length `i64`, pitch `u8` ≤ 127, velocity `u8` ≤ 127, cents `i8` in ±50, chance `u8` ≤ 100, repeat `u8` in 1..=16 (21 bytes) |
 //! | [`AutomationPoint`] | tick `i64`, value `f32`, curve `u8` (13 bytes) |
-//! | [`Placement`] | placement `u32`, clip `u32`, start `i64`, span (33 bytes) |
+//! | [`Placement`] | placement `u32`, clip `u32`, start `i64`, span, fade in `i64`, fade out `i64` (49 bytes) |
 //! | a list | count `u32`, then the items; the count must match the bytes left exactly |
 //!
 //! The fields of each variant follow in the order of their declaration in [`ControlMsg`];
@@ -46,7 +46,7 @@ pub const NOTE_WIRE_BYTES: usize = 21;
 /// Bytes of an [`AutomationPoint`] on the wire.
 pub const POINT_WIRE_BYTES: usize = 13;
 /// Bytes of a [`Placement`] on the wire.
-pub const PLACEMENT_WIRE_BYTES: usize = 33;
+pub const PLACEMENT_WIRE_BYTES: usize = 49;
 /// Bytes of one key change on the wire: its tick and its pitch-class bits.
 pub const KEY_CHANGE_WIRE_BYTES: usize = 10;
 /// Bytes of one time-signature change on the wire: its tick, numerator and denominator.
@@ -127,6 +127,8 @@ impl Writer<'_> {
         self.u32(p.clip.0);
         self.i64(p.start.0);
         self.span(&p.span);
+        self.i64(p.fade_in.0);
+        self.i64(p.fade_out.0);
     }
     fn target(&mut self, t: &AutomationTarget) {
         let (kind, device, param) = match *t {
@@ -300,6 +302,8 @@ impl<'a> Reader<'a> {
             clip: self.clip()?,
             start: self.tick()?,
             span: self.span()?,
+            fade_in: self.tick()?,
+            fade_out: self.tick()?,
         })
     }
     fn target(&mut self) -> Result<AutomationTarget, Bad> {

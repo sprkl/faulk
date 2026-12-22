@@ -8,7 +8,21 @@ import { tickToX } from '../../lib/components/timegrid/grid'
 import { RULER_HEIGHT, trackInk, type BodyFrame } from '../../lib/components/timegrid/render'
 import type { LoopRegion, Note } from '../../lib/generated/protocol'
 import { drawHandles, type HandleSide } from '../../lib/components/timegrid/handles'
-import { BLOCK_INSET, audioPasses, cycleOf, edgeZone, laneHeight, laneTop, passCount, passesOf, type AudioPart, type Block } from './arrangement'
+import {
+  BLOCK_INSET,
+  FADE_BAND_PX,
+  audioPasses,
+  cycleOf,
+  edgeZone,
+  fadeGain,
+  fadesOf,
+  laneHeight,
+  laneTop,
+  passCount,
+  passesOf,
+  type AudioPart,
+  type Block,
+} from './arrangement'
 import type { Layout } from './automation/layout'
 import { drawWaveform } from '../../lib/audio/peaks/draw'
 import type { Peaks } from '../../lib/audio/peaks/format'
@@ -46,6 +60,11 @@ export interface ArrangementFrame {
   handles?: { block: Block; strong: HandleSide | null } | null
   /** The waveform peaks of a media (AU-6), `null` while they are read or made. */
   peaksOf?: (media: MediaRef) => Peaks | null
+  /**
+   * The audio blocks whose fade handles are drawn (#1237): the hovered one and the selected ones, and the handle in use (the
+   * pointer's, or the one being dragged), drawn stronger.
+   */
+  fadeHandles?: { ids: ReadonlySet<string>; strong: { id: string; side: 'in' | 'out' } | null } | null
 }
 
 /** How much of its colour a clip of a silent track keeps. */
@@ -76,11 +95,16 @@ export interface ArrangementDrawn {
   waveforms: number
   /** The marks drawn where a looped audio placement plays its loop again (#996). */
   loopMarks: number
+  /** The audio blocks drawn with their fades (#1237), and those drawn with their fade handles. */
+  fades: number
+  fadeHandles: number
 }
 
 export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame, scene: ArrangementFrame): ArrangementDrawn {
   let waveforms = 0
   let loopMarks = 0
+  let fades = 0
+  let fadeHandles = 0
   const { width, height, view, colors, dpr } = frame
   const crisp = (v: number) => (Math.round(v * dpr) + 0.5) / dpr
   ctx.save()
@@ -139,6 +163,12 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
       const top = y + (roomy ? 16 : 2)
       const height = Math.max(1, h - (roomy ? 18 : 4))
       if (drawAudio(ctx, frame, block, block.audio, ink, x0, x1, top, height, scene.peaksOf?.(block.audio.media) ?? null, (ghost ? 0.7 : 0.95) * k)) waveforms++
+      // Its fades (#1237): the part they lower shaded, the equal-power curve drawn.
+      const { fadeIn, fadeOut } = fadesOf(block)
+      if (fadeIn > 0 || fadeOut > 0) {
+        drawFades(ctx, colors.bg, ink, { x0, w, y, h, fadeIn: fadeIn * view.pxPerTick, fadeOut: fadeOut * view.pxPerTick }, (ghost ? 0.7 : 1) * k)
+        fades++
+      }
     }
     // The notes, as lines across the part of the clip that the block shows.
     const notes = block.notes
@@ -234,6 +264,24 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
       drawHandles(ctx, colors.accent, { x0, x1: x0 + w, y, height: h, zone: edgeZone(w), strong })
     }
   }
+  // The fade handles of the hovered and selected audio blocks (#1237), over the rest; a block a gesture previews is drawn as
+  // its ghost.
+  if (scene.fadeHandles) {
+    const { ids, strong } = scene.fadeHandles
+    for (const block of [...scene.blocks.filter((b) => !hidden.has(b.id)), ...scene.ghosts]) {
+      if (!block.audio || !ids.has(block.id)) continue
+      const x0 = tickToX(block.start, view)
+      const x1 = tickToX(block.end, view)
+      const y = laneTop(scene.layout, block.row, scene.scrollY) + BLOCK_INSET
+      const h = laneHeight(scene.layout, block.row) - 2 * BLOCK_INSET
+      if (x1 < 0 || x0 > width || y + h < RULER_HEIGHT || y > height || x1 - x0 < 8) continue
+      const { fadeIn, fadeOut } = fadesOf(block)
+      const side = strong?.id === block.id ? strong.side : null
+      drawFadeHandle(ctx, colors.accent, colors.bg, Math.min(x1, x0 + fadeIn * view.pxPerTick), y, 'in', side === 'in')
+      drawFadeHandle(ctx, colors.accent, colors.bg, Math.max(x0, x1 - fadeOut * view.pxPerTick), y, 'out', side === 'out')
+      fadeHandles++
+    }
+  }
   ctx.restore()
 
   // The section markers: a thin line from the ruler down.
@@ -297,7 +345,73 @@ export function drawArrangement(ctx: CanvasRenderingContext2D, frame: BodyFrame,
     ctx.fillRect(x1 - 2, 0, 2, RULER_HEIGHT)
     ctx.globalAlpha = 1
   }
-  return { waveforms, loopMarks }
+  return { waveforms, loopMarks, fades, fadeHandles }
+}
+
+/** How many points draw a fade's curve. */
+const FADE_STEPS = 24
+
+/**
+ * The fades of an audio block (#1237): over the fade-in from its left edge and the fade-out to its right edge, the part of
+ * the block above the equal-power curve (what the fade takes away) is shaded with the background, and the curve is drawn in
+ * the track's ink, from silence at the block's bottom corner to full level at its top.
+ */
+function drawFades(
+  ctx: CanvasRenderingContext2D,
+  bg: string,
+  ink: string,
+  box: { x0: number; w: number; y: number; h: number; fadeIn: number; fadeOut: number },
+  alpha: number,
+) {
+  const { x0, w, y, h } = box
+  const x1 = x0 + w
+  ctx.save()
+  ctx.beginPath()
+  ctx.rect(x0, y, w, h)
+  ctx.clip()
+  for (const [width, from, dir] of [
+    [Math.min(box.fadeIn, w), x0, 1],
+    [Math.min(box.fadeOut, w), x1, -1],
+  ] as const) {
+    if (width < 0.5) continue
+    // The curve, from the outer edge (silence, at the bottom) to the inner one (full level, at the top).
+    const curve: [number, number][] = []
+    for (let i = 0; i <= FADE_STEPS; i++) {
+      const p = i / FADE_STEPS
+      curve.push([from + dir * p * width, y + h - fadeGain(p) * h])
+    }
+    ctx.globalAlpha = 0.45 * alpha
+    ctx.fillStyle = bg
+    ctx.beginPath()
+    ctx.moveTo(from, y)
+    for (const [cx, cy] of curve) ctx.lineTo(cx, cy)
+    ctx.lineTo(from + dir * width, y)
+    ctx.closePath()
+    ctx.fill()
+    ctx.globalAlpha = alpha
+    ctx.strokeStyle = ink
+    ctx.lineWidth = 1.25
+    ctx.beginPath()
+    curve.forEach(([cx, cy], i) => (i === 0 ? ctx.moveTo(cx, cy) : ctx.lineTo(cx, cy)))
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+/** A fade handle (#1237): a small square at the top of the block, on the point where the fade meets full level. */
+function drawFadeHandle(ctx: CanvasRenderingContext2D, accent: string, edge: string, x: number, y: number, side: 'in' | 'out', strong: boolean) {
+  const size = FADE_BAND_PX - 2
+  // Inside the block at its corners: the fade-in's square to the right of its point, the fade-out's to the left.
+  const left = side === 'in' ? x : x - size
+  ctx.save()
+  ctx.globalAlpha = strong ? 1 : 0.8
+  ctx.fillStyle = accent
+  ctx.fillRect(Math.round(left) + 0.5, y + 1.5, size, size)
+  ctx.globalAlpha = 1
+  ctx.strokeStyle = strong ? accent : edge
+  ctx.lineWidth = 1
+  ctx.strokeRect(Math.round(left) + 0.5, y + 1.5, size, size)
+  ctx.restore()
 }
 
 /** The frame of the block's read the view's left edge is at: what lies before it is not drawn (a long placement, #996). */

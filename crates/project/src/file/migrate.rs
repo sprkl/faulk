@@ -55,7 +55,19 @@ pub const MIGRATIONS: &[Migration] = &[
         from: 9,
         apply: v9_to_v10,
     },
+    Migration {
+        from: 10,
+        apply: v10_to_v11,
+    },
 ];
+
+/// Format 11 (#1237): an audio placement may have fades (the columns `fade_in` and `fade_out`
+/// of `arrangement.tsv`). Nothing in the files changes (a project of format 10 has none); the
+/// number does, so that a build of format 10, which would refuse the columns as corrupt,
+/// reports the folder as made by a newer build.
+fn v10_to_v11(mem: &mut MemFs) -> Result<(), String> {
+    set_format(mem, 11)
+}
 
 /// Format 10 (#194): a section marker may have a colour (`color`). Nothing in the files changes
 /// (a project of format 9 has none); the number does, so that a build of format 9, which would

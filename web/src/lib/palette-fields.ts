@@ -62,7 +62,8 @@ export type TickUnit = 'position' | 'bars' | 'beats'
 
 const POSITIONS = new Set(['at', 'from', 'start', 'tick', 'to', 'until'])
 const BARS = new Set(['length', 'by', 'offset'])
-const BEATS = new Set(['grid'])
+// A fade (#1237) is typed in beats, as its own field asks.
+const BEATS = new Set(['grid', 'fade_in', 'fade_out'])
 
 /** The unit of a field of kind tick (`ref` `Tick`), or `null` for any other field and for a tick field no unit is decided for (a test fails on it). */
 export function tickUnit(field: CommandField): TickUnit | null {

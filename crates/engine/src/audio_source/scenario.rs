@@ -461,6 +461,7 @@ pub fn launch(scene: u16) -> ControlMsg {
 /// Clip 0 placed whole at tick 0 of track 0's arrangement.
 pub fn placement() -> ControlMsg {
     use crate::msg::{Placement, PlacementSlot, Span};
+    use crate::time::Tick;
     ControlMsg::TrackPlacementsUpload {
         track: TrackSlot(0),
         first: 0,
@@ -468,11 +469,13 @@ pub fn placement() -> ControlMsg {
         placements: vec![Placement {
             placement: PlacementSlot(0),
             clip: ClipSlot(0),
-            start: crate::time::Tick(0),
+            start: Tick(0),
             span: Span::Frames {
                 offset: Frame(0),
                 length: Frame(30 * RATE as u64),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         }],
     }
 }
@@ -569,6 +572,8 @@ pub fn split_placements(split: bool) -> Vec<ControlMsg> {
                     offset: Frame(offset),
                     length: Frame(end - offset),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             }
         })
         .collect();

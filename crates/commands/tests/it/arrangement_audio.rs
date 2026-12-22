@@ -98,6 +98,8 @@ fn with_second(f: &ArFx, start: i64) -> (State, PlacementId) {
                     length: Frame::new(44_100),
                     offset: Frame::new(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     state.project.validate().unwrap();
@@ -657,6 +659,8 @@ fn random_audio_edits_stay_inside_their_clips_overlap_free_and_undo_through_the_
                         length: Frame::new(44_100),
                         offset: Frame::new(0),
                     },
+                    fade_in: Tick::ZERO,
+                    fade_out: Tick::ZERO,
                 },
             );
         }

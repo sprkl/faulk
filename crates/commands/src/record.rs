@@ -1319,6 +1319,8 @@ fn write_clips(
                             length: p.length,
                             offset: p.offset,
                         },
+                        fade_in: Tick::ZERO,
+                        fade_out: Tick::ZERO,
                     },
                 );
             }

@@ -1201,6 +1201,8 @@ fn names_the_unnamed_clips() {
                     length: Tick(960),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }

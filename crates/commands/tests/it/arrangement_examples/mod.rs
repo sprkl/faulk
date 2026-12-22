@@ -58,6 +58,8 @@ pub fn fx() -> ArFx {
             length: Tick(length),
             offset: Tick(offset),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     };
     track
         .placements
@@ -549,13 +551,63 @@ pub fn examples() -> Vec<(Command, State)> {
             until: Tick(3840 * 3),
             if_occupied: Default::default(),
         },
+        // Its fades (#1237): both, then one alone.
+        arrangement::Command::SetFades {
+            placement: audio.clone(),
+            fade_in: Some(Tick(240)),
+            fade_out: Some(Tick(480)),
+        },
+        arrangement::Command::SetFades {
+            placement: audio.clone(),
+            fade_in: None,
+            fade_out: Some(Tick(960)),
+        },
     ] {
         let command = a(command);
         all.push((command.clone(), placed.clone()));
         let (state, restore) = after(placed.clone(), &command);
         all.push((restore, state));
     }
+    // A placement with fades, trimmed and split: the restores carry its fades back (#1237).
+    let (faded, audio) = with_faded_audio_placement(&f);
+    for command in [
+        arrangement::Command::Resize {
+            placement: audio.clone(),
+            edge: Edge::End,
+            to: Tick(4320),
+            if_occupied: Default::default(),
+            clip_length: None,
+            exact: false,
+        },
+        arrangement::Command::Split {
+            placement: audio.clone(),
+            at: Tick(4320),
+        },
+        arrangement::Command::SetFades {
+            placement: audio.clone(),
+            fade_in: Some(Tick(0)),
+            fade_out: None,
+        },
+    ] {
+        let command = a(command);
+        all.push((command.clone(), faded.clone()));
+        let (state, restore) = after(faded.clone(), &command);
+        all.push((restore, state));
+    }
     all
+}
+
+/// [`with_audio_placement`] with a fade-in of 240 ticks and a fade-out of 480 (#1237).
+pub fn with_faded_audio_placement(f: &ArFx) -> (State, PlacementId) {
+    let (mut state, id) = with_audio_placement(f);
+    let p = track_mut(&mut state, &f.audio_track)
+        .placements
+        .get_mut(&id)
+        .unwrap();
+    p.fade_in = Tick(240);
+    p.fade_out = Tick(480);
+    state.project.validate().unwrap();
+    (state, id)
 }
 
 /// The fixture's state with a placement of its audio clip (22 050 frames from frame
@@ -573,6 +625,8 @@ pub fn with_audio_placement(f: &ArFx) -> (State, PlacementId) {
                 length: ::project::Frame::new(22_050),
                 offset: ::project::Frame::new(11_025),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
     state.project.validate().unwrap();

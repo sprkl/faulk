@@ -155,6 +155,12 @@ pub struct AudioPlacementSnapshot {
     /// Where in the clip the placement starts, in frames.
     #[schemars(with = "u64")]
     pub offset: Frame,
+    /// Its fade-in, in ticks (#1237; default 0, none).
+    #[serde(default, skip_serializing_if = "crate::contract::is_zero_tick")]
+    pub fade_in: Tick,
+    /// Its fade-out, in ticks (#1237; default 0, none).
+    #[serde(default, skip_serializing_if = "crate::contract::is_zero_tick")]
+    pub fade_out: Tick,
 }
 
 domain! {
@@ -1517,6 +1523,8 @@ fn create(
                     length,
                     offset: Tick::ZERO,
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }
@@ -1786,6 +1794,8 @@ fn import_audio(
             start,
             length: snap.frames,
             offset: Frame(0),
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         })
         .into_iter()
         .collect();
@@ -2333,6 +2343,8 @@ fn insert_audio(
                     length: p.length,
                     offset: p.offset,
                 },
+                fade_in: p.fade_in,
+                fade_out: p.fade_out,
             },
         );
     }
@@ -2392,6 +2404,8 @@ fn delete_audio(
             start: p.start,
             length,
             offset,
+            fade_in: p.fade_in,
+            fade_out: p.fade_out,
         });
     }
     track.clips.remove(clip_id);
@@ -2464,6 +2478,7 @@ fn restore_audio(
         if p.offset >= snap.frames {
             return Err(invalid(field, "a placement's offset is inside the clip"));
         }
+        crate::arrangement::check_fades(p.fade_in, p.fade_out, &field)?;
         // A clip with a loop plays on round it: its placement may be longer (#996).
         if !exact && snap.looping.is_none() && p.offset.saturating_add(p.length) > snap.frames {
             return Err(invalid(
@@ -2586,6 +2601,8 @@ fn restore(
                     length: p.length,
                     offset: p.offset,
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     }

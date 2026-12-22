@@ -753,6 +753,11 @@ impl fmt::Display for CommandError {
 
 impl std::error::Error for CommandError {}
 
+/// Whether a tick count is 0: a field skipped when it holds its default (#1237's fades).
+pub(crate) fn is_zero_tick(t: &project::Tick) -> bool {
+    t.get() == 0
+}
+
 /// Schema transform of a required `Option<T>` field (`#[schemars(required, transform = ...)]`):
 /// the field accepts `null`, as the command does, and stays required. schemars drops the
 /// `null` of an `Option` it is told to require, so an agent reading the schema would believe

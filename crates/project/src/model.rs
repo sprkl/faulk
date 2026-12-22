@@ -35,8 +35,10 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Format 9 (#953): the project may hold key changes (`key_changes`); a build of format 8 would
 /// refuse the field as corrupt. Format 8 (#952): a device may name the track its detection
 /// listens to (`sidechain`). Format 10 (#194): a section marker may have a colour (`color`); a
-/// build of format 9 would refuse the field as corrupt.
-pub const FORMAT_VERSION: u32 = 10;
+/// build of format 9 would refuse the field as corrupt. Format 11 (#1237): an audio placement
+/// may have fades (`arrangement.tsv` columns `fade_in` and `fade_out`); a build of format 10
+/// would refuse the columns as corrupt.
+pub const FORMAT_VERSION: u32 = 11;
 
 /// The built-in instrument of audio tracks: the clip player.
 pub const CLIP_PLAYER: &str = "faulk.clip_player";
@@ -546,6 +548,37 @@ pub struct Placement {
     pub clip: ClipId,
     pub start: Tick,
     pub span: Span,
+    /// An audio placement's fade-in (#1237), in ticks from its start; 0 (the default, not
+    /// written) for none, always 0 for a MIDI placement. The fade is equal power (a quarter
+    /// sine in amplitude), under the player's own short fades.
+    #[serde(default, skip_serializing_if = "no_fade")]
+    pub fade_in: Tick,
+    /// An audio placement's fade-out (#1237), in ticks to its end; 0 for none.
+    #[serde(default, skip_serializing_if = "no_fade")]
+    pub fade_out: Tick,
+}
+
+/// Whether a fade length is 0 (it is then not written).
+fn no_fade(t: &Tick) -> bool {
+    t.get() == 0
+}
+
+impl Placement {
+    /// A placement without fades.
+    pub fn new(clip: ClipId, start: Tick, span: Span) -> Self {
+        Self {
+            clip,
+            start,
+            span,
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
+        }
+    }
+
+    /// Whether it has a fade.
+    pub fn has_fades(&self) -> bool {
+        self.fade_in.get() != 0 || self.fade_out.get() != 0
+    }
 }
 
 /// The extent of a placement: in ticks for a MIDI clip, in source frames for an audio

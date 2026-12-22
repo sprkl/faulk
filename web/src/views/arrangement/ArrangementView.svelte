@@ -17,6 +17,7 @@
     pastePlacements,
     repeatPlacement,
     resizePlacement,
+    setFades,
     splitPlacement,
   } from '../../lib/arrangement-commands'
   import { foldAllLanes, reopenLanes, setLanesOpen } from '../../lib/lanes-view'
@@ -141,6 +142,8 @@
     rowAt,
     splittable,
     MAX_TICK,
+    fadeTo,
+    fadesOf,
     type Block,
   } from './arrangement'
   import { heldBoard, setBoard } from './clipboard'
@@ -168,6 +171,7 @@
   import { createsTrack } from '../../lib/browser/drop'
   import { putItem } from '../../lib/browser/put'
   import BarDialog from './BarDialog.svelte'
+  import FadeDialog from './FadeDialog.svelte'
   import RampDialog from './automation/RampDialog.svelte'
   import {
     CURVE_CODE,
@@ -228,6 +232,8 @@
         startY: number
       }
     | { kind: 'resize'; grabbed: Block; edge: 'start' | 'end'; to: number | null; moved: boolean; startX: number }
+    /** A fade handle of an audio clip being dragged (#1237): the fades it would give. */
+    | { kind: 'fade'; grabbed: Block; side: 'in' | 'out'; to: { fadeIn: number; fadeOut: number } | null; moved: boolean; startX: number }
     | { kind: 'ruler'; from: number; to: number; moved: boolean; startX: number; select: boolean }
     | {
         // A point of a lane (and the points selected with it) being dragged.
@@ -364,7 +370,7 @@
   let gesture = $state.raw<Gesture | null>(null)
   let cursor = $state<'default' | 'move' | 'resize' | 'add'>('default')
   /** The clip under the pointer (no gesture) and the part of it, for its resize handles (#612); `null` zone: on the body. */
-  let edgeHover = $state.raw<{ id: string; zone: 'start' | 'end' | null } | null>(null)
+  let edgeHover = $state.raw<{ id: string; zone: 'start' | 'end' | 'fadeIn' | 'fadeOut' | null } | null>(null)
   /** The pointer during a move or a resize, with whether the snap was set aside by the key at the last move (#612). */
   let pointer = $state.raw<{ x: number; y: number; free: boolean } | null>(null)
   /** Whether the view follows the play position while the transport runs. A hand scroll ends it; Follow or the next Play restores it. */
@@ -568,6 +574,8 @@
       notes: [],
       uses: 1,
       audio: null,
+      fadeIn: 0,
+      fadeOut: 0,
     }
     return { span, ghost }
   })
@@ -577,6 +585,7 @@
     const g = gesture
     if (!g || !g.moved) return []
     if (g.kind === 'resize') return g.to === null ? [] : [resized(g.grabbed, g.edge, g.to)]
+    if (g.kind === 'fade') return g.to === null ? [] : [{ ...g.grabbed, ...g.to }]
     if (g.kind === 'draw') return drawn ? [drawn] : []
     if (g.kind !== 'move' && g.kind !== 'copy') return []
     return moved(
@@ -589,7 +598,7 @@
     const g = gesture
     if (!g || !g.moved) return new Set()
     if (g.kind === 'move') return new Set(g.ids)
-    if (g.kind === 'resize' && g.to !== null) return new Set([g.grabbed.id])
+    if ((g.kind === 'resize' || g.kind === 'fade') && g.to !== null) return new Set([g.grabbed.id])
     return new Set()
   })
   /** The names of the steps the labels near the pointer say. */
@@ -603,6 +612,17 @@
       const here = signatureAt(meter, drawnNow.span.start)
       const lines = [lengthText(t, here, drawnNow.span.length), snapText(t, here, g.free ? null : stepAt(drawnNow.span.start), names)]
       if (!g.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
+      return lines
+    }
+    // A fade being dragged (#1237): its length, the snap, the key that frees it.
+    if (g?.kind === 'fade' && g.moved && pointer && g.to) {
+      const here = signatureAt(meter, g.grabbed.start)
+      const length = g.side === 'in' ? g.to.fadeIn : g.to.fadeOut
+      const lines = [
+        t(g.side === 'in' ? 'arrangement.fadeInLength' : 'arrangement.fadeOutLength', { length: beatsText(length, here) }),
+        snapText(t, here, pointer.free ? null : stepAt(g.grabbed.start), names),
+      ]
+      if (!pointer.free) lines.push(t('gesture.ctrlFree', { key: chordText(['Mod']) }))
       return lines
     }
     if (!g || !g.moved || !pointer || (g.kind !== 'resize' && g.kind !== 'move' && g.kind !== 'copy')) return null
@@ -1501,7 +1521,19 @@
       return { block: ghosts[0] ?? g.grabbed, strong: g.edge }
     }
     const over = edgeHover ? blocks.find((b) => b.id === edgeHover!.id) : undefined
-    return over && edgeHover ? { block: over, strong: edgeHover.zone } : null
+    const zone = edgeHover?.zone
+    return over && edgeHover ? { block: over, strong: zone === 'start' || zone === 'end' ? zone : null } : null
+  })
+  /** The audio clips whose fade handles are drawn (#1237): the hovered one and the selected ones, and the handle in use. */
+  const fadeHandlesNow = $derived.by(() => {
+    const g = gesture
+    if (g && g.kind !== 'fade') return null
+    const ids: ReadonlySet<string> = new Set([...blocks.filter((b) => b.audio && selectedIds.has(b.id)).map((b) => b.id), ...(edgeHover ? [edgeHover.id] : [])])
+    if (g?.kind === 'fade') return { ids: new Set([g.grabbed.id]), strong: { id: g.grabbed.id, side: g.side } }
+    const zone = edgeHover?.zone
+    const strong =
+      edgeHover && (zone === 'fadeIn' || zone === 'fadeOut') ? { id: edgeHover.id, side: zone === 'fadeIn' ? ('in' as const) : ('out' as const) } : null
+    return ids.size > 0 ? { ids, strong } : null
   })
 
   const body = (ctx: CanvasRenderingContext2D, frame: BodyFrame) => {
@@ -1521,6 +1553,7 @@
       keyChanges,
       sigChanges,
       handles: handlesNow,
+      fadeHandles: fadeHandlesNow,
       peaksOf: (media) => peaks.of(media).peaks,
     })
     const lanes: LaneScene[] = []
@@ -1552,6 +1585,9 @@
       stage.dataset.waveforms = String(drawn.waveforms)
       // The marks where a looped audio placement plays its loop again (#996).
       stage.dataset.loopMarks = String(drawn.loopMarks)
+      // The audio placements drawn with their fades, and with their fade handles (#1237).
+      stage.dataset.fades = String(drawn.fades)
+      stage.dataset.fadeHandles = String(drawn.fadeHandles)
       stage.dataset.lanePoints = String(stats.visible)
       stage.dataset.laneDense = String(stats.dense)
     }
@@ -1577,6 +1613,7 @@
       pointPreview,
       gesture,
       handlesNow,
+      fadeHandlesNow,
       shownMarkers,
     ]
     grid?.invalidate()
@@ -1696,6 +1733,8 @@
         startX: x,
         startY: y,
       }
+    } else if (zone === 'fadeIn' || zone === 'fadeOut') {
+      gesture = { kind: 'fade', grabbed: block, side: zone === 'fadeIn' ? 'in' : 'out', to: null, moved: false, startX: x }
     } else {
       gesture = { kind: 'resize', grabbed: block, edge: zone, to: null, moved: false, startX: x }
     }
@@ -1754,6 +1793,12 @@
     }
     // The blocks are read again at each move: a change of the arrangement under the drag (undo, an agent) ends it.
     pointer = { x, y, free: fineKey(event) }
+    if (g.kind === 'fade') {
+      if (!unchanged(g.grabbed)) return cancel()
+      if (!g.moved && Math.abs(x - g.startX) < DRAG_SLOP_PX) return
+      gesture = { ...g, moved: true, to: fadeTo(g.grabbed, g.side, xToTick(x, shown), stepOf(event)) }
+      return
+    }
     if (!unchanged(g.grabbed) || (g.kind !== 'resize' && !g.snapshot.every(unchanged))) return cancel()
     const dragged = g.moved || Math.abs(x - g.startX) >= DRAG_SLOP_PX || (g.kind !== 'resize' && Math.abs(y - g.startY) >= DRAG_SLOP_PX)
     if (!dragged) return
@@ -1796,6 +1841,7 @@
     if (g.kind === 'clipbox') return finishClipBox(g)
     if (g.kind === 'box') return finishBox(g, event ? stepOf(event) : snapper)
     if (g.kind === 'point') return finishPoint(g)
+    if (g.kind === 'fade') return finishFade(g)
     if (!g.moved || !unchanged(g.grabbed)) return
     if (g.kind !== 'resize' && !g.snapshot.every(unchanged)) return
     if (g.kind === 'resize') {
@@ -1816,6 +1862,17 @@
       const moved = blocks.find((b) => b.id === g.grabbed.id)
       if (moved) announce(t('arrangement.saidMoved', { n: ids.length, bar: barsOf(moved).from }))
     } else copyAndSelect(ids, g.linked, g.delta)
+  }
+
+  /**
+   * The end of a fade handle's drag (#1237): one `arrangement.set_fades` of the dragged fade (the command pushes the other one
+   * as the preview did), so one undo; nothing when the fades did not change or the clip changed under the drag.
+   */
+  function finishFade(g: Extract<Gesture, { kind: 'fade' }>) {
+    if (!g.moved || !g.to || !unchanged(g.grabbed)) return
+    const before = fadesOf(g.grabbed)
+    if (g.to.fadeIn === before.fadeIn && g.to.fadeOut === before.fadeOut) return
+    if (run(g.side === 'in' ? setFades(g.grabbed.id, g.to.fadeIn) : setFades(g.grabbed.id, undefined, g.to.fadeOut))) announceFades(g.grabbed.id)
   }
 
   /** The end of a Draw drag (#615): one `clip.create` of the previewed span, so one undo; the new clip becomes the selection. */
@@ -2091,6 +2148,7 @@
         { id: 'repeat', label: t('arrangement.repeatUntil'), shortcut: mod(['Shift', 'R']), disabled: picked.size !== 1, run: openRepeat },
         { id: 'lengthen', label: t('arrangement.lengthenUntil'), shortcut: mod(['Shift', 'L']), disabled: picked.size === 0, run: openLengthen },
         { id: 'split', label: t('arrangement.split'), shortcut: mod(['E']), disabled: cuts.length === 0, run: () => splitSelected() },
+        ...(block.audio ? [{ id: 'fades', label: t('arrangement.fades'), run: () => openFades(block) }] : []),
         {
           id: 'move-up',
           label: t('arrangement.moveUp'),
@@ -2413,6 +2471,50 @@
 
   // --- repeat until (#555) ------------------------------------------------------------------------------------------
   /** The clip being repeated, and the first bar the field accepts (the one after the clip's end). */
+  // --- fades (#1237) ------------------------------------------------------------------------------------------------
+  /** A number of beats of the signature `sig` for `ticks`, as the labels write it ("1 beat", "0.5 beats", "0.001 beats"). */
+  function beatsText(ticks: number, sig: ReturnType<typeof signatureAt>): string {
+    // Three decimals, and never 0 for a fade that exists (one tick is 0.001 of a beat).
+    const exact = Math.max(0, ticks) / beatTicks(sig)
+    const beats = exact > 0 ? Math.max(0.001, Number(exact.toFixed(3))) : 0
+    return t(beats === 1 ? 'gesture.beat' : 'gesture.beats', { n: beats })
+  }
+  /** What a clip's name says of its fades: each one that is not zero, in beats of the signature where the clip starts. */
+  function fadeParts(b: Block): string[] {
+    if (!b.audio) return []
+    const { fadeIn, fadeOut } = fadesOf(b)
+    const sig = signatureAt(meter, b.start)
+    const parts: string[] = []
+    if (fadeIn > 0) parts.push(t('arrangement.clipFadeIn', { length: beatsText(fadeIn, sig) }))
+    if (fadeOut > 0) parts.push(t('arrangement.clipFadeOut', { length: beatsText(fadeOut, sig) }))
+    return parts
+  }
+  /** Says a clip's fades after they changed. */
+  function announceFades(id: string) {
+    const now = blocks.find((b) => b.id === id)
+    if (!now) return
+    const parts = fadeParts(now)
+    announce(parts.length > 0 ? parts.join(', ') : t('arrangement.saidNoFades'))
+  }
+  /** The audio clip whose fades the field sets, its length and its beat, in ticks (`null`: the field is closed). */
+  let fading = $state<{ id: string; length: number; beat: number; fadeIn: number; fadeOut: number } | null>(null)
+  /** Opens the fades field of an audio clip: the menu's "Fades…", the keyboard's way to the fades. */
+  function openFades(block: Block) {
+    if (!block.audio) return
+    // The focus goes back to the clip's cell when the field closes.
+    returnFocus = itemsEl?.querySelector<HTMLElement>(`[data-block="${block.id}"]`) ?? (document.activeElement as HTMLElement | null)
+    fading = { id: block.id, length: block.length, beat: beatTicks(signatureAt(meter, block.start)), ...fadesOf(block) }
+  }
+  /** The field's two fades, in ticks: one `arrangement.set_fades` with both, one history entry. */
+  function submitFades(fadeIn: number, fadeOut: number) {
+    const f = fading
+    fading = null
+    giveFocusBack()
+    if (!f || !blocks.some((b) => b.id === f.id)) return
+    if (fadeIn === f.fadeIn && fadeOut === f.fadeOut) return
+    if (run(setFades(f.id, fadeIn, fadeOut))) announceFades(f.id)
+  }
+
   let repeating = $state<{ id: string; min: number } | null>(null)
   /** Opens the field for the clip the keyboard focus is on when it is not selected (#805), else for the one clip selected. */
   function openRepeat() {
@@ -3014,6 +3116,8 @@
     const name = b.name || t('arrangement.clipDefault')
     const parts = [t('arrangement.clipItem', { name, track: entry ? trackLabel(entry, t) : '', where: whereText(b) })]
     if (b.audio) parts.push(t('audio.clipAudio'))
+    // Its fades (#1237), when it has some: "fade in 1 beat, fade out 2 beats".
+    parts.push(...fadeParts(b))
     // A linked clip and a repeated content are said (#473), as they are drawn.
     if (b.uses > 1) parts.push(t('arrangement.clipLinked'))
     // The last pass may stop short of its content: "3 times, then part of it again", not "4 times" (#1105). A looped audio
@@ -4335,6 +4439,7 @@
       data-scroll-y={y0}
       data-cursor={gesture ? undefined : cursor}
       data-handle={handlesNow ? (handlesNow.strong ?? 'body') : undefined}
+      data-fade-handle={fadeHandlesNow?.strong?.side}
       data-gesture={gesture ? gesture.kind + (gesture.moved ? ' moved' : '') : undefined}
       onpointerdown={onPointerDown}
       onpointermove={onPointerMove}
@@ -4719,6 +4824,18 @@ ${t('scale.keyChange.hint')}`}
   initialShape={rampShape}
   onsubmit={submitRamp}
   onclose={closeRamp}
+/>
+<FadeDialog
+  open={fading !== null}
+  length={fading?.length ?? 0}
+  beat={fading?.beat ?? 960}
+  fadeIn={fading?.fadeIn ?? 0}
+  fadeOut={fading?.fadeOut ?? 0}
+  onsubmit={submitFades}
+  onclose={() => {
+    fading = null
+    giveFocusBack()
+  }}
 />
 <BarDialog
   open={repeating !== null}

@@ -617,7 +617,8 @@ pub fn before(command: &Command, p: &Project) -> Option<Subject> {
             }
             ar::Command::Resize { placement: id, .. }
             | ar::Command::Repeat { placement: id, .. }
-            | ar::Command::Split { placement: id, .. } => {
+            | ar::Command::Split { placement: id, .. }
+            | ar::Command::SetFades { placement: id, .. } => {
                 placement(p, id).map(|(c, t)| Subject::one(Some(c.into()), Some(t)))
             }
             ar::Command::PlaceScene { scene: id, .. } => Some(Subject::one(scene(p, id), None)),

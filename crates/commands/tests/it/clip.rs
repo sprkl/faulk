@@ -1281,6 +1281,8 @@ fn the_clips_and_placements_per_track_limits_refuse_with_a_limit_error() {
                     length: Tick(10),
                     offset: Tick(0),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
         start += 10;

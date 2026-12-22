@@ -186,6 +186,8 @@ fn fx(bad: &[Bad]) -> Fx {
                     clip: f.audio_clip.clone(),
                     start: Tick(5 * BAR),
                     span,
+                    fade_in: Tick::ZERO,
+                    fade_out: Tick::ZERO,
                 };
                 track.placements.insert(PlacementId::generate(&mut g), p);
             }

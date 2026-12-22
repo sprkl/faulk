@@ -317,6 +317,8 @@ fn a_placement_starts_on_the_floor_of_its_tick_s_sample() {
                 offset: Frame(0),
                 length: Frame(30 * RATE as u64),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         }],
     });
     let mut rig = Rig::new(RATE, MemDisk::standard(), &setup);
@@ -377,6 +379,8 @@ fn launches_stops_wraps_switches_jumps_and_underruns_make_no_click() {
                     offset: Frame(0),
                     length: Frame(frames),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             }],
         },
         ControlMsg::BackToArrangement,
@@ -431,6 +435,8 @@ fn a_placement_that_disappears_while_it_plays_fades_out_to_silence() {
                 offset: Frame(0),
                 length: Frame(frames),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         }]),
         ControlMsg::Play { from: Tick(0) },
     ]);
@@ -456,6 +462,8 @@ fn a_placement_that_disappears_while_it_plays_fades_out_to_silence() {
             offset: Frame(0),
             length: Frame(frames),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }])]);
     let (a, _) = rig.render(100);
     assert!(
@@ -551,14 +559,21 @@ fn a_new_engine_rate_keeps_the_pitch() {
 #[test]
 fn the_audio_side_never_allocates_while_clips_play() {
     let mut rig = standard();
-    // Clip 0 split in two at 2 s (#704): the right part takes the stream over.
+    // Clip 0 split in two at 2 s (#704): the right part takes the stream over. The left part
+    // fades in over two beats (the seek to beat 1 lands in it), the right one fades out (#1237).
     let split = ControlMsg::TrackPlacementsUpload {
         track: TrackSlot(0),
         first: 0,
         total: 2,
         placements: vec![
-            part(0, 0, 0, 0, 2 * RATE as u64),
-            part(1, 0, 4 * PPQ, 2 * RATE as u64, 28 * RATE as u64),
+            Placement {
+                fade_in: Tick(2 * PPQ),
+                ..part(0, 0, 0, 0, 2 * RATE as u64)
+            },
+            Placement {
+                fade_out: Tick(40 * PPQ),
+                ..part(1, 0, 4 * PPQ, 2 * RATE as u64, 28 * RATE as u64)
+            },
         ],
     };
     let steps: [&[ControlMsg]; 8] = [
@@ -746,6 +761,8 @@ fn part(slot: u32, clip: u32, start: i64, offset: u64, length: u64) -> Placement
             offset: Frame(offset),
             length: Frame(length),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }
 }
 
@@ -1037,4 +1054,139 @@ fn the_parity_scenario_s_split_placements_play_like_the_whole_one() {
         assert!(whole.0.iter().filter(|s| **s != 0.0).count() > 10_000);
         bit_equal(&split, &whole);
     }
+}
+
+/// The RMS of both channels over `[from, to)`.
+fn rms_of(x: &Stereo, from: usize, to: usize) -> f64 {
+    let sum: f64 = (from..to)
+        .map(|i| f64::from(x.0[i]).powi(2) + f64::from(x.1[i]).powi(2))
+        .sum();
+    (sum / (2 * (to - from)) as f64).sqrt()
+}
+
+#[test]
+fn a_placement_fades_in_and_out_on_the_equal_power_curve() {
+    // #1237: the whole 4 s clip with a fade-in of 2 000 ticks and a fade-out of 3 000.
+    let frames = u64::from(4 * RATE);
+    let plain = play_parts(RATE, RATE, vec![part(0, 0, 0, 0, frames)], &[]);
+    let faded = play_parts(
+        RATE,
+        RATE,
+        vec![Placement {
+            fade_in: Tick(2_000),
+            fade_out: Tick(3_000),
+            ..part(0, 0, 0, 0, frames)
+        }],
+        &[],
+    );
+    let end = Tempo::new(BPM)
+        .unwrap()
+        .frames_to_ticks(Frame(frames), SampleRate::new(RATE).unwrap())
+        .0;
+    // The level against the unfaded placement, over 10 ms around tick `t`.
+    let ratio = |t: i64| {
+        let at = cut_frame(RATE, t);
+        let (a, b) = (at - 240, at + 240);
+        rms_of(&faded, a, b) / rms_of(&plain, a, b)
+    };
+    let half = core::f64::consts::FRAC_1_SQRT_2;
+    assert!(ratio(120) < 0.1, "start {}", ratio(120));
+    assert!(
+        (ratio(1_000) - half).abs() < 0.01,
+        "middle {}",
+        ratio(1_000)
+    );
+    assert!((ratio(2_200) - 1.0).abs() < 0.01, "end {}", ratio(2_200));
+    let mid_out = ratio(end - 1_500);
+    assert!((mid_out - half).abs() < 0.01, "middle {mid_out}");
+    assert!(ratio(end - 120) < 0.1, "end {}", ratio(end - 120));
+    assert!(faded.0.iter().all(|s| s.is_finite()));
+}
+
+#[test]
+fn new_fades_on_a_placement_that_plays_ramp_instead_of_stepping() {
+    // #1237: a fade-in set while the placement plays past its start would cut the level from 1
+    // to about 0.1 at once; it ramps over the player's fade instead, then follows the curve.
+    let frames = u64::from(4 * RATE);
+    let plain = play_parts(RATE, RATE, vec![part(0, 0, 0, 0, frames)], &[]);
+    let upload = |p: Placement| ControlMsg::TrackPlacementsUpload {
+        track: TrackSlot(0),
+        first: 0,
+        total: 1,
+        placements: vec![p],
+    };
+    let edited = play_parts(
+        RATE,
+        RATE,
+        vec![part(0, 0, 0, 0, frames)],
+        &[upload(Placement {
+            fade_in: Tick(8_000),
+            ..part(0, 0, 0, 0, frames)
+        })],
+    );
+    // The same frames at another gain: where the plain signal is not near 0, the gain is the
+    // ratio of the two, and it never moves faster than the player's fade step (one fade's
+    // frames from 1 to 0) and the curve's own slope, per sample.
+    let peak = plain.0.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let per_sample = 1.0 / fade_frames(RATE) as f32 + 0.01;
+    let mut last: Option<(usize, f32)> = None;
+    let mut steepest = 0.0f32;
+    for i in 0..plain.0.len() {
+        if plain.0[i].abs() < 0.1 * peak {
+            continue;
+        }
+        let g = edited.0[i] / plain.0[i];
+        if let Some((j, h)) = last {
+            steepest = steepest.max((g - h).abs() / (i - j) as f32);
+        }
+        last = Some((i, g));
+    }
+    assert!(
+        steepest <= per_sample,
+        "the gain moves by {steepest} per sample (at most {per_sample})"
+    );
+    // Then the curve itself: at tick 4 000, halfway through the fade.
+    let at = cut_frame(RATE, 4_000);
+    let ratio = rms_of(&edited, at - 240, at + 240) / rms_of(&plain, at - 240, at + 240);
+    assert!(
+        (ratio - core::f64::consts::FRAC_1_SQRT_2).abs() < 0.01,
+        "{ratio}"
+    );
+}
+
+#[test]
+fn a_stream_that_fades_out_in_the_middle_of_a_fade_keeps_its_level() {
+    // #1237: stopped in the middle of a long fade-in, the stream fades out from the level the
+    // fade had reached (the player's own fade), never from full level.
+    let frames = u64::from(4 * RATE);
+    let faded = Placement {
+        fade_in: Tick(8_000),
+        ..part(0, 0, 0, 0, frames)
+    };
+    let plain = play_parts(
+        RATE,
+        RATE,
+        vec![part(0, 0, 0, 0, frames)],
+        &[ControlMsg::Stop],
+    );
+    let stopped = play_parts(RATE, RATE, vec![faded], &[ControlMsg::Stop]);
+    let peak = plain.0.iter().fold(0.0f32, |m, s| m.max(s.abs()));
+    let mut gains = Vec::new();
+    for i in 0..plain.0.len() {
+        if plain.0[i].abs() >= 0.1 * peak {
+            gains.push((i, stopped.0[i] / plain.0[i]));
+        }
+    }
+    let per_sample = 1.0 / fade_frames(RATE) as f32 + 0.01;
+    for w in gains.windows(2) {
+        let ((i, g), (j, h)) = (w[0], w[1]);
+        assert!(
+            (h - g).abs() / (j - i) as f32 <= per_sample,
+            "the level jumps from {g} to {h} at sample {j}"
+        );
+    }
+    // The last samples heard, in the stop's fade, are at the level the fade-in had reached
+    // (about 0.6 here), not at full level.
+    let (_, last) = *gains.last().expect("something played");
+    assert!(last < 0.9, "{last}");
 }

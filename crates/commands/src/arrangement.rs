@@ -165,6 +165,13 @@ pub struct PlacementRecord {
     /// an audio track and only for those.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub frames: Option<FrameSpan>,
+    /// An audio placement's fade-in, in ticks (#1237; default 0, none; a MIDI placement has
+    /// none).
+    #[serde(default, skip_serializing_if = "crate::contract::is_zero_tick")]
+    pub fade_in: Tick,
+    /// An audio placement's fade-out, in ticks (#1237; default 0, none).
+    #[serde(default, skip_serializing_if = "crate::contract::is_zero_tick")]
+    pub fade_out: Tick,
 }
 
 /// The span of an audio placement, in frames of the clip's file.
@@ -441,6 +448,39 @@ domain! {
     Split { placement: PlacementId, at: Tick } => {
         /// The right part.
         placement: PlacementId,
+    };
+
+    /// Set the fade-in and the fade-out of an audio placement (#1237): over its first
+    /// `fade_in` ticks it rises from silence, over its last `fade_out` ticks it falls to
+    /// silence (960 ticks per quarter note; 0, the default of every placement, is no fade).
+    /// The curve is equal power (a quarter sine in amplitude: -3 dB halfway through a fade),
+    /// on top of the player's own few-millisecond fades. The fades belong to the placement,
+    /// not to the clip: two placements of one clip have their own. Give one or both: a field
+    /// left out keeps its value, except that the two never overlap, so the one given pushes
+    /// the other back to what is left of the placement's length (`fade_in + fade_out` at most
+    /// the length). The output gives both as they now are. A trim (`arrangement.resize`)
+    /// keeps both, bounded to the new length (the moved edge's first); a split gives the left
+    /// part the fade-in and the right part the fade-out, the edges of the cut starting with
+    /// none; a copy or a move keeps them. The length is the placement's ticks at the project's
+    /// tempo: a later change of its length (a tempo change, `clip.audio.set_range`, a loop
+    /// removed) may leave the fades longer than it; they are then played and drawn bounded,
+    /// the fade-in first and the fade-out on what is left, and the next set pushes the other
+    /// one as above. Refused for an unknown placement, a MIDI placement (they have no
+    /// fade), when neither field is given, for a negative value, a value above the
+    /// placement's length, or both given longer together than it. Setting the values it has
+    /// changes nothing. Undo: `arrangement.restore`.
+    "arrangement.set_fades" (kind = "edit", undo = "inverse", destructive = false)
+    SetFades {
+        placement: PlacementId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fade_in: Option<Tick>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fade_out: Option<Tick>,
+    } => {
+        /// The fade-in now, in ticks.
+        fade_in: Tick,
+        /// The fade-out now, in ticks.
+        fade_out: Tick,
     };
 
     /// Delete placements, in one command, MIDI or audio ones. Their clips stay in their
@@ -1248,14 +1288,21 @@ impl TrackWork {
                 if offset >= g.frames {
                     return None;
                 }
-                Some(Placement {
+                // A part keeps the fade of each edge of the placement it keeps; the edges of
+                // the cut start without one (#1237).
+                let mut part = Placement {
                     clip: p.clip.clone(),
                     start: Tick(a),
                     span: Span::Frames {
                         length: frame_of(kept),
                         offset: frame_of(offset),
                     },
-                })
+                    fade_in: if a == s { p.fade_in } else { Tick::ZERO },
+                    fade_out: if b == e { p.fade_out } else { Tick::ZERO },
+                };
+                let (ps, pe) = self.span(&part).ok()?;
+                bound_fades(&mut part, pe - ps, Edge::Start);
+                Some(part)
             }
         }
     }
@@ -1425,6 +1472,33 @@ fn shaped(clip: &ClipId, start: i64, length: i64, offset: i64) -> Placement {
             length: Tick(length),
             offset: Tick(offset),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
+    }
+}
+
+/// Bounds the fades of `p` to its `length` ticks so that they never overlap (#1237): the fade
+/// of the `first` edge keeps its value up to the length, the other one gets at most what is
+/// left. A negative fade counts as 0.
+fn bound_fades(p: &mut Placement, length: i64, first: Edge) {
+    let length = length.max(0);
+    let (lead, other) = match first {
+        Edge::Start => (&mut p.fade_in, &mut p.fade_out),
+        Edge::End => (&mut p.fade_out, &mut p.fade_in),
+    };
+    *lead = Tick(lead.get().clamp(0, length));
+    *other = Tick(other.get().clamp(0, length - lead.get()));
+}
+
+/// The fades a record or a snapshot gives: each in `[0, 2^40]` ticks.
+pub(crate) fn check_fades(fade_in: Tick, fade_out: Tick, field: &str) -> Result<(), CommandError> {
+    if (0..=MAX_TICK).contains(&fade_in.get()) && (0..=MAX_TICK).contains(&fade_out.get()) {
+        Ok(())
+    } else {
+        Err(invalid(
+            field,
+            format!("a fade lasts 0 to {MAX_TICK} ticks"),
+        ))
     }
 }
 
@@ -1889,6 +1963,8 @@ fn record(id: &PlacementId, p: &Placement) -> Result<PlacementRecord, CommandErr
                 length: length.get(),
                 offset: offset.get(),
             }),
+            fade_in: p.fade_in,
+            fade_out: p.fade_out,
         });
     }
     let (start, length, offset) = extent(p)?;
@@ -1899,6 +1975,8 @@ fn record(id: &PlacementId, p: &Placement) -> Result<PlacementRecord, CommandErr
         length: Tick(length),
         offset: Tick(offset),
         frames: None,
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     })
 }
 
@@ -2005,6 +2083,11 @@ pub fn apply(command: &Command, state: &mut State, ctx: &mut Context) -> Result<
             )
         }
         Command::Split { placement, at } => split(state, ctx, placement, *at),
+        Command::SetFades {
+            placement,
+            fade_in,
+            fade_out,
+        } => set_fades(state, placement, *fade_in, *fade_out),
         Command::Delete { placements } => delete(state, placements),
         Command::Duplicate {
             placements,
@@ -2191,6 +2274,8 @@ fn place_audio(
             length: *frames,
             offset: project::Frame::new(0),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     };
     let (s, e) = work.checked_span(&placed, "start")?;
     // The last one put down wins, as for a MIDI placement (AU-6).
@@ -2332,6 +2417,8 @@ fn whole(clip_id: &ClipId, clip: &Clip, start: Tick) -> Placement {
         clip: clip_id.clone(),
         start,
         span,
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }
 }
 
@@ -2904,8 +2991,13 @@ fn resize(
                 "an audio clip has no length in ticks",
             ));
         }
-        let resized = resize_audio(&work, &p, edge, to.get())?;
+        let mut resized = resize_audio(&work, &p, edge, to.get())?;
         let (s, e) = work.checked_span(&resized, "to")?;
+        // A trim keeps both fades, bounded to the new length, the moved edge's first (#1237):
+        // trimming the end keeps the fade-out at the new end.
+        resized.fade_in = p.fade_in;
+        resized.fade_out = p.fade_out;
+        bound_fades(&mut resized, e - s, edge);
         let overwritten = work.carve(&mut ctx.ids, s, e)?;
         refuse_if_carved(if_occupied, overwritten)?;
         work.placements.insert(id.clone(), resized);
@@ -3123,6 +3215,8 @@ fn resize_audio(
                     length: frame_of(len + grow),
                     offset: frame_of(o - grow),
                 },
+                fade_in: p.fade_in,
+                fade_out: p.fade_out,
             })
         }
     }
@@ -3190,6 +3284,69 @@ fn split(
     );
     commit(state, BTreeMap::from([(track_id, work)]), || {
         Output::Split { placement: right }
+    })
+}
+
+/// `arrangement.set_fades` (#1237).
+fn set_fades(
+    state: &mut State,
+    id: &PlacementId,
+    fade_in: Option<Tick>,
+    fade_out: Option<Tick>,
+) -> Result<Out, CommandError> {
+    let project = &state.project;
+    let track_id = track_of(project, id)?;
+    let mut work = TrackWork::new(project, &track_id)?;
+    let mut p = work
+        .placements
+        .get(id)
+        .cloned()
+        .ok_or_else(|| not_found("placement", id))?;
+    if !matches!(p.span, Span::Frames { .. }) {
+        return Err(invalid(
+            "placement",
+            "a MIDI placement has no fades: only an audio one does",
+        ));
+    }
+    if fade_in.is_none() && fade_out.is_none() {
+        return Err(invalid("fade_in", "give `fade_in`, `fade_out` or both"));
+    }
+    let (s, e) = work.span(&p)?;
+    let length = e - s;
+    for (value, field) in [(fade_in, "fade_in"), (fade_out, "fade_out")] {
+        if let Some(v) = value
+            && !(0..=length).contains(&v.get())
+        {
+            return Err(invalid(
+                field,
+                format!("a fade lasts 0 to the placement's length, {length} ticks"),
+            ));
+        }
+    }
+    if let (Some(a), Some(b)) = (fade_in, fade_out)
+        && a.get() + b.get() > length
+    {
+        return Err(invalid(
+            "fade_out",
+            format!("the two fades together last at most the placement's length, {length} ticks"),
+        ));
+    }
+    // The fade given (the fade-in when both are) keeps its value, the other one is pushed.
+    let first = match (fade_in, fade_out) {
+        (Some(_), _) => Edge::Start,
+        (None, _) => Edge::End,
+    };
+    if let Some(v) = fade_in {
+        p.fade_in = v;
+    }
+    if let Some(v) = fade_out {
+        p.fade_out = v;
+    }
+    bound_fades(&mut p, length, first);
+    let (fade_in, fade_out) = (p.fade_in, p.fade_out);
+    work.placements.insert(id.clone(), p);
+    commit(state, BTreeMap::from([(track_id, work)]), || {
+        Output::SetFades { fade_in, fade_out }
     })
 }
 
@@ -3595,6 +3752,12 @@ fn check_copied_span(
     };
     match (&p.span, &clip.content) {
         (Span::Ticks { offset, .. }, ClipContent::Midi { length, .. }) => {
+            if p.has_fades() {
+                return Err(invalid(
+                    field,
+                    "a MIDI placement has no fades: only an audio one does",
+                ));
+            }
             if !(0 <= offset.get() && *offset < *length) {
                 return Err(invalid(
                     outside,
@@ -3616,6 +3779,7 @@ fn check_copied_span(
             if length.get() == 0 || length.get() > project::limits::MAX_FRAME {
                 return Err(invalid(field, "an audio placement plays 1 to 2^40 frames"));
             }
+            check_fades(p.fade_in, p.fade_out, field)?;
             let looped = looping.is_some_and(|l| l.start < l.end && l.end <= *frames);
             let end = offset.get().checked_add(length.get());
             if *offset >= *frames || (!looped && end.is_none_or(|end| end > frames.get())) {
@@ -3915,6 +4079,12 @@ fn restore_works(
                     "a MIDI track holds no audio placement",
                 ));
             }
+            if rec.fade_in.get() != 0 || rec.fade_out.get() != 0 {
+                return Err(invalid(
+                    &field,
+                    "a MIDI placement has no fades: only an audio one does",
+                ));
+            }
             let geo = work
                 .geo
                 .get(&rec.clip)
@@ -4015,6 +4185,7 @@ fn audio_placement(
             "a placement ends inside the clip: `offset + length` is at most the clip's frames, unless the clip has a loop",
         ));
     }
+    check_fades(rec.fade_in, rec.fade_out, field)?;
     Ok(Placement {
         clip: rec.clip.clone(),
         start: rec.start,
@@ -4022,6 +4193,8 @@ fn audio_placement(
             length,
             offset: project::Frame::new(span.offset),
         },
+        fade_in: rec.fade_in,
+        fade_out: rec.fade_out,
     })
 }
 

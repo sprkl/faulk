@@ -37,6 +37,16 @@ export const resizePlacement = (placement: string, edge: 'start' | 'end', to: Ti
   to,
   ...(ifOccupied === 'replace' ? {} : { if_occupied: ifOccupied }),
 })
+/**
+ * Sets an audio placement's fades (#1237), in ticks: the one given (both, or one alone, which pushes the other back so that
+ * they never overlap) to its length; one command, so one history entry per handle gesture or dialog.
+ */
+export const setFades = (placement: string, fadeIn?: Tick, fadeOut?: Tick): Command => ({
+  type: 'arrangement.set_fades',
+  placement,
+  ...(fadeIn === undefined ? {} : { fade_in: fadeIn }),
+  ...(fadeOut === undefined ? {} : { fade_out: fadeOut }),
+})
 /** Splits a placement in two at a timeline tick strictly inside it. */
 export const splitPlacement = (placement: string, at: Tick): Command => ({ type: 'arrangement.split', placement, at })
 export const deletePlacements = (placements: string[]): Command => ({ type: 'arrangement.delete', placements })

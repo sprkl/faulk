@@ -62,6 +62,8 @@ pub enum ViolationKind {
     BadRange,
     /// A loop that is empty or outside its clip.
     BadLoop,
+    /// A placement's fade outside `[0, MAX_TICK]`, or a fade on a MIDI placement (#1237).
+    BadFade,
     /// The transport loops without a loop region.
     LoopWithoutRegion,
     /// A position or an end outside `[0, MAX_TICK]` or `[0, MAX_FRAME]`.
@@ -713,6 +715,14 @@ fn validate_placement(
     path: &str,
 ) {
     c.tick(placement.start, path);
+    let fade_ok = |t: Tick| (0..=MAX_TICK).contains(&t.get());
+    c.check(
+        fade_ok(placement.fade_in)
+            && fade_ok(placement.fade_out)
+            && (matches!(placement.span, Span::Frames { .. }) || !placement.has_fades()),
+        path,
+        ViolationKind::BadFade,
+    );
     let Some(clip) = clips.get(&placement.clip) else {
         c.push(path, ViolationKind::UnknownClip);
         return;

@@ -112,6 +112,8 @@ pub fn fx() -> ClipFx {
                 length: Tick(3840),
                 offset: Tick(480),
             },
+            fade_in: Tick::ZERO,
+            fade_out: Tick::ZERO,
         },
     );
 
@@ -461,6 +463,8 @@ pub fn with_audio_placement(f: &ClipFx) -> (State, PlacementId) {
                     length: Frame::new(22_050),
                     offset: Frame::new(11_025),
                 },
+                fade_in: Tick::ZERO,
+                fade_out: Tick::ZERO,
             },
         );
     state

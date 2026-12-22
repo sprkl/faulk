@@ -2655,7 +2655,7 @@ struct AudioTrack<'a> {
     slot: TrackSlot,
     instance: u32,
     ports: &'a mut [crate::audio_source::Port],
-    placements: &'a [crate::msg::Placement],
+    placements: &'a [crate::msg::Placed],
     tempo: Tempo,
 }
 

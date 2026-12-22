@@ -16,6 +16,7 @@ mod midi_effect_format;
 mod migrate_v2;
 mod migrate_v3;
 mod model;
+mod placement_fades;
 mod presets;
 mod properties;
 mod scale;

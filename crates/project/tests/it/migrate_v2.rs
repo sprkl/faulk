@@ -31,6 +31,8 @@ fn placed(clip: &ClipId, start: i64, length: i64, offset: i64) -> Placement {
             length: Tick(length),
             offset: Tick(offset),
         },
+        fade_in: Tick::ZERO,
+        fade_out: Tick::ZERO,
     }
 }
 

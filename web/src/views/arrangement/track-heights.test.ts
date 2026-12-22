@@ -66,6 +66,8 @@ describe('pointing at clips over rows of mixed heights', () => {
     notes: [],
     uses: 1,
     audio: null,
+    fadeIn: 0,
+    fadeOut: 0,
   })
   const blocks = entries.map((_, i) => block(`p${i}`, i))
   it('hits the clip of each row, folded or not, with a scroll', () => {

@@ -1398,6 +1398,8 @@ mod tests {
                     length: project::Tick(960),
                     offset: project::Tick(0),
                 },
+                fade_in: project::Tick::ZERO,
+                fade_out: project::Tick::ZERO,
             },
         );
         assert!(matches!(

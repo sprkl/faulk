@@ -1543,6 +1543,8 @@ fn placements_msgs(id: &TrackId, track: &Track, sync: &mut EngineSlots, out: &mu
             clip: ClipSlot(clip),
             start: p.start,
             span,
+            fade_in: p.fade_in,
+            fade_out: p.fade_out,
         });
     }
     if let Some(entry) = sync.track.get_mut(id) {
