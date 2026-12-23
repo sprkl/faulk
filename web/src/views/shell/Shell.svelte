@@ -316,12 +316,35 @@
     runHistory(dispatcher, ui, action, { quiet: true })
   }
 
+  /**
+   * The browser's text selection never appears in the app outside the text fields (#397, #1243): whatever holds the focus (the
+   * bottom panel's body, a tab, the page itself), Ctrl+A and a drag over text select nothing. A text field keeps its own.
+   */
+  function onSelectStart(event: Event) {
+    const node = event.target as Node | null
+    const element = node instanceof Element ? node : (node?.parentElement ?? null)
+    if (isTextTarget(element) || isTextTarget(document.activeElement)) return
+    event.preventDefault()
+  }
+
+  /**
+   * A press on something that is not a text field drops a selection that exists already (made by a script or an extension,
+   * or before the rule held): it would turn the press into a drag of the selected text and the gesture would be lost.
+   */
+  function dropSelection(event: PointerEvent) {
+    const selection = window.getSelection()
+    if (!selection || selection.isCollapsed || isTextTarget(event.target)) return
+    selection.removeAllRanges()
+  }
+
   onMount(() => {
+    window.addEventListener('pointerdown', dropSelection, true)
     const release = () => keys.releaseAll()
     const onHidden = () => document.hidden && keys.releaseAll()
     window.addEventListener('blur', release)
     document.addEventListener('visibilitychange', onHidden)
     return () => {
+      window.removeEventListener('pointerdown', dropSelection, true)
       window.removeEventListener('blur', release)
       document.removeEventListener('visibilitychange', onHidden)
       keys.releaseAll()
@@ -367,7 +390,7 @@
   onbeforeunload={onBeforeUnload}
   onfocus={() => void storage.wake()}
 />
-<svelte:document onvisibilitychange={onVisibility} />
+<svelte:document onvisibilitychange={onVisibility} onselectstart={onSelectStart} />
 
 <div class="shell">
   <a class="skip" href="#fk-main" data-testid="skip-link" onclick={skipToMain}>{ui.t(ui.view === 'arrangement' ? 'shell.skipTimeline' : 'shell.skipMain')}</a>
@@ -447,6 +470,14 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    user-select: none;
+  }
+  /* The fields keep their text selectable (the page's text is never selected, #397). */
+  .shell :global(input),
+  .shell :global(textarea),
+  .shell :global([contenteditable='true']),
+  .shell :global([contenteditable='']) {
+    user-select: text;
   }
   /* Out of sight until the keyboard reaches it; then over the top bar's left corner, in the focus colour. */
   .skip {

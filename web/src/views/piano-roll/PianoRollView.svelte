@@ -834,7 +834,9 @@
     }
     if (event.defaultPrevented || !edited || isTextTarget(event.target)) return
     const target = event.target
-    const inRoll = target === document.body || (target instanceof Node && !!rollEl?.contains(target))
+    // The roll's keys also work with the focus on what holds the roll (the bottom panel's body, where a click on the lane leaves it).
+    const holdsRoll = target instanceof Element && !!rollEl && target.contains(rollEl) && target.matches('[data-testid="bottom-panel-body"]')
+    const inRoll = target === document.body || holdsRoll || (target instanceof Node && !!rollEl?.contains(target))
     // Step entry (#882): a letter writes wherever it would play; the mode's other keys only in the roll.
     if ((inRoll || ui.stepEntry) && isStepEntryToggle(event)) {
       event.preventDefault()

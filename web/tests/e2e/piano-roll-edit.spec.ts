@@ -1160,3 +1160,64 @@ test('piano roll: opening a second clip from the arrangement keeps the tool, the
   expect(warnings).toEqual([])
   expect(seen.errors).toEqual([])
 })
+
+// #1243: after a drag in the velocity lane the focus sits on the bottom panel's body, not in the roll: Ctrl+A still selects the
+// notes, never the page's text, and the mouse gestures work even when a text selection exists.
+test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page text, and drags work with a text selection', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { seen, warnings } = await openRoll(page)
+  const g = await spot(page)
+  const grid = [0, 960, 1920, 2880]
+  for (const t of grid) await page.mouse.click(g.x(t + 100), g.y(60 + (t / 960) * 2))
+  await expect(roll(page)).toHaveAttribute('data-note-count', '4')
+  await focusGrid(page)
+  await page.keyboard.press('Escape')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? '')
+  const firstVelocity = async () => (await notes(page)).find((n) => n.start === 0)!.velocity
+  const lane = (await page.getByTestId('roll-lane').boundingBox())!
+  const stemX = g.x(0) + 1
+  const dragStem = async (dy: number) => {
+    await page.mouse.move(stemX, lane.y + lane.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(stemX, lane.y + lane.height / 2 + dy, { steps: 6 })
+    await page.mouse.up()
+  }
+  const before = await firstVelocity()
+
+  // Step 2: the drag changes the velocity and the focus leaves the roll for the panel's body.
+  await dragStem(12)
+  const after = await firstVelocity()
+  expect(after).not.toBe(before)
+
+  // Step 3: Ctrl+A selects every note and no text.
+  await page.keyboard.press('Control+a')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
+  expect(await selectedText()).toBe('')
+
+  // The same from the panel's tabs and its body, whatever the focus.
+  for (const target of ['panel-history', 'panel-piano-roll']) {
+    await page.getByTestId(target).focus()
+    await page.keyboard.press('Control+a')
+    expect(await selectedText()).toBe('')
+  }
+  await page.getByTestId('bottom-panel-body').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+
+  // Step 4: even with a text selection in the page, a drag on a stem and on a note works.
+  await page.evaluate(() => window.getSelection()?.selectAllChildren(document.body))
+  expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(false)
+  await dragStem(-10)
+  expect(await firstVelocity()).not.toBe(after)
+  // The press dropped the selection.
+  expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true)
+  await page.evaluate(() => window.getSelection()?.selectAllChildren(document.body))
+  await page.mouse.move(g.x(1060), g.y(62))
+  await page.mouse.down()
+  await page.mouse.move(g.x(1060), g.y(65), { steps: 5 })
+  await page.mouse.up()
+  expect((await notes(page)).some((n) => n.start === 960 && n.pitch === 65)).toBe(true)
+  expect(seen.errors).toEqual([])
+  expect(warnings).toEqual([])
+})
