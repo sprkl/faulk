@@ -19,7 +19,7 @@ const TEXTS = {
     audioTrack: 'Audio track',
   },
   fr: {
-    mute: (name: string) => `Couper ${name}`,
+    mute: (name: string) => `Rendre muet ${name}`,
     solo: (name: string) => `Solo ${name}`,
     volume: (name: string) => `Volume de ${name}`,
     pan: (name: string) => `Panoramique de ${name}`,

@@ -181,7 +181,7 @@ export const paletteFields = defineFeature(
     'palette.field.master': 'Sur le master',
     'palette.field.mode': 'Gamme',
     'palette.field.monitor': 'Écouter l’entrée',
-    'palette.field.mute': 'Coupée',
+    'palette.field.mute': 'Muette',
     'palette.field.name': 'Nom',
     'palette.field.numerator': 'Temps par mesure',
     'palette.field.offset': 'Décalage (mesures)',

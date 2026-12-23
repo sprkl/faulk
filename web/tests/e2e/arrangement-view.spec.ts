@@ -506,7 +506,7 @@ test('arrangement view: the headers and the canvas scroll together, with a verti
 // selection the cut had replaced, and said 0). Both languages; the toolbar's Split says the same.
 for (const [lang, text] of [
   ['en', 'Clips split: 1'],
-  ['fr', 'Clips coupés : 1'],
+  ['fr', 'Clips scindés : 1'],
 ] as const) {
   test(`arrangement: the split says the count it cut (${lang})`, async ({ page }) => {
     test.setTimeout(120_000)

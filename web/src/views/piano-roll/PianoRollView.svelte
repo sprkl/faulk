@@ -1898,7 +1898,7 @@
     if (!edited || gesture) return
     const chosen = chosenNotes.length > 0
     const changes = quantizeChanges(chosen ? chosenNotes : notes, gridTicks, quantizeStrength, clipLength).filter((c) => noteKey(c.from) !== noteKey(c.to))
-    const said = quantizeSaid(changes.length, chosen ? chosenNotes.length : notes.length)
+    const said = quantizeSaid(changes.length, chosen ? chosenNotes.length : notes.length, quantizeStrength)
     if (changes.length > 0) {
       run(quantizeNotes(edited.id, chosen ? [...chosenNotes] : null, gridTicks, quantizeStrength))
       if (chosen) picked = afterChanges(picked, changes)

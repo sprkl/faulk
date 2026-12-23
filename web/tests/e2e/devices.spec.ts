@@ -241,7 +241,7 @@ for (const lang of ['en', 'fr'] as const) {
     await expect(compensation).toHaveText(
       lang === 'en'
         ? /^Devices add [\d.]+ ms \(\d+ samples\), compensated: everything stays in time$/
-        : /^Les appareils ajoutent [\d,]+ ms \(\d+ échantillons\), compensés : tout reste en place$/,
+        : /^Les devices ajoutent [\d,]+ ms \(\d+ échantillons\), compensés : tout reste en place$/,
     )
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('engine-dialog')).toBeHidden()

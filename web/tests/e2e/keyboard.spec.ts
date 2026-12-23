@@ -40,7 +40,7 @@ const TEXTS = {
     armed: 'and the armed tracks.',
   },
   fr: {
-    mute: (name: string) => `Couper ${name}`,
+    mute: (name: string) => `Rendre muet ${name}`,
     arm: (name: string) => `Armer ${name} pour l’enregistrer`,
     octave: (n: number) => `Octave ${n}`,
     target: (name: string) => `Tu joues sur ${name}.`,

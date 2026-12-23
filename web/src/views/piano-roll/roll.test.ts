@@ -505,9 +505,23 @@ describe('velocity lane', () => {
 
 describe('what the quantize says (#523)', () => {
   it('counts the notes that moved, says when they were all on the grid, and when there is nothing to quantize', () => {
-    expect(quantizeSaid(3, 5)).toEqual({ key: 'pianoRoll.quantizeMoved', n: 3 })
-    expect(quantizeSaid(0, 5)).toEqual({ key: 'pianoRoll.quantizeOnGrid', n: 0 })
-    expect(quantizeSaid(0, 0)).toEqual({ key: 'pianoRoll.quantizeNone', n: 0 })
+    expect(quantizeSaid(3, 5, 100)).toEqual({ key: 'pianoRoll.quantizeMoved', n: 3 })
+    expect(quantizeSaid(0, 5, 100)).toEqual({ key: 'pianoRoll.quantizeOnGrid', n: 0 })
+    expect(quantizeSaid(0, 0, 100)).toEqual({ key: 'pianoRoll.quantizeNone', n: 0 })
+  })
+
+  it('says the notes came closer to the grid, not onto it, below 100 % (#1244)', () => {
+    expect(quantizeSaid(3, 5, 99)).toEqual({ key: 'pianoRoll.quantizeApproached', n: 3 })
+    expect(quantizeSaid(3, 5, 50)).toEqual({ key: 'pianoRoll.quantizeApproached', n: 3 })
+    expect(quantizeSaid(3, 5, 99.6)).toEqual({ key: 'pianoRoll.quantizeMoved', n: 3 })
+    expect(quantizeSaid(3, 5, 250)).toEqual({ key: 'pianoRoll.quantizeMoved', n: 3 })
+    expect(quantizeSaid(0, 5, 50)).toEqual({ key: 'pianoRoll.quantizeOnGrid', n: 0 })
+  })
+
+  it('says the strength is 0 % when it is why nothing moved (#1244)', () => {
+    expect(quantizeSaid(0, 5, 0)).toEqual({ key: 'pianoRoll.quantizeZero', n: 0 })
+    expect(quantizeSaid(0, 5, 0.4)).toEqual({ key: 'pianoRoll.quantizeZero', n: 0 })
+    expect(quantizeSaid(0, 0, 0)).toEqual({ key: 'pianoRoll.quantizeNone', n: 0 })
   })
 })
 

@@ -37,7 +37,7 @@ export const shell = defineFeature(
   },
   {
     'app.home': 'Page d’accueil de Faulk',
-    panic: 'Couper toutes les notes',
+    panic: 'Relâcher toutes les notes',
     'theme.title': 'Thème',
     'theme.system': 'Système',
     'theme.dark': 'Sombre',

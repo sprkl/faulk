@@ -38,7 +38,7 @@ export const layout = defineFeature(
     'panel.collapse': 'Replier le panneau du bas',
     'panel.expand': 'Déplier le panneau du bas',
     'panel.stepArmed': 'Saisie pas à pas : les lettres jouent',
-    'panel.stepArmedMute': 'Saisie pas à pas : audio coupé',
+    'panel.stepArmedMute': 'Saisie pas à pas : audio désactivé',
     'panel.stepArmedHint':
       'La saisie pas à pas est activée. Les lettres jouent des notes jusqu’à l’ouverture d’un clip dans le piano roll (Alt+E ou Échap pour l’arrêter)',
     'panel.stepArmedMuteHint':

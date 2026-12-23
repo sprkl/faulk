@@ -57,7 +57,7 @@ export const transport = defineFeature(
     'transport.label': 'Transport',
     'transport.play': 'Lecture',
     'transport.stop': 'Stop',
-    'transport.stopHint': 'Stop et retour au repère. Stop encore : retour au début. Double-clic pour couper aussi tout le son.',
+    'transport.stopHint': 'Stop et retour au repère. Stop encore : retour au début. Double-clic pour arrêter aussi tout le son.',
     'transport.rewind': 'Retour au début',
     'transport.backToArrangement': 'Revenir à l’arrangement',
     'transport.backToArrangementHint': 'Des pistes jouent des clips de la grille au lieu de leur timeline. Rends-les toutes à l’arrangement.',
