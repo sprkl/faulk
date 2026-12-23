@@ -25,7 +25,7 @@
   } from '../../lib/keyboard'
   import { takeOpenLink } from '../../lib/open-link'
   import { isPairHash } from '../../lib/pair-link'
-  import { helpShortcut, layoutReader, readKeyLayout } from '../../lib/shortcuts'
+  import { helpShortcut, layoutReader, readKeyLayout, selectAllShortcut } from '../../lib/shortcuts'
   import { save as saveCommand, saveAs as saveAsCommand } from '../../lib/project-commands'
   import { runHistory } from '../../lib/history-said'
   import { createStores, provideStores, type Stores } from '../../lib/stores'
@@ -335,7 +335,7 @@
   /** When the last Ctrl+A (or Cmd+A) went down: the `selectstart` it raises is vetoed even inside a selectable block. */
   let selectAllAt = -Infinity
   function noteSelectAll(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')) selectAllAt = performance.now()
+    if (selectAllShortcut(event)) selectAllAt = performance.now()
   }
 
   /**
