@@ -93,18 +93,18 @@
     <button onclick={() => storage.dismissBrowserWarning()}>{t('save.banner.dismiss')}</button>
   </p>
 {:else if storage.banner === 'permission'}
-  <p class="banner" role="alert" data-testid="permission-banner">
+  <p class="banner" role="alert" data-selectable data-testid="permission-banner">
     <span>{t('save.banner.permission', { name })}</span>
     <button class="primary" data-testid="allow" onclick={() => dispatcher.run(allowAccess())}>{t('save.banner.allow')}</button>
   </p>
 {:else if storage.banner === 'full'}
-  <p class="banner" role="alert" data-testid="full-banner" title={storage.errorDetail ?? ''}>
+  <p class="banner" role="alert" data-selectable data-testid="full-banner" title={storage.errorDetail ?? ''}>
     <span>{t('save.banner.full')}</span>
     <button class="primary" data-testid="full-export" onclick={() => dispatcher.run(exportPack())}>{t('project.menu.exportPack')}</button>
     <button onclick={() => dispatcher.run(save())}>{t('save.banner.retry')}</button>
   </p>
 {:else if storage.banner === 'error'}
-  <p class="banner" role="alert" data-testid="error-banner" title={storage.errorDetail ?? ''}>
+  <p class="banner" role="alert" data-selectable data-testid="error-banner" title={storage.errorDetail ?? ''}>
     <span
       >{storage.folder
         ? t('save.banner.error', { name, reason: storage.errorDetail ?? '' })
@@ -113,7 +113,7 @@
     <button class="primary" onclick={() => dispatcher.run(save())}>{t('save.banner.retry')}</button>
   </p>
 {:else if storage.banner === 'external'}
-  <p class="banner" role="alert" data-testid="external-banner">
+  <p class="banner" role="alert" data-selectable data-testid="external-banner">
     <span>{t('save.banner.external', { name })}</span>
     <button class="primary" data-testid="keep-mine" onclick={() => dispatcher.run(keepMine())}>{t('save.banner.keepMine')}</button>
     <button data-testid="load-disk" onclick={() => dispatcher.run(loadFolderVersion())}>{t('save.banner.loadDisk')}</button>
@@ -138,7 +138,7 @@
     <button data-testid="download-cancel" onclick={() => dispatcher.run(cancelImportPack())}>{t('pack.cancelImport')}</button>
   </p>
 {:else if storage.banner === 'downloadFailed'}
-  <p class="banner" role="alert" data-testid="download-failed" title={storage.errorDetail ?? ''}>
+  <p class="banner" role="alert" data-selectable data-testid="download-failed" title={storage.errorDetail ?? ''}>
     <span>{t('openUrl.failed', { host: storage.downloadFailed ?? '' })}</span>
     <button class="primary" data-testid="download-import" onclick={() => (storage.dismissDownloadFailed(), dispatcher.run(importPack()))}
       >{t('openUrl.importFile')}</button

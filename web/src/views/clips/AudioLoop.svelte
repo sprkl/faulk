@@ -130,7 +130,7 @@
     {/each}
   {/if}
 </span>
-{#if said}<p class="said" role="alert" data-testid="pool-loop-said" bind:this={saidEl}>{said}</p>{/if}
+{#if said}<p class="said" role="alert" data-selectable data-testid="pool-loop-said" bind:this={saidEl}>{said}</p>{/if}
 
 <style>
   button[aria-pressed='true'] {

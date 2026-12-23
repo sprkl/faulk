@@ -398,6 +398,11 @@ export function uncoveredShortcuts(): string[] {
   return [...BARE_SHORTCUT_CODES, TYPING_TOGGLE_CODE].filter((code) => !COVERED_KEYS.has(code))
 }
 
+/** Ctrl or Cmd + A: the browser's select-all (by the key's code, so a non-Latin layout counts too). */
+export function selectAllShortcut(event: Pick<KeyboardEvent, 'key' | 'code' | 'ctrlKey' | 'metaKey' | 'altKey'>): boolean {
+  return (event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')
+}
+
 /** Whether a key event asks for the shortcut list: the `?` character, not in a text field, with no Ctrl, Cmd or Alt. It plays nothing (no letter, no Semicolon). */
 export function helpShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'altKey' | 'repeat' | 'target'>): boolean {
   return event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.repeat && !isTextTarget(event.target)

@@ -340,7 +340,7 @@
         </li>
       {/each}
     </ul>
-    {#if refused}<p class="error status" role="alert" data-testid="palette-refused">{refusedText}</p>{/if}
+    {#if refused}<p class="error status" role="alert" data-selectable data-testid="palette-refused">{refusedText}</p>{/if}
     <p class="status" aria-live="polite" data-testid="palette-status">
       {#if shown.length === 0}{t('palette.none')}{:else}{t('palette.count', { shown: shown.length, total: found.length })}{/if}
     </p>
@@ -431,7 +431,7 @@
               {#if isListIndex(field)}<p class="note">{t('palette.hintIndex')}</p>{/if}
               {#if field.nullable && field.required && !list}<p class="note">{t('palette.nullable')}</p>{/if}
               {#if problems[field.name]}
-                <p id={`${id}-error`} class="error" role="alert">
+                <p id={`${id}-error`} class="error" role="alert" data-selectable>
                   {problemText(problems[field.name]!, field)}
                 </p>
               {/if}
@@ -443,7 +443,7 @@
           {/if}
         {/each}
       {/if}
-      {#if refused}<p class="error" role="alert" data-testid="palette-refused">{refusedText}</p>{/if}
+      {#if refused}<p class="error" role="alert" data-selectable data-testid="palette-refused">{refusedText}</p>{/if}
       <div class="actions">
         <button type="button" class="ghost" onclick={back} data-testid="palette-back">{t('palette.back')}</button>
         <button type="submit" disabled={missing !== null} data-testid="palette-run">{t('palette.run')}</button>

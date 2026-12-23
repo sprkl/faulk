@@ -212,17 +212,17 @@
         <p class="muted">{t('helper.checking')}</p>
       {:else if engine.helper === 'absent'}
         {#each absentHelperMessages(engine.localAccess) as key (key)}
-          <p class="muted" data-testid={key}>{t(key)}</p>
+          <p class="muted" data-selectable data-testid={key}>{t(key)}</p>
         {/each}
         <button class="ghost" onclick={() => dispatcher.checkHelper()}>{t('helper.recheck')}</button>
       {:else if engine.helper === 'incompatible'}
-        <p class="muted" data-testid="helper-incompatible">
+        <p class="muted" data-selectable data-testid="helper-incompatible">
           {t(incompatibleMessage(engine.helperProtocol ?? 0), { v: engine.helperProtocol ?? '?' })}
         </p>
       {:else if engine.mode === 'native'}
         <button class="ghost" onclick={() => dispatcher.enterWeb()}>{t('helper.useWeb')}</button>
       {:else if engine.awaitingOutput}
-        <p class="muted" role="status" data-testid="helper-no-output">{t('helper.noOutput')}</p>
+        <p class="muted" role="status" data-selectable data-testid="helper-no-output">{t('helper.noOutput')}</p>
         <button class="ghost" onclick={() => dispatcher.stayInWeb()}>{t('helper.stayWeb')}</button>
       {:else if engine.paired}
         <button class="primary" disabled={engine.helper === 'connecting'} onclick={() => dispatcher.enterBoost()}>{t('helper.useBoost')}</button>
@@ -241,7 +241,7 @@
           <button class="primary" type="submit">{t('helper.pair')}</button>
         </form>
         {#if engine.pairingMessage}
-          <p class="muted" role="status">{t(engine.pairingMessage.key, { n: engine.pairingMessage.n ?? 0 })}</p>
+          <p class="muted" role="status" data-selectable>{t(engine.pairingMessage.key, { n: engine.pairingMessage.n ?? 0 })}</p>
         {/if}
       {/if}
     </section>

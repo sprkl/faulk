@@ -1160,3 +1160,140 @@ test('piano roll: opening a second clip from the arrangement keeps the tool, the
   expect(warnings).toEqual([])
   expect(seen.errors).toEqual([])
 })
+
+// #1243: after a drag in the velocity lane the focus sits on the bottom panel's body, not in the roll: Ctrl+A still selects the
+// notes, never the page's text, and the mouse gestures work even when a text selection exists.
+test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page text, and drags work with a text selection', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { seen, warnings } = await openRoll(page)
+  const g = await spot(page)
+  const grid = [0, 960, 1920, 2880]
+  for (const t of grid) await page.mouse.click(g.x(t + 100), g.y(60 + (t / 960) * 2))
+  await expect(roll(page)).toHaveAttribute('data-note-count', '4')
+  await focusGrid(page)
+  await page.keyboard.press('Escape')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? '')
+  const firstVelocity = async () => (await notes(page)).find((n) => n.start === 0)!.velocity
+  const lane = (await page.getByTestId('roll-lane').boundingBox())!
+  const stemX = g.x(0) + 1
+  const dragStem = async (dy: number) => {
+    await page.mouse.move(stemX, lane.y + lane.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(stemX, lane.y + lane.height / 2 + dy, { steps: 6 })
+    await page.mouse.up()
+  }
+  const before = await firstVelocity()
+
+  // Step 2: the drag changes the velocity and the focus leaves the roll for the panel's body.
+  await dragStem(12)
+  const after = await firstVelocity()
+  expect(after).not.toBe(before)
+
+  // Step 3: Ctrl+A selects every note and no text.
+  await page.keyboard.press('Control+a')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
+  expect(await selectedText()).toBe('')
+
+  // The same from the panel's tabs and its body, whatever the focus.
+  // The History panel really on screen, its body focused: Ctrl+A selects no text there either.
+  await page.getByTestId('panel-history').click()
+  await page.getByTestId('bottom-panel-body').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+  // Back on the roll, the notes are cleared; Ctrl+A with the focus on the tab button selects no page text (the tab is not the roll, so no notes either).
+  await page.getByTestId('panel-piano-roll').click()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('timegrid').focus()
+  await page.keyboard.press('Escape')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+  await page.getByTestId('panel-piano-roll').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+  await page.getByTestId('bottom-panel-body').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+
+  // Step 4: even with a text selection in the page, a drag on a stem and on a note works.
+  // A text field keeps its own Ctrl+A: its text is selected (and the notes are not touched by it).
+  const drawField = page.getByTestId('roll-draw-velocity')
+  await drawField.focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).not.toBe('')
+  await page.getByTestId('bottom-panel-body').focus()
+  await page.evaluate(() => window.getSelection()?.selectAllChildren(document.body))
+  expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(false)
+  await dragStem(-10)
+  expect(await firstVelocity()).not.toBe(after)
+  // The press dropped the selection.
+  expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(true)
+  await page.evaluate(() => window.getSelection()?.selectAllChildren(document.body))
+  await page.mouse.move(g.x(1060), g.y(62))
+  await page.mouse.down()
+  await page.mouse.move(g.x(1060), g.y(65), { steps: 5 })
+  await page.mouse.up()
+  expect((await notes(page)).some((n) => n.start === 960 && n.pitch === 65)).toBe(true)
+  expect(seen.errors).toEqual([])
+  expect(warnings).toEqual([])
+})
+
+// #1243: the app's text is not selectable, except what a user may paste elsewhere (`data-selectable`): a drag selects its text, and
+// Ctrl+A still never selects the page, even right after.
+test('shell: only data-selectable text can be selected with the mouse, and Ctrl+A never selects the page', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { seen, warnings } = await openRoll(page)
+  await page.evaluate(() => {
+    const host = document.querySelector('.shell')!
+    for (const [id, extra] of [
+      ['probe-plain', ''],
+      ['probe-selectable', ' data-selectable'],
+    ] as const) {
+      const p = document.createElement('p')
+      p.id = id
+      if (extra) p.setAttribute('data-selectable', '')
+      p.textContent = 'Cannot read the folder: NotAllowedError'
+      p.style.cssText = 'position:fixed;left:40px;top:' + (id === 'probe-plain' ? 120 : 160) + 'px;z-index:99;margin:0;padding:4px;background:#fff;color:#000'
+      host.appendChild(p)
+    }
+  })
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? '')
+  const drag = async (id: string) => {
+    const box = (await page.locator('#' + id).boundingBox())!
+    await page.mouse.move(box.x + 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 8 })
+    await page.mouse.up()
+  }
+  await drag('probe-plain')
+  expect(await selectedText()).toBe('')
+  await drag('probe-selectable')
+  expect(await selectedText()).toContain('NotAllowedError')
+  // Ctrl+A with a button inside a selectable block focused and no selection left: the page is not selected.
+  await page.evaluate(() => {
+    window.getSelection()?.removeAllRanges()
+    const button = document.createElement('button')
+    button.id = 'probe-button'
+    button.textContent = 'Retry'
+    document.getElementById('probe-selectable')!.appendChild(button)
+  })
+  await page.locator('#probe-button').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+  // The veto holds even where the browser starts the select-all inside a selectable block: a selectstart there right after
+  // Ctrl+A is cancelled, one with no Ctrl+A before it is not.
+  await page.waitForTimeout(200)
+  const cancelled = await page.evaluate(() => {
+    const probe = document.getElementById('probe-selectable')!
+    const start = () => {
+      const e = new Event('selectstart', { bubbles: true, cancelable: true })
+      probe.firstChild!.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const alone = start()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true }))
+    return { alone, afterCtrlA: start() }
+  })
+  expect(cancelled).toEqual({ alone: false, afterCtrlA: true })
+  expect(seen.errors).toEqual([])
+  expect(warnings).toEqual([])
+})
