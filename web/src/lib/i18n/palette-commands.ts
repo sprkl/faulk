@@ -76,7 +76,7 @@ export const paletteCommands = defineFeature(
     'palette.gsum.trackTaller': 'Give the selected track the next height: compact, normal, large.',
     'palette.gsum.trackShorter': 'Give the selected track the height below: large, normal, compact.',
     'palette.gsum.stepEntry': 'Write notes one after the other with the keyboard, in the open clip.',
-    'palette.gsum.clipPlacement': 'Show the open clip in the arrangement, selected, to cut it, lengthen it or move it.',
+    'palette.gsum.clipPlacement': 'Show the open clip in the arrangement, selected, to split it, lengthen it or move it.',
     // Summaries.
     'palette.sum.project.rename': 'Give the project another name.',
     'palette.sum.project.set_scale': 'Set the key and the scale the piano roll and the generators follow.',
@@ -248,7 +248,7 @@ export const paletteCommands = defineFeature(
     'palette.gsum.trackTaller': 'Donner à la piste sélectionnée la hauteur suivante : compacte, normale, grande.',
     'palette.gsum.trackShorter': 'Donner à la piste sélectionnée la hauteur du dessous : grande, normale, compacte.',
     'palette.gsum.stepEntry': 'Écrire les notes l’une après l’autre au clavier, dans le clip ouvert.',
-    'palette.gsum.clipPlacement': 'Montrer le clip ouvert dans l’arrangement, sélectionné, pour le couper, l’allonger ou le déplacer.',
+    'palette.gsum.clipPlacement': 'Montrer le clip ouvert dans l’arrangement, sélectionné, pour le scinder, l’allonger ou le déplacer.',
     'palette.sum.project.rename': 'Donner un autre nom au projet.',
     'palette.sum.project.set_scale': 'Choisir la tonalité et la gamme que suivent le piano roll et les générateurs.',
     'palette.sum.project.new': 'Commencer un projet vide avec une piste de synthé.',
