@@ -354,7 +354,7 @@ export const history = defineFeature(
     'history.cmd.transport.set_time_signature': 'Changer la signature rythmique',
     'history.cmd.transport.set_launch_quantize': 'Changer la quantification de lancement',
     'history.cmd.transport.set_loop': 'Changer la boucle',
-    'history.cmd.transport.toggle_loop': 'Activer ou couper la boucle',
+    'history.cmd.transport.toggle_loop': 'Activer ou désactiver la boucle',
     'history.cmd.transport.set_metronome': 'Changer le métronome',
     'history.cmd.mixer.set_volume': 'Changer un volume',
     'history.cmd.mixer.set_pan': 'Changer un panoramique',
