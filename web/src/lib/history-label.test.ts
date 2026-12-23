@@ -23,7 +23,7 @@ describe('history labels that name the objects (#473)', () => {
   it('names a switched track', () => {
     expect(label({ name: 'mixer.set_mute', subject: subject({ objects: ['Lead'], on: true }) }, en)).toBe('Mute Lead')
     expect(label({ name: 'mixer.set_mute', subject: subject({ objects: ['Lead'], on: false }) }, en)).toBe('Unmute Lead')
-    expect(label({ name: 'mixer.set_mute', subject: subject({ objects: ['Lead'], on: true }) }, fr)).toBe('Couper Lead')
+    expect(label({ name: 'mixer.set_mute', subject: subject({ objects: ['Lead'], on: true }) }, fr)).toBe('Rendre muet Lead')
     expect(label({ name: 'mixer.set_solo', subject: subject({ objects: ['Bass'], on: true }) }, fr)).toBe('Mettre Bass en solo')
   })
 

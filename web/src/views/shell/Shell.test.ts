@@ -117,8 +117,8 @@ describe('the shell', () => {
     stores.engine.silencedFrames = 3
     stores.ui.lang = 'fr'
     body = render(Shell, { props: { stores } }).body
-    expect(body).toContain('Signal invalide coupé pour protéger tes oreilles')
-    expect(body).toContain('moins d’1 ms de signal invalide coupé depuis le démarrage de l’audio')
+    expect(body).toContain('Signal invalide réduit au silence pour protéger tes oreilles')
+    expect(body).toContain('moins d’1 ms de signal invalide réduit au silence depuis le démarrage de l’audio')
   })
 
   it('says in the engine dialog how much latency the devices add, which the engine compensates (#749)', () => {
@@ -137,12 +137,12 @@ describe('the shell', () => {
     stores.engine.status = { kind: 'web', sampleRate: 48_000, estimatedLatencyMs: null }
     stores.ui.lang = 'fr'
     body = render(Shell, { props: { stores } }).body
-    expect(body).toContain('Les appareils ajoutent 1,5 ms (72 échantillons), compensés : tout reste en place')
+    expect(body).toContain('Les devices ajoutent 1,5 ms (72 échantillons), compensés : tout reste en place')
     // Beyond the limit (#749): the row says some tracks are no longer in time.
     stores.engine.latencyFrames = 20_480
     stores.engine.latencyCapped = true
     body = render(Shell, { props: { stores } }).body
-    expect(body).toContain('Les appareils ajoutent 426,67 ms (20480 échantillons), plus que Faulk ne compense : certaines pistes ne sont plus en place')
+    expect(body).toContain('Les devices ajoutent 426,67 ms (20480 échantillons), plus que Faulk ne compense : certaines pistes ne sont plus en place')
     stores.ui.lang = 'en'
     body = render(Shell, { props: { stores } }).body
     expect(body).toContain('Devices add 426.67 ms (20480 samples), more than Faulk compensates: some tracks are no longer in time')

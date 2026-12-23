@@ -79,8 +79,8 @@ describe('the export dialog’s mutes, solos and final name (#1083)', () => {
   it('says the muted tracks, one then several', () => {
     expect(optionsWith({ muted: ['Lead'], soloed: [] }, 'a')).toContain('1 track is muted: Lead. The export takes it into account.')
     expect(optionsWith({ muted: ['Lead', 'Pad'], soloed: [] }, 'a')).toContain('2 tracks are muted: Lead, Pad.')
-    expect(optionsWith({ muted: ['Lead'], soloed: [] }, 'a', 'fr')).toContain('1 piste coupée : Lead. L’export en tient compte.')
-    expect(optionsWith({ muted: ['Lead', 'Pad'], soloed: [] }, 'a', 'fr')).toContain('2 pistes coupées : Lead, Pad.')
+    expect(optionsWith({ muted: ['Lead'], soloed: [] }, 'a', 'fr')).toContain('1 piste muette : Lead. L’export en tient compte.')
+    expect(optionsWith({ muted: ['Lead', 'Pad'], soloed: [] }, 'a', 'fr')).toContain('2 pistes muettes : Lead, Pad.')
   })
 
   it('says the soloed tracks, and both lines when both exist', () => {
