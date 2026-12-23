@@ -1268,10 +1268,32 @@ test('shell: only data-selectable text can be selected with the mouse, and Ctrl+
   expect(await selectedText()).toBe('')
   await drag('probe-selectable')
   expect(await selectedText()).toContain('NotAllowedError')
-  // Ctrl+A right after, with the focus on the page: the whole page is not selected.
+  // Ctrl+A with a button inside a selectable block focused and no selection left: the page is not selected.
+  await page.evaluate(() => {
+    window.getSelection()?.removeAllRanges()
+    const button = document.createElement('button')
+    button.id = 'probe-button'
+    button.textContent = 'Retry'
+    document.getElementById('probe-selectable')!.appendChild(button)
+  })
+  await page.locator('#probe-button').focus()
   await page.keyboard.press('Control+a')
-  expect(await selectedText()).not.toContain('Transport')
-  expect((await selectedText()).length).toBeLessThan(80)
+  expect(await selectedText()).toBe('')
+  // The veto holds even where the browser starts the select-all inside a selectable block: a selectstart there right after
+  // Ctrl+A is cancelled, one with no Ctrl+A before it is not.
+  await page.waitForTimeout(200)
+  const cancelled = await page.evaluate(() => {
+    const probe = document.getElementById('probe-selectable')!
+    const start = () => {
+      const e = new Event('selectstart', { bubbles: true, cancelable: true })
+      probe.firstChild!.dispatchEvent(e)
+      return e.defaultPrevented
+    }
+    const alone = start()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true }))
+    return { alone, afterCtrlA: start() }
+  })
+  expect(cancelled).toEqual({ alone: false, afterCtrlA: true })
   expect(seen.errors).toEqual([])
   expect(warnings).toEqual([])
 })

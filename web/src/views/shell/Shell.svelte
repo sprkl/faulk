@@ -335,7 +335,7 @@
   /** When the last Ctrl+A (or Cmd+A) went down: the `selectstart` it raises is vetoed even inside a selectable block. */
   let selectAllAt = -Infinity
   function noteSelectAll(event: KeyboardEvent) {
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') selectAllAt = performance.now()
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (event.code === 'KeyA' || event.key.toLowerCase() === 'a')) selectAllAt = performance.now()
   }
 
   /**
