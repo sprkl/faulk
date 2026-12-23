@@ -1197,15 +1197,23 @@ test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page t
 
   // The same from the panel's tabs and its body, whatever the focus.
   for (const target of ['panel-history', 'panel-piano-roll']) {
-    await page.getByTestId(target).focus()
+    // A click shows the panel (the History one, with its text, is really on screen) and leaves the focus on the tab.
+    await page.getByTestId(target).click()
     await page.keyboard.press('Control+a')
     expect(await selectedText()).toBe('')
   }
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
   await page.getByTestId('bottom-panel-body').focus()
   await page.keyboard.press('Control+a')
   expect(await selectedText()).toBe('')
 
   // Step 4: even with a text selection in the page, a drag on a stem and on a note works.
+  // A text field keeps its own Ctrl+A: its text is selected (and the notes are not touched by it).
+  const drawField = page.getByTestId('roll-draw-velocity')
+  await drawField.focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).not.toBe('')
+  await page.getByTestId('bottom-panel-body').focus()
   await page.evaluate(() => window.getSelection()?.selectAllChildren(document.body))
   expect(await page.evaluate(() => window.getSelection()?.isCollapsed)).toBe(false)
   await dragStem(-10)
