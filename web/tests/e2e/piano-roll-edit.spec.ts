@@ -1201,7 +1201,7 @@ test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page t
   await page.getByTestId('bottom-panel-body').focus()
   await page.keyboard.press('Control+a')
   expect(await selectedText()).toBe('')
-  // Back on the roll, the notes are cleared, then Ctrl+A from the tab selects them again.
+  // Back on the roll, the notes are cleared; Ctrl+A with the focus on the tab button selects no page text (the tab is not the roll, so no notes either).
   await page.getByTestId('panel-piano-roll').click()
   await page.keyboard.press('Escape')
   await page.getByTestId('timegrid').focus()
