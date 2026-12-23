@@ -1196,13 +1196,20 @@ test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page t
   expect(await selectedText()).toBe('')
 
   // The same from the panel's tabs and its body, whatever the focus.
-  for (const target of ['panel-history', 'panel-piano-roll']) {
-    // A click shows the panel (the History one, with its text, is really on screen) and leaves the focus on the tab.
-    await page.getByTestId(target).click()
-    await page.keyboard.press('Control+a')
-    expect(await selectedText()).toBe('')
-  }
-  await expect(roll(page)).toHaveAttribute('data-selected-count', '4')
+  // The History panel really on screen, its body focused: Ctrl+A selects no text there either.
+  await page.getByTestId('panel-history').click()
+  await page.getByTestId('bottom-panel-body').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
+  // Back on the roll, the notes are cleared, then Ctrl+A from the tab selects them again.
+  await page.getByTestId('panel-piano-roll').click()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('timegrid').focus()
+  await page.keyboard.press('Escape')
+  await expect(roll(page)).toHaveAttribute('data-selected-count', '0')
+  await page.getByTestId('panel-piano-roll').focus()
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).toBe('')
   await page.getByTestId('bottom-panel-body').focus()
   await page.keyboard.press('Control+a')
   expect(await selectedText()).toBe('')

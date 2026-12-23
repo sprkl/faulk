@@ -18,6 +18,7 @@
     loopShortcut,
     historyShortcut,
     isTextTarget,
+    isTextEditTarget,
     layoutShortcut,
     paletteShortcut,
     saveShortcut,
@@ -323,7 +324,7 @@
   function onSelectStart(event: Event) {
     const node = event.target as Node | null
     const element = node instanceof Element ? node : (node?.parentElement ?? null)
-    if (isTextTarget(element) || isTextTarget(document.activeElement)) return
+    if (isTextEditTarget(element) || isTextEditTarget(document.activeElement)) return
     event.preventDefault()
   }
 
@@ -333,7 +334,7 @@
    */
   function dropSelection(event: PointerEvent) {
     const selection = window.getSelection()
-    if (!selection || selection.isCollapsed || isTextTarget(event.target)) return
+    if (!selection || selection.isCollapsed || isTextEditTarget(event.target)) return
     selection.removeAllRanges()
   }
 
@@ -470,6 +471,7 @@
     display: flex;
     flex-direction: column;
     overflow: hidden;
+    -webkit-user-select: none;
     user-select: none;
   }
   /* The fields keep their text selectable (the page's text is never selected, #397). */
@@ -477,6 +479,7 @@
   .shell :global(textarea),
   .shell :global([contenteditable='true']),
   .shell :global([contenteditable='']) {
+    -webkit-user-select: text;
     user-select: text;
   }
   /* Out of sight until the keyboard reaches it; then over the top bar's left corner, in the focus colour. */

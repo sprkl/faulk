@@ -836,7 +836,8 @@
     const target = event.target
     // The roll's keys also work with the focus on what holds the roll (the bottom panel's body, where a click on the lane leaves it).
     const holdsRoll = target instanceof Element && !!rollEl && target.contains(rollEl) && target.matches('[data-testid="bottom-panel-body"]')
-    const inRoll = target === document.body || holdsRoll || (target instanceof Node && !!rollEl?.contains(target))
+    const onPage = target === document.body || holdsRoll
+    const inRoll = onPage || (target instanceof Node && !!rollEl?.contains(target))
     // Step entry (#882): a letter writes wherever it would play; the mode's other keys only in the roll.
     if ((inRoll || ui.stepEntry) && isStepEntryToggle(event)) {
       event.preventDefault()
@@ -849,19 +850,19 @@
     }
     if (!inRoll) return
     // The roll's own listener takes Alt+G and Alt+P from inside the roll; from the page itself (nothing focused) they are taken here.
-    if (target === document.body && placementShortcut(event)) {
+    if (onPage && placementShortcut(event)) {
       event.preventDefault()
       goToPlacement()
-    } else if (target === document.body && generateShortcut(event)) {
+    } else if (onPage && generateShortcut(event)) {
       event.preventDefault()
       void openEuclid()
-    } else if (target === document.body && selectBarShortcut(event)) {
+    } else if (onPage && selectBarShortcut(event)) {
       event.preventDefault()
       selectBarAt(target)
-    } else if (target === document.body && selectChordShortcut(event)) {
+    } else if (onPage && selectChordShortcut(event)) {
       event.preventDefault()
       selectChordAt(target)
-    } else if (target === document.body && rowHeightShortcut(event) !== null) {
+    } else if (onPage && rowHeightShortcut(event) !== null) {
       event.preventDefault()
       if (edited) stepRows(rowHeightShortcut(event)!)
     } else if (editShortcut(event)) event.preventDefault()
