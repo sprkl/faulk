@@ -12,7 +12,7 @@ test.describe.configure({ mode: 'serial', timeout: 120_000 })
 const SHOTS = process.env.FAULK_E2E_SHOTS
 const TEXTS = {
   en: { add: 'Add Contour to the track', curve: 'Response curve of Contour', off: 'off' },
-  fr: { add: 'Ajouter Contour à la piste', curve: 'Courbe de réponse de Contour', off: 'coupée' },
+  fr: { add: 'Ajouter Contour à la piste', curve: 'Courbe de réponse de Contour', off: 'désactivée' },
 } as const
 
 const send = (page: Page, bytes: number[]) => page.evaluate((b) => (window as unknown as { __fakeMidi: { send(b: number[]): void } }).__fakeMidi.send(b), bytes)

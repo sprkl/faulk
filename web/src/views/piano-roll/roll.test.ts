@@ -517,6 +517,12 @@ describe('what the quantize says (#523)', () => {
     expect(quantizeSaid(3, 5, 250)).toEqual({ key: 'pianoRoll.quantizeMoved', n: 3 })
     expect(quantizeSaid(0, 5, 50)).toEqual({ key: 'pianoRoll.quantizeOnGrid', n: 0 })
   })
+
+  it('says the strength is 0 % when it is why nothing moved (#1244)', () => {
+    expect(quantizeSaid(0, 5, 0)).toEqual({ key: 'pianoRoll.quantizeZero', n: 0 })
+    expect(quantizeSaid(0, 5, 0.4)).toEqual({ key: 'pianoRoll.quantizeZero', n: 0 })
+    expect(quantizeSaid(0, 0, 0)).toEqual({ key: 'pianoRoll.quantizeNone', n: 0 })
+  })
 })
 
 describe('the draw velocity (#527)', () => {

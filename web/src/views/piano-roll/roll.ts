@@ -398,10 +398,14 @@ export function quantizeSaid(
   moved: number,
   total: number,
   strength: number,
-): { key: 'pianoRoll.quantizeMoved' | 'pianoRoll.quantizeApproached' | 'pianoRoll.quantizeOnGrid' | 'pianoRoll.quantizeNone'; n: number } {
+): {
+  key: 'pianoRoll.quantizeMoved' | 'pianoRoll.quantizeApproached' | 'pianoRoll.quantizeZero' | 'pianoRoll.quantizeOnGrid' | 'pianoRoll.quantizeNone'
+  n: number
+} {
   if (total === 0) return { key: 'pianoRoll.quantizeNone', n: 0 }
-  if (moved === 0) return { key: 'pianoRoll.quantizeOnGrid', n: 0 }
   const percent = clamp(Math.round(finite(strength, 0)), 0, 100)
+  if (percent === 0) return { key: 'pianoRoll.quantizeZero', n: 0 }
+  if (moved === 0) return { key: 'pianoRoll.quantizeOnGrid', n: 0 }
   return { key: percent < 100 ? 'pianoRoll.quantizeApproached' : 'pianoRoll.quantizeMoved', n: moved }
 }
 

@@ -206,7 +206,7 @@ export const shortcuts = defineFeature(
     'shortcut.clipExtend': 'Sélectionner le clip ciblé, ou ajouter les suivants à la sélection',
     'shortcut.clipShift': 'Déplacer les clips sélectionnés dans le temps ou sur une autre piste',
     'shortcut.clipResize':
-      'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est coupé) ; aussi depuis le curseur libre, sur la sélection',
+      'Avancer ou reculer la fin des clips sélectionnés, selon le magnétisme (une mesure si le magnétisme est désactivé) ; aussi depuis le curseur libre, sur la sélection',
     'shortcut.clipEnds': 'Sur un clip : aller au premier ou au dernier clip de sa piste',
     'shortcut.clipOpen': 'Ouvrir le clip dans le piano roll',
     'shortcut.clipDuplicate': 'Copier les clips sélectionnés juste après eux, en clips indépendants',
