@@ -254,7 +254,7 @@
           >{t('clips.importCancel')}</button
         >
       {:else if failed}
-        <span class="failure" role="alert" data-testid="audio-import-failure" data-code={failed.code}>{failureText(failed)}</span>
+        <span class="failure" role="alert" data-selectable data-testid="audio-import-failure" data-code={failed.code}>{failureText(failed)}</span>
         <button class="ghost" type="button" onclick={() => audioImport.dismiss()}>{t('clips.dismiss')}</button>
       {:else if audioImport.needsClick}
         <span class="failure" role="status" data-testid="audio-import-needs-click">{t('clips.importNeedsClick')}</span>

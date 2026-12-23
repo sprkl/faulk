@@ -1236,3 +1236,42 @@ test('piano roll: after a velocity drag Ctrl+A selects the notes, not the page t
   expect(seen.errors).toEqual([])
   expect(warnings).toEqual([])
 })
+
+// #1243: the app's text is not selectable, except what a user may paste elsewhere (`data-selectable`): a drag selects its text, and
+// Ctrl+A still never selects the page, even right after.
+test('shell: only data-selectable text can be selected with the mouse, and Ctrl+A never selects the page', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { seen, warnings } = await openRoll(page)
+  await page.evaluate(() => {
+    const host = document.querySelector('.shell')!
+    for (const [id, extra] of [
+      ['probe-plain', ''],
+      ['probe-selectable', ' data-selectable'],
+    ] as const) {
+      const p = document.createElement('p')
+      p.id = id
+      if (extra) p.setAttribute('data-selectable', '')
+      p.textContent = 'Cannot read the folder: NotAllowedError'
+      p.style.cssText = 'position:fixed;left:40px;top:' + (id === 'probe-plain' ? 120 : 160) + 'px;z-index:99;margin:0;padding:4px;background:#fff;color:#000'
+      host.appendChild(p)
+    }
+  })
+  const selectedText = () => page.evaluate(() => window.getSelection()?.toString() ?? '')
+  const drag = async (id: string) => {
+    const box = (await page.locator('#' + id).boundingBox())!
+    await page.mouse.move(box.x + 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 2, box.y + box.height / 2, { steps: 8 })
+    await page.mouse.up()
+  }
+  await drag('probe-plain')
+  expect(await selectedText()).toBe('')
+  await drag('probe-selectable')
+  expect(await selectedText()).toContain('NotAllowedError')
+  // Ctrl+A right after, with the focus on the page: the whole page is not selected.
+  await page.keyboard.press('Control+a')
+  expect(await selectedText()).not.toContain('Transport')
+  expect((await selectedText()).length).toBeLessThan(80)
+  expect(seen.errors).toEqual([])
+  expect(warnings).toEqual([])
+})

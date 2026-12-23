@@ -324,8 +324,18 @@
   function onSelectStart(event: Event) {
     const node = event.target as Node | null
     const element = node instanceof Element ? node : (node?.parentElement ?? null)
+    // Ctrl+A never selects the page, whatever holds the focus (a text field's own select-all aside).
+    const selectAll = performance.now() - selectAllAt < 100
     if (isTextEditTarget(element) || isTextEditTarget(document.activeElement)) return
+    // What a user may paste elsewhere (an error, a path) opts in with `data-selectable`; a drag selects its text only.
+    if (!selectAll && element?.closest('[data-selectable]')) return
     event.preventDefault()
+  }
+
+  /** When the last Ctrl+A (or Cmd+A) went down: the `selectstart` it raises is vetoed even inside a selectable block. */
+  let selectAllAt = -Infinity
+  function noteSelectAll(event: KeyboardEvent) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'a') selectAllAt = performance.now()
   }
 
   /**
@@ -335,17 +345,21 @@
   function dropSelection(event: PointerEvent) {
     const selection = window.getSelection()
     if (!selection || selection.isCollapsed || isTextEditTarget(event.target)) return
+    // A press in a selectable block keeps its selection (the user is about to copy it).
+    if (event.target instanceof Element && event.target.closest('[data-selectable]')) return
     selection.removeAllRanges()
   }
 
   onMount(() => {
     window.addEventListener('pointerdown', dropSelection, true)
+    window.addEventListener('keydown', noteSelectAll, true)
     const release = () => keys.releaseAll()
     const onHidden = () => document.hidden && keys.releaseAll()
     window.addEventListener('blur', release)
     document.addEventListener('visibilitychange', onHidden)
     return () => {
       window.removeEventListener('pointerdown', dropSelection, true)
+      window.removeEventListener('keydown', noteSelectAll, true)
       window.removeEventListener('blur', release)
       document.removeEventListener('visibilitychange', onHidden)
       keys.releaseAll()
@@ -422,7 +436,7 @@
     <p class="notice" role="status">{ui.t(engine.notice)}</p>
   {/if}
   {#if engine.streamError}
-    <p class="notice" role="alert" data-testid="stream-error">{ui.t('engine.streamError')}</p>
+    <p class="notice" role="alert" data-selectable data-testid="stream-error">{ui.t('engine.streamError')}</p>
   {/if}
   <!-- The output stopped pulling the Web engine (#810): the position and the meters are frozen, the page says why. -->
   {#if engine.mode === 'web' && engine.outputStalled}
@@ -439,11 +453,13 @@
     <p class="notice" role="status" data-testid="pair-pending-notice">{ui.t('start.pairPending')}</p>
   {/if}
   {#if engine.pairingMessage && !ui.engineOpen}
-    <p class="notice" role="status" data-testid="pairing-notice">{ui.t(engine.pairingMessage.key, { n: engine.pairingMessage.n ?? 0 })}</p>
+    <p class="notice" role="status" data-selectable data-testid="pairing-notice">{ui.t(engine.pairingMessage.key, { n: engine.pairingMessage.n ?? 0 })}</p>
   {/if}
   {#if engine.refusal}
     {@const text = ui.t(engine.refusal.key, { ...engine.refusal.vars, what: engine.refusal.whatKey ? ui.t(engine.refusal.whatKey) : '' })}
-    <p class="toast" role="status" data-testid="refusal-toast">{engine.refusal.count > 1 ? ui.t('refusal.count', { text, n: engine.refusal.count }) : text}</p>
+    <p class="toast" role="status" data-selectable data-testid="refusal-toast">
+      {engine.refusal.count > 1 ? ui.t('refusal.count', { text, n: engine.refusal.count }) : text}
+    </p>
   {/if}
   <div
     class="body"
@@ -473,6 +489,12 @@
     overflow: hidden;
     -webkit-user-select: none;
     user-select: none;
+  }
+  /* The fields and the blocks marked data-selectable (errors, paths, what one pastes into a support message) keep their text selectable. */
+  .shell :global([data-selectable]),
+  .shell :global([data-selectable] *) {
+    -webkit-user-select: text;
+    user-select: text;
   }
   /* The fields keep their text selectable (the page's text is never selected, #397). */
   .shell :global(input),

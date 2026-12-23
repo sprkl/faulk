@@ -225,21 +225,21 @@
         <p class="note" data-testid="export-peak">
           {result.peakDb === -Infinity ? t('export.silent') : t('export.peak', { db: result.peakDb.toFixed(1) })}
         </p>
-        {#if result.reductionDb >= LIMITER_PUSHED_DB}<p class="warn" role="alert" data-testid="export-limited">
+        {#if result.reductionDb >= LIMITER_PUSHED_DB}<p class="warn" role="alert" data-selectable data-testid="export-limited">
             {t('export.limited', { db: result.reductionDb.toFixed(1) })}
           </p>{/if}
         {#if exporter.trim !== null}<div class="actions retry">
             <button onclick={() => exporter.lowerMasterAndExport()} data-testid="export-lower-master">{t('export.lowerMaster', { db: exporter.trim })}</button>
           </div>{/if}
         {#if result.tailCut}<p class="warn" role="status" data-testid="export-tail-cut">{t('export.tailCut')}</p>{/if}
-        {#if result.missing.length > 0}<p class="warn" role="alert" data-testid="export-missing">
+        {#if result.missing.length > 0}<p class="warn" role="alert" data-selectable data-testid="export-missing">
             {t('export.missing', { names: result.missing.join(', ') })}
           </p>{/if}
         <div class="actions">
           <button bind:this={primary} class="primary" onclick={() => exporter.close()} data-testid="export-close">{t('export.close')}</button>
         </div>
       {:else}
-        <p class="warn" role="alert" data-testid="export-error">{exporter.error ? t(exporter.error) : t('export.failed')}</p>
+        <p class="warn" role="alert" data-selectable data-testid="export-error">{exporter.error ? t(exporter.error) : t('export.failed')}</p>
         <div class="actions">
           <button bind:this={primary} class="primary" onclick={() => exporter.close()} data-testid="export-close">{t('export.close')}</button>
         </div>
