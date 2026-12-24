@@ -83,6 +83,12 @@ describe('what a form says', () => {
     expect(buildCommand(entry('project.new'), { name: 'aucun' })).toEqual({ ok: true, command: { type: 'project.new', name: 'aucun' } })
   })
 
+  it('no nullable choice field has an option that reads as none (it would be sent as null)', () => {
+    for (const c of COMMAND_CATALOG)
+      for (const f of c.fields)
+        if (f.nullable) for (const option of f.options ?? []) expect(['null', 'none', 'aucun'], `${c.name}.${f.name}`).not.toContain(option)
+  })
+
   it('a new track starts on a MIDI track', () => {
     const fields = resolveFields(entry('track.create'), context).fields
     expect(fields.find((f) => f.field.name === 'kind')?.text).toBe('midi')
@@ -100,6 +106,8 @@ describe('the commands without a musician title', () => {
       const key = `palette.cmd.${e.entry.name}`
       const history = `history.cmd.${e.entry.name}`
       expect(key in messages.en || history in messages.en, e.entry.name).toBe(true)
+      // The title has its French twin.
+      expect(key in messages.en ? key in messages.fr : history in messages.fr, e.entry.name).toBe(true)
       expect(e.label, e.entry.name).not.toBe(e.entry.name.replace(/[._]/g, ' '))
     }
   })
