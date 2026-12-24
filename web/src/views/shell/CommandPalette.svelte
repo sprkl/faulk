@@ -156,12 +156,14 @@
       chosen = null
       refused = false
       dialog.showModal()
-      // The search is drawn only once the list replaced the form this palette was closed on (`chosen` was reset just above):
-      // before that `search` is empty and the focus fell on the page, where a key plays or selects (#1249).
-      void tick().then(() => {
-        if (ui.paletteOpen && dialog?.open) search?.focus()
-      })
     } else if (!ui.paletteOpen && dialog.open) dialog.close()
+  })
+
+  // The search holds the focus whenever the palette is open and the search is drawn. It is drawn only once the list replaced the
+  // form the palette was closed on (`chosen` is reset when it opens) or that Back left: until then `search` is empty or the
+  // old input, and the focus fell on the page, where a key plays or selects (#1249).
+  $effect(() => {
+    if (ui.paletteOpen && dialog?.open && search) search.focus()
   })
 
   // A new query starts at its best result.
@@ -263,7 +265,6 @@
 
   function back() {
     chosen = null
-    queueMicrotask(() => search?.focus())
   }
 
   function onSearchKey(event: KeyboardEvent) {

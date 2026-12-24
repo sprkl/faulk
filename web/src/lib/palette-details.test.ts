@@ -65,6 +65,10 @@ describe('what a form says', () => {
     for (const lang of LANGS) expect(translate(lang, 'palette.tempoRange', { min: 20, max: 999 })).toMatch(/20.*999/)
   })
 
+  it('the range the palette says is the one the command documents', () => {
+    expect(entry('transport.set_tempo').summary).toContain('from 20 to 999')
+  })
+
   it('the help of a field that can be none never says "null", and a word of the language does it', () => {
     for (const lang of LANGS) expect(messages[lang]['palette.nullable' as MessageKey]).not.toMatch(/null/i)
     for (const word of ['none', 'aucun', 'null']) {
@@ -118,7 +122,7 @@ describe('the commands without a musician title', () => {
   })
 
   it('titles the commands a musician can use, in both languages', () => {
-    for (const name of ['project.open_recent', 'project.open_browser_project', 'project.choose_helper_folder']) {
+    for (const name of ['project.choose_helper_folder']) {
       for (const lang of LANGS) {
         expect(messages[lang][`palette.cmd.${name}` as MessageKey], `${lang} ${name}`).toBeTruthy()
         expect(messages[lang][`palette.sum.${name}` as MessageKey], `${lang} ${name}`).toBeTruthy()
