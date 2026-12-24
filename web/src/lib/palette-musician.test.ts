@@ -4,7 +4,7 @@ import { COMMAND_CATALOG } from './generated/protocol'
 import { messages } from './i18n/app'
 import { translate, type MessageKey } from './i18n'
 import { GESTURES, GESTURE_IDS, runGesture, type GestureUi } from './palette-gestures'
-import { HIDDEN_COMMANDS, HIDDEN_GROUPS } from './palette-hidden'
+import { HIDDEN_COMMANDS, HIDDEN_GROUPS, PALETTE_INTERNAL } from './palette-hidden'
 import { commandShortcutText, labelShortcutText, SHORTCUT_GROUPS } from './shortcuts'
 import { SHORTCUT_COMMANDS } from './shortcut-commands'
 import { COMMAND_LABEL_PREFIX } from './i18n/history'
@@ -86,9 +86,11 @@ describe('the two levels of the palette (#926)', () => {
     for (const name of HIDDEN_COMMANDS) {
       expect(list(''), name).not.toContain(name)
       expect(list(name), name).not.toContain(name)
-      expect(list('>' + name), name).toContain(name)
+      // The internal ones (#1249) are listed by no query.
+      if (PALETTE_INTERNAL.has(name)) expect(list('>' + name), name).not.toContain(name)
+      else expect(list('>' + name), name).toContain(name)
     }
-    expect(list('>').length).toBe(COMMAND_CATALOG.length + GESTURES.length)
+    expect(list('>').length).toBe(COMMAND_CATALOG.length - PALETTE_INTERNAL.size + GESTURES.length)
     expect(list('').length).toBe(visible.length + GESTURES.length)
   })
 
