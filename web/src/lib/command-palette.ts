@@ -10,8 +10,8 @@ import { COMMAND_LABEL_PREFIX } from './i18n/history'
 import { GESTURES, type GestureId } from './palette-gestures'
 import { loopOfTexts, type AudioLoopClip, type LoopProblem, type LoopTexts } from './audio/clip-loop'
 import { LOOP_REF, parseTickText, tickUnit, type TickUnit } from './palette-fields'
-import { signatureBefore, type Meterish } from '../views/transport/time'
-import { HIDDEN_COMMANDS } from './palette-hidden'
+import { MAX_TEMPO, MIN_TEMPO, signatureBefore, type Meterish } from '../views/transport/time'
+import { HIDDEN_COMMANDS, PALETTE_INTERNAL } from './palette-hidden'
 import { parseLoopRegion } from './loop-region'
 import { setLoopRegion } from './transport-commands'
 import { END_OF_LIST, isListIndex, NONE } from './palette-choices'
@@ -34,6 +34,8 @@ export interface PaletteEntry {
   summary: string
   /** Not listed unless the search starts with `>` (`palette-hidden.ts`). */
   hidden: boolean
+  /** Not listed by any query, a `>` included (`PALETTE_INTERNAL`): a button's command, never asked for by name. */
+  internal: boolean
   /** Set for a gesture of the interface: it runs through the view that owns it, and `entry` only carries its key `ui.<id>`. */
   gesture?: GestureId
   /** The keys that do the same, as the registry names them (a label of `SHORTCUT_GROUPS`). */
@@ -74,12 +76,14 @@ export function paletteEntries(t: (key: MessageKey) => string, catalog: readonly
     label: labelOf(t, entry.name),
     summary: summaryOfCommand(t, entry),
     hidden: HIDDEN_COMMANDS.has(entry.name),
+    internal: PALETTE_INTERNAL.has(entry.name),
   }))
   const gestures = GESTURES.map((g): PaletteEntry => ({
     entry: { name: `ui.${g.id}`, kind: 'live', summary: '', fields: [] },
     label: t(`palette.gesture.${g.id}` as MessageKey),
     summary: t(`palette.gsum.${g.id}` as MessageKey),
     hidden: false,
+    internal: false,
     gesture: g.id,
     shortcut: g.shortcut,
   }))
@@ -92,9 +96,13 @@ export function parseQuery(query: string): { all: boolean; text: string } {
   return trimmed.startsWith('>') ? { all: true, text: trimmed.slice(1) } : { all: false, text: query }
 }
 
-/** Lowercase and without accents, so that "mesure" finds "mesuré" and "e" finds "é". */
+/** Lowercase, without accents and with one apostrophe, so that "mesure" finds "mesuré", "e" finds "é" and the keyboard's " ' " finds " ’ " (#1249). */
 function fold(text: string): string {
-  return text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+  return text
+    .normalize('NFD')
+    .replace(/[̀-ͯ]/g, '')
+    .replace(/[’‘ʼ`´]/g, "'")
+    .toLowerCase()
 }
 
 /**
@@ -133,7 +141,11 @@ export function searchCommands(entries: readonly PaletteEntry[], query: string, 
 /** What the palette lists for what is typed: the default level (no hidden command) or, after `>`, the whole catalogue. */
 export function listFor(entries: readonly PaletteEntry[], query: string, keys?: (item: PaletteEntry) => string): PaletteEntry[] {
   const { all, text } = parseQuery(query)
-  return searchCommands(all ? entries : entries.filter((e) => !e.hidden), text, keys)
+  return searchCommands(
+    entries.filter((e) => !e.internal && (all || !e.hidden)),
+    text,
+    keys,
+  )
 }
 
 /** What the page knows that can fill a field in: the track the user selected. */
@@ -172,6 +184,9 @@ function loopField(texts: Readonly<Record<string, string>>, form: LoopForm | nul
 
 export type Built = { ok: true; command: Command } | { ok: false; problems: Record<string, FieldProblem> }
 
+/** The words that mean "none" in a field that can be none (#1249): `null` for the agents, one in each language of the interface for the musician. */
+const NONE_WORDS: ReadonlySet<string> = new Set(['null', 'none', 'aucun'])
+
 /** One field's text as the value it stands for: `undefined` for "not given", `null` for `null`, or a problem. */
 function parseField(field: CommandField, raw: string): { value: unknown } | { problem: FieldProblem } | 'omit' {
   const text = field.kind === 'string' ? raw : raw.trim()
@@ -187,7 +202,7 @@ function parseField(field: CommandField, raw: string): { value: unknown } | { pr
     return field.required ? { problem: 'required' } : 'omit'
   }
   // A free text (a name) keeps the word "null"; an identifier, a number and the rest take it as `null`.
-  if (field.nullable && text === 'null' && !(field.kind === 'string' && !field.ref)) return { value: null }
+  if (field.nullable && NONE_WORDS.has(text.toLowerCase()) && !(field.kind === 'string' && !field.ref)) return { value: null }
   switch (field.kind) {
     case 'boolean':
       return text === 'true' || text === 'false' ? { value: text === 'true' } : { problem: 'invalid' }
@@ -214,7 +229,7 @@ function parseField(field: CommandField, raw: string): { value: unknown } | { pr
 
 /** A tick field's text as the ticks it stands for (`by` may be negative), or a problem. */
 function tickField(field: CommandField, unit: TickUnit, raw: string, signature: Meterish): { value: unknown } | { problem: FieldProblem } {
-  if (field.nullable && raw.trim() === 'null') return { value: null }
+  if (field.nullable && NONE_WORDS.has(raw.trim().toLowerCase())) return { value: null }
   const ticks = parseTickText(unit, raw, signature, field.name === 'by')
   return ticks === null ? { problem: 'invalid' } : { value: ticks }
 }
@@ -256,7 +271,11 @@ export function buildCommand(
     const meter = inserted ? signatureBefore(signature, parseTickText('position', texts.at ?? '', signature, false) ?? 0) : signature
     const parsed = unit && raw.trim() !== '' ? tickField(field, unit, raw, meter) : parseField(field, raw)
     if (parsed === 'omit') continue
-    if ('problem' in parsed) problems[field.name] = parsed.problem
+    // The tempo the project would refuse says the range it accepts (#1249), before the command goes.
+    const tempo = entry.name === 'transport.set_tempo' && field.name === 'bpm' && 'value' in parsed ? parsed.value : null
+    if (typeof tempo === 'number' && !(tempo >= MIN_TEMPO && tempo <= MAX_TEMPO)) {
+      problems[field.name] = { key: 'palette.tempoRange', vars: { min: MIN_TEMPO, max: MAX_TEMPO } }
+    } else if ('problem' in parsed) problems[field.name] = parsed.problem
     else input[field.name] = parsed.value
   }
   if (Object.keys(problems).length > 0) return { ok: false, problems }

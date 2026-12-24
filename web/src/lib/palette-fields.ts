@@ -167,7 +167,8 @@ export function resolveField(entry: CatalogEntry, field: CommandField, ctx: Pale
   // Structured input and internal values nobody types: never shown (a required one makes the command hidden, see `palette-hidden.ts`).
   if (field.kind === 'json') return { ...base, source: 'none', text: '' }
   const current = ctx.current[`${entry.name}.${field.name}`]
-  const initial = current ?? (field.kind === 'boolean' && field.required ? 'false' : '')
+  // A required switch starts off, and a new track starts on a MIDI track (#1249): the kind is the one thing it cannot do without.
+  const initial = current ?? (field.kind === 'boolean' && field.required ? 'false' : entry.name === 'track.create' && field.name === 'kind' ? 'midi' : '')
   return { field, source: 'ask', text: initial, shown: true }
 }
 

@@ -102,5 +102,35 @@ export const HIDDEN_GROUPS = {
   signatureChanges: SIGNATURE_CHANGES,
 } as const
 
+/**
+ * The commands no query lists, a `>` included (#1249): they have no title because nobody asks for them by name. The buttons
+ * of a banner or of a progress (cancel an export or an import, keep my version, take the folder's, allow the access, open or
+ * delete a project kept in the browser or among the recent ones: they ask for an opaque id, the project list is the way), what the page runs for an agent or an undo (an audio file of
+ * the folder, a discarded take, the MIDI input chosen by its id, the history's groups) and the live input (a note, a control
+ * change). They stay in the catalogue: the agents call them, the history and the banners run them. Each is also hidden.
+ */
+export const PALETTE_INTERNAL: ReadonlySet<string> = new Set([
+  'project.cancel_export_pack',
+  'project.cancel_import_pack',
+  'project.keep_mine',
+  'project.load_folder_version',
+  'project.allow_access',
+  'project.delete_browser_project',
+  'project.open_recent',
+  'project.open_browser_project',
+  'clip.import_audio_file',
+  'clip.cancel_audio_import',
+  'record.discard_take',
+  'midi.select_input',
+  'live.note_on',
+  'live.note_off',
+  'live.input_note_on',
+  'live.input_note_off',
+  'live.control_change',
+  'history.begin_group',
+  'history.end_group',
+  'history.abort_group',
+])
+
 /** The names of the hidden commands. */
 export const HIDDEN_COMMANDS: ReadonlySet<string> = new Set(Object.values(HIDDEN_GROUPS).flat())

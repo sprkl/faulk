@@ -368,7 +368,6 @@ test.describe('the palette for a musician (#926)', () => {
     await expect(form.locator('#palette-field-kind option', { hasText: 'Piste audio' })).toHaveCount(1)
     await expect(form.locator('#palette-field-instrument option', { hasText: 'Oscillator' })).toHaveCount(1)
     await expect(form.locator('#palette-field-color option', { hasText: 'Corail' })).toHaveCount(1)
-    await expect(form.getByText('Tape null')).toHaveCount(0)
     await form.locator('#palette-field-kind').selectOption({ label: 'Piste MIDI' })
     await form.locator('#palette-field-color').selectOption({ label: 'Autre (#rrggbb)' })
     await form.locator('#palette-field-color-other').fill('#12ab34')
@@ -484,3 +483,126 @@ for (const [lang, insertName, deleteName, positionLabel, keptHint, inserted, del
     expect(errors).toEqual([])
   })
 }
+
+// #1249: the focus on every opening (whatever closed the palette before), the apostrophe in the search, the details of the forms.
+const play = (page: Page) => page.getByTestId('transport-play')
+
+test.describe('the palette keeps the focus and the details of its forms (#1249)', () => {
+  test('reopened after a form closed by Escape, by a run or by Escape from the list, the search holds the focus', async ({ page }) => {
+    const { errors } = watch(page)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    // Opens, checks the focus, types a text with spaces (Space would play if it went to the page), then clears it.
+    const reopen = async (typed: string) => {
+      await page.keyboard.press('Control+k')
+      await expect(search(page)).toBeFocused()
+      await page.keyboard.type(typed)
+      await expect(search(page)).toHaveValue(typed)
+      await expect(play(page)).toHaveAttribute('aria-pressed', 'false')
+    }
+    // A form, then Escape.
+    await page.keyboard.press('Control+k')
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('palette-form')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toBeHidden()
+    await reopen('a b ')
+    // A form, then a run.
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('130')
+    await page.keyboard.press('Enter')
+    await expect(palette(page)).toBeHidden()
+    await reopen('c d ')
+    // The list, then Escape.
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toBeHidden()
+    await reopen('e f ')
+    // The form, Back, then Escape.
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    await page.getByTestId('palette-back').click()
+    await page.keyboard.press('Escape')
+    await expect(palette(page)).toBeHidden()
+    await reopen('g h ')
+    // The form, then a click on the backdrop; the form, then the Run button.
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    await page.mouse.click(5, 5)
+    await expect(palette(page)).toBeHidden()
+    await reopen('i j ')
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    await page.getByTestId('palette-run').click()
+    await expect(palette(page)).toBeHidden()
+    await reopen('k l ')
+    expect(errors).toEqual([])
+  })
+
+  test('the search takes the keyboard apostrophe for the typographic one', async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem('faulk.lang', 'fr'))
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    await page.keyboard.press('Control+k')
+    for (const [typed, command] of [
+      ["exporter l'audio", 'project.export_audio'],
+      ["réglages de l'enregistrement", 'record.set_settings'],
+      ["arrêter les clips d'une piste", 'launch.stop_track'],
+    ] as const) {
+      await search(page).fill(typed)
+      await expect(page.locator('[role="option"]').first()).toHaveAttribute('data-command', command)
+    }
+    await search(page).fill("d'une piste")
+    await expect(page.locator('[role="option"][data-command="launch.stop_track"]')).toBeVisible()
+    await expect(page.locator('[role="option"][data-command="track.set_color"]')).toBeVisible()
+  })
+
+  test('the tempo field starts selected, and a tempo out of range says the range', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    await page.keyboard.press('Control+k')
+    await search(page).fill('tempo')
+    await page.keyboard.press('Enter')
+    const field = page.getByTestId('palette-form').locator('[data-field]').first()
+    await expect(field).toBeFocused()
+    await page.keyboard.type('118')
+    await expect(field).toHaveValue('118')
+    await field.fill('5')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('palette-form').getByRole('alert')).toContainText('between 20 and 999')
+    await expect(palette(page)).toBeVisible()
+  })
+
+  test('a level has no "null" in its help, and a new track starts on a MIDI track', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    await page.keyboard.press('Control+k')
+    await search(page).fill('mixer.set_volume')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('palette-form')).toBeVisible()
+    await expect(page.getByTestId('palette-form').getByText(/null/i)).toHaveCount(0)
+    await page.getByTestId('palette-back').click()
+    await search(page).fill('track.create')
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('palette-form').locator('#palette-field-kind')).toHaveValue('midi')
+    await page.getByTestId('palette-run').click()
+    await expect(palette(page)).toBeHidden()
+  })
+
+  test('the commands of the file flow are not listed, even after a >', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await page.goto('/app')
+    await start(page)
+    await page.keyboard.press('Control+k')
+    await search(page).fill('>project')
+    await expect(page.locator('[role="option"][data-command="project.keep_mine"]')).toHaveCount(0)
+    await expect(page.locator('[role="option"][data-command="project.open_recent"]')).toHaveCount(0)
+    await expect(page.locator('[role="option"][data-command="project.choose_helper_folder"]')).toHaveCount(1)
+    await expect(page.locator('[role="option"] .label').filter({ hasText: /^project [a-z]/ })).toHaveCount(0)
+  })
+})

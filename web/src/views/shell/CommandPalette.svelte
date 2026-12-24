@@ -156,8 +156,14 @@
       chosen = null
       refused = false
       dialog.showModal()
-      search?.focus()
     } else if (!ui.paletteOpen && dialog.open) dialog.close()
+  })
+
+  // The search holds the focus whenever the palette is open and the search is drawn. It is drawn only once the list replaced the
+  // form the palette was closed on (`chosen` is reset when it opens) or that Back left: until then `search` is empty or the
+  // old input, and the focus fell on the page, where a key plays or selects (#1249).
+  $effect(() => {
+    if (ui.paletteOpen && dialog?.open && search) search.focus()
   })
 
   // A new query starts at its best result.
@@ -201,8 +207,12 @@
     others = {}
     refused = false
     chosen = item
-    // The first field takes the focus once the form is drawn.
-    queueMicrotask(() => dialog?.querySelector<HTMLElement>('form [data-field]')?.focus())
+    // The first field takes the focus once the form is drawn, and a text it starts on is selected: typing replaces it (#1249).
+    void tick().then(() => {
+      const first = dialog?.querySelector<HTMLElement>('form [data-field]')
+      first?.focus()
+      if (first instanceof HTMLInputElement) first.select()
+    })
   }
 
   function run(entry: CatalogEntry, given: Record<string, string>): boolean {
@@ -255,7 +265,6 @@
 
   function back() {
     chosen = null
-    queueMicrotask(() => search?.focus())
   }
 
   function onSearchKey(event: KeyboardEvent) {
